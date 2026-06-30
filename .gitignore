@@ -1,10 +1,11 @@
 # Raw data — large files, don't commit
-r6 encyclopedia/images/
+r6 encyclopedia/
 r6 ranked data - historical/
 *.csv
 
 # Environment
 .env
+.env.example
 
 # Python
 __pycache__/
@@ -13,6 +14,11 @@ __pycache__/
 .venv/
 venv/
 *.egg-info/
+
+.claude/
+CLAUDE.md
+siege-coach-plan.md
+requirements.txt
 
 # Eval results (optional — commit these if you want history in git)
 # eval/results/
