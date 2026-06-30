@@ -1,0 +1,18 @@
+# Raw data — large files, don't commit
+r6 encyclopedia/images/
+r6 ranked data - historical/
+*.csv
+
+# Environment
+.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+*.egg-info/
+
+# Eval results (optional — commit these if you want history in git)
+# eval/results/
