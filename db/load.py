@@ -18,6 +18,7 @@ Prerequisites:
 import ast
 import csv
 import os
+from datetime import datetime
 import sys
 import argparse
 from pathlib import Path
@@ -222,6 +223,11 @@ def load_seasons(cur):
             start = row.get("start_date") or None
             if start in ("null", "None", ""):
                 start = None
+            if start:
+                try:
+                    start = datetime.strptime(start, "%Y-%d-%m").strftime("%Y-%m-%d")
+                except ValueError:
+                    pass
             rows.append((
                 row["name"],
                 row.get("map") or None,

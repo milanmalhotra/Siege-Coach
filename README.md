@@ -26,7 +26,7 @@ question
 
 | Version | Approach | Score |
 |---------|----------|-------|
-| v1 | Full schema in prompt (baseline) | TBD |
+| v1 | Full schema in prompt (baseline) | 3/5 (60%) |
 | v2 | pgvector schema retrieval (RAG) | TBD |
 | v3 | Self-correcting retry loop | TBD |
 

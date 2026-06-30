@@ -4,7 +4,11 @@
     "question": "How many operators are attackers?",
     "difficulty": "easy",
     "expected_sql": "SELECT COUNT(*) AS count FROM operators WHERE side = 'attacker'",
-    "expected_answer": null,
+    "expected_answer": [
+      {
+        "count": 39
+      }
+    ],
     "notes": "Run expected_sql after loading to fill in expected_answer"
   },
   {
@@ -12,7 +16,20 @@
     "question": "What weapons can Ash use?",
     "difficulty": "easy",
     "expected_sql": "SELECT w.name FROM weapons w JOIN operator_weapons ow ON w.id = ow.weapon_id JOIN operators o ON ow.operator_id = o.id WHERE o.safename = 'ash' ORDER BY w.name",
-    "expected_answer": null,
+    "expected_answer": [
+      {
+        "name": "5.7 USG"
+      },
+      {
+        "name": "G36C"
+      },
+      {
+        "name": "M45 Meusoc"
+      },
+      {
+        "name": "R4-C"
+      }
+    ],
     "notes": "Should return a list of weapon names"
   },
   {
@@ -20,7 +37,11 @@
     "question": "How many total kills did Ash players get in the ranked dataset?",
     "difficulty": "medium",
     "expected_sql": "SELECT SUM(nbkills) AS total_kills FROM round_performance WHERE operator_id = (SELECT id FROM operators WHERE safename = 'ash')",
-    "expected_answer": null,
+    "expected_answer": [
+      {
+        "total_kills": 198867
+      }
+    ],
     "notes": "Cross-dataset join: encyclopedia + ranked dump"
   },
   {
@@ -28,7 +49,12 @@
     "question": "Which operator had the most wins on Clubhouse?",
     "difficulty": "medium",
     "expected_sql": "SELECT o.name, COUNT(*) AS wins FROM round_performance rp JOIN operators o ON rp.operator_id = o.id JOIN maps m ON rp.map_id = m.id WHERE m.safename = 'clubhouse' AND rp.haswon = true GROUP BY o.name ORDER BY wins DESC LIMIT 1",
-    "expected_answer": null,
+    "expected_answer": [
+      {
+        "name": "J\u00e4ger",
+        "wins": 8845
+      }
+    ],
     "notes": "Requires two joins and aggregation"
   },
   {
@@ -36,7 +62,16 @@
     "question": "What is the win rate for attackers vs defenders on Clubhouse at Gold rank?",
     "difficulty": "hard",
     "expected_sql": "SELECT role, ROUND(100.0 * SUM(CASE WHEN haswon THEN 1 ELSE 0 END) / COUNT(*), 2) AS win_rate_pct FROM round_performance rp JOIN maps m ON rp.map_id = m.id WHERE m.safename = 'clubhouse' AND rp.skillrank = 'Gold' GROUP BY role ORDER BY role",
-    "expected_answer": null,
+    "expected_answer": [
+      {
+        "role": "Attacker",
+        "win_rate_pct": "53.06"
+      },
+      {
+        "role": "Defender",
+        "win_rate_pct": "52.64"
+      }
+    ],
     "notes": "Multi-join + conditional aggregation; win_rate_pct should sum to ~100 across the two roles"
   }
 ]
