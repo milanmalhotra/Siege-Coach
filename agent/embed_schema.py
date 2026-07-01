@@ -1,0 +1,186 @@
+"""
+One-time script: embed schema chunks and store in the schema_embeddings table.
+Run once after setting up the DB, or whenever the schema description changes.
+
+Usage: python agent/embed_schema.py
+"""
+
+import os
+import psycopg2
+import psycopg2.extras
+import voyageai
+from dotenv import load_dotenv
+
+load_dotenv()
+
+CHUNKS = [
+    {
+        "id": "table_operators",
+        "content": (
+            "Table: operators\n"
+            "Stores reference data for each Rainbow Six Siege operator.\n"
+            "Columns: id, name, safename, realname, birthplace, age, date_of_birth,\n"
+            "  season_introduced, health (1-3), speed (1-3), unit, country_code,\n"
+            "  roles TEXT[], side ('attacker'|'defender')\n"
+            "Use this table to filter by operator name, side, health, speed, or role."
+        ),
+    },
+    {
+        "id": "table_weapons",
+        "content": (
+            "Table: weapons\n"
+            "Stores reference data for each weapon in Rainbow Six Siege.\n"
+            "Columns: id, name, type, damage, fire_rate, ammo, max_ammo, difficulty,\n"
+            "  scopes, barrels, grips\n"
+            "Use this table to get weapon stats or filter by weapon type."
+        ),
+    },
+    {
+        "id": "table_operator_weapons",
+        "content": (
+            "Table: operator_weapons (junction table)\n"
+            "Links operators to their available weapons (many-to-many relationship).\n"
+            "Columns: operator_id -> operators.id, weapon_id -> weapons.id\n"
+            "Use this table to find which weapons an operator can use, or which operators\n"
+            "use a specific weapon.\n"
+            "Example join: operators o JOIN operator_weapons ow ON o.id = ow.operator_id\n"
+            "              JOIN weapons w ON ow.weapon_id = w.id"
+        ),
+    },
+    {
+        "id": "table_maps",
+        "content": (
+            "Table: maps\n"
+            "Stores reference data for each Rainbow Six Siege map.\n"
+            "Columns: id, name, safename, location, release_date, playlists, map_reworked\n"
+            "Use map_id FK to join with round_performance.\n"
+            "Example safenames: 'clubhouse', 'bank', 'border', 'kafe'"
+        ),
+    },
+    {
+        "id": "table_ranks",
+        "content": (
+            "Table: ranks\n"
+            "Stores rank tier definitions with MMR thresholds.\n"
+            "Columns: id, name, min_mmr, max_mmr, version\n"
+            "Rank names in order: Copper, Bronze, Silver, Gold, Platinum, Diamond"
+        ),
+    },
+    {
+        "id": "table_seasons",
+        "content": (
+            "Table: seasons\n"
+            "Stores season metadata.\n"
+            "Columns: id, name, map, description, code (e.g. 'Y1S1'), start_date\n"
+            "Season codes follow the pattern Y[year]S[season], e.g. Y1S1, Y2S3."
+        ),
+    },
+    {
+        "id": "table_round_performance",
+        "content": (
+            "Table: round_performance\n"
+            "The main fact table. One row = one player in one round, Season 5 (2017) ranked.\n"
+            "Columns: id, dateid, platform, gamemode,\n"
+            "  mapname_raw (raw map name e.g. 'CLUB_HOUSE'), map_id -> maps.id,\n"
+            "  matchid, roundnumber, objectivelocation,\n"
+            "  winrole ('Attacker'|'Defender'), endroundreason, roundduration (seconds),\n"
+            "  clearancelevel, skillrank (e.g. 'Gold', 'Platinum', 'Diamond'),\n"
+            "  role ('Attacker'|'Defender'), team (1|2),\n"
+            "  haswon BOOLEAN,\n"
+            "  operator_raw (raw e.g. 'SWAT-CASTLE'), operator_id -> operators.id,\n"
+            "  nbkills (number of kills), isdead BOOLEAN,\n"
+            "  primaryweapon, primaryweapontype, primarysight, primarygrip,\n"
+            "  primaryunderbarrel, primarybarrel,\n"
+            "  secondaryweapon, secondaryweapontype, secondarysight, secondarygrip,\n"
+            "  secondaryunderbarrel, secondarybarrel, secondarygadget\n"
+            "Use this table for performance stats, kill counts, win rates, and match data."
+        ),
+    },
+    {
+        "id": "relationships",
+        "content": (
+            "Key table relationships:\n"
+            "- round_performance JOIN operators ON round_performance.operator_id = operators.id\n"
+            "- round_performance JOIN maps ON round_performance.map_id = maps.id\n"
+            "- operators JOIN operator_weapons ON operators.id = operator_weapons.operator_id\n"
+            "- operator_weapons JOIN weapons ON operator_weapons.weapon_id = weapons.id\n"
+            "To get operator weapons: JOIN operators, operator_weapons, and weapons together."
+        ),
+    },
+    {
+        "id": "win_rate_calculation",
+        "content": (
+            "How to calculate win rate:\n"
+            "Win rate as decimal: SUM(CASE WHEN haswon THEN 1 ELSE 0 END)::float / COUNT(*)\n"
+            "Win rate as percentage: ROUND(100.0 * SUM(CASE WHEN haswon THEN 1 ELSE 0 END) / COUNT(*), 2)\n"
+            "haswon is a BOOLEAN column in round_performance.\n"
+            "Each row is one player in one round — COUNT(*) counts player-rounds, not unique rounds."
+        ),
+    },
+    {
+        "id": "game_notes",
+        "content": (
+            "Game data notes:\n"
+            "- Data is from Season 5 (2017) — historical, not current meta.\n"
+            "- skillrank values in order: Copper, Bronze, Silver, Gold, Platinum, Diamond\n"
+            "- role values: 'Attacker' or 'Defender' (capitalized)\n"
+            "- winrole: which role won that round ('Attacker' or 'Defender')\n"
+            "- platform values: 'PC', 'XB1', 'PS4'\n"
+            "- gamemode values: 'BOMB', 'HOSTAGE', 'SECURE'"
+        ),
+    },
+]
+
+
+def get_conn():
+    url = os.getenv("DATABASE_URL", "postgresql://localhost/siege_coach")
+    return psycopg2.connect(url)
+
+
+def main():
+    client = voyageai.Client(api_key=os.getenv("VOYAGE_API_KEY"))
+
+    texts = [c["content"] for c in CHUNKS]
+    print(f"Embedding {len(texts)} chunks via Voyage AI...")
+    result = client.embed(texts, model="voyage-3", input_type="document")
+    embeddings = result.embeddings
+    dim = len(embeddings[0])
+    print(f"Done. Dimension: {dim}")
+
+    conn = get_conn()
+    cur = conn.cursor()
+
+    cur.execute(f"""
+        CREATE TABLE IF NOT EXISTS schema_embeddings (
+            id SERIAL PRIMARY KEY,
+            chunk_id TEXT UNIQUE NOT NULL,
+            content TEXT NOT NULL,
+            embedding vector({dim})
+        )
+    """)
+
+    rows = [
+        (chunk["id"], chunk["content"], embeddings[i])
+        for i, chunk in enumerate(CHUNKS)
+    ]
+    psycopg2.extras.execute_values(
+        cur,
+        """
+        INSERT INTO schema_embeddings (chunk_id, content, embedding)
+        VALUES %s
+        ON CONFLICT (chunk_id) DO UPDATE
+            SET content = EXCLUDED.content,
+                embedding = EXCLUDED.embedding
+        """,
+        rows,
+        template="(%s, %s, %s::vector)",
+    )
+
+    conn.commit()
+    cur.close()
+    conn.close()
+    print(f"Stored {len(rows)} chunks in schema_embeddings.")
+
+
+if __name__ == "__main__":
+    main()

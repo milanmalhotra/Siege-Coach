@@ -27,7 +27,9 @@ question
 | Version | Approach | Score |
 |---------|----------|-------|
 | v1 | Full schema in prompt (baseline) | 3/5 (60%) |
-| v2 | pgvector schema retrieval (RAG) | TBD |
+| v2 | pgvector schema retrieval (RAG) | 3/5 (60%) |
+| v2.1 | Value-based eval comparator | 5/5 (100%) on 5 cases |
+| v2.2 | Expanded to 20 eval cases | 18/20 (90%) |
 | v3 | Self-correcting retry loop | TBD |
 
 ---

@@ -53,7 +53,7 @@ def answer(question: str, verbose: bool = False) -> dict:
     Returns {sql, rows, error}.
     error is None on success, a string on failure.
     """
-    schema = get_schema_context()
+    schema = get_schema_context(question)
     prompt = f"{schema}\n\nQuestion: {question}"
 
     generated_sql = extract_sql(ask_model(prompt, system=SYSTEM_PROMPT))

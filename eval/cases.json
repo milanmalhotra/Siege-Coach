@@ -73,5 +73,204 @@
       }
     ],
     "notes": "Multi-join + conditional aggregation; win_rate_pct should sum to ~100 across the two roles"
+  },
+  {
+    "id": "op_count_defenders",
+    "question": "How many operators are defenders?",
+    "difficulty": "easy",
+    "expected_sql": "SELECT COUNT(*) AS count FROM operators WHERE side = 'defender'",
+    "expected_answer": [
+      {
+        "count": 39
+      }
+    ],
+    "notes": "Mirror of op_count_attackers"
+  },
+  {
+    "id": "op_sledge_speed",
+    "question": "What is Sledge's speed rating?",
+    "difficulty": "easy",
+    "expected_sql": "SELECT speed FROM operators WHERE safename = 'sledge'",
+    "expected_answer": [
+      {
+        "speed": 1
+      }
+    ],
+    "notes": "Single-row single-column lookup"
+  },
+  {
+    "id": "op_count_speed3",
+    "question": "How many operators have a speed rating of 3?",
+    "difficulty": "easy",
+    "expected_sql": "SELECT COUNT(*) AS count FROM operators WHERE speed = 3",
+    "expected_answer": [
+      {
+        "count": 18
+      }
+    ],
+    "notes": "Single-table filter and count"
+  },
+  {
+    "id": "map_count",
+    "question": "How many maps are in the database?",
+    "difficulty": "easy",
+    "expected_sql": "SELECT COUNT(*) AS count FROM maps",
+    "expected_answer": [
+      {
+        "count": 27
+      }
+    ],
+    "notes": "Trivial single-table count"
+  },
+  {
+    "id": "weapon_r4c_type",
+    "question": "What type of weapon is the R4-C?",
+    "difficulty": "easy",
+    "expected_sql": "SELECT type FROM weapons WHERE name = 'R4-C'",
+    "expected_answer": [
+      {
+        "type": "Assault Rifle"
+      }
+    ],
+    "notes": "Single-row lookup on weapons table"
+  },
+  {
+    "id": "op_sledge_weapons",
+    "question": "What weapons can Sledge use?",
+    "difficulty": "easy",
+    "expected_sql": "SELECT w.name FROM weapons w JOIN operator_weapons ow ON w.id = ow.weapon_id JOIN operators o ON ow.operator_id = o.id WHERE o.safename = 'sledge' ORDER BY w.name",
+    "expected_answer": [
+      {
+        "name": "L85A2"
+      },
+      {
+        "name": "M590A1"
+      },
+      {
+        "name": "P226 MK 25"
+      },
+      {
+        "name": "Reaper MK2"
+      }
+    ],
+    "notes": "Same join pattern as op_ash_weapons but different operator"
+  },
+  {
+    "id": "op_jager_total_kills",
+    "question": "How many total kills did Jager players get in the ranked dataset?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT SUM(rp.nbkills) AS total_kills FROM round_performance rp JOIN operators o ON rp.operator_id = o.id WHERE o.safename = 'jager'",
+    "expected_answer": [
+      {
+        "total_kills": 214062
+      }
+    ],
+    "notes": "Same pattern as op_ash_total_kills; uses safename to avoid umlaut encoding issues"
+  },
+  {
+    "id": "map_most_rounds",
+    "question": "Which map had the most round entries in the dataset?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT m.name, COUNT(*) AS rounds FROM round_performance rp JOIN maps m ON rp.map_id = m.id GROUP BY m.name ORDER BY rounds DESC LIMIT 1",
+    "expected_answer": [
+      {
+        "name": "Chalet",
+        "rounds": 259699
+      }
+    ],
+    "notes": "Join + GROUP BY + ORDER BY + LIMIT"
+  },
+  {
+    "id": "op_most_played",
+    "question": "Which operator was played the most overall?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT o.name, COUNT(*) AS rounds FROM round_performance rp JOIN operators o ON rp.operator_id = o.id GROUP BY o.name ORDER BY rounds DESC LIMIT 1",
+    "expected_answer": [
+      {
+        "name": "J\u00e4ger",
+        "rounds": 264157
+      }
+    ],
+    "notes": "Aggregation across the full ranked dataset"
+  },
+  {
+    "id": "map_clubhouse_round_count",
+    "question": "How many round entries are recorded for Clubhouse in the dataset?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT COUNT(*) AS count FROM round_performance rp JOIN maps m ON rp.map_id = m.id WHERE m.safename = 'clubhouse'",
+    "expected_answer": [
+      {
+        "count": 257937
+      }
+    ],
+    "notes": "Simple join + filter + count"
+  },
+  {
+    "id": "overall_attacker_winpct",
+    "question": "What percentage of attacker rounds in the dataset resulted in wins?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT ROUND(100.0 * SUM(CASE WHEN haswon THEN 1 ELSE 0 END) / COUNT(*), 2) AS win_pct FROM round_performance WHERE role = 'Attacker'",
+    "expected_answer": [
+      {
+        "win_pct": "50.66"
+      }
+    ],
+    "notes": "Single-table aggregation with conditional; no join needed"
+  },
+  {
+    "id": "op_bomb_most_kills",
+    "question": "Which operator got the most total kills in Bomb mode?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT o.name, SUM(rp.nbkills) AS total_kills FROM round_performance rp JOIN operators o ON rp.operator_id = o.id WHERE rp.gamemode = 'BOMB' GROUP BY o.name ORDER BY total_kills DESC LIMIT 1",
+    "expected_answer": [
+      {
+        "name": "Ash",
+        "total_kills": 54060
+      }
+    ],
+    "notes": "Gamemode filter + join + aggregation"
+  },
+  {
+    "id": "op_clubhouse_avg_kills",
+    "question": "Which operator had the highest average kills per round on Clubhouse?",
+    "difficulty": "hard",
+    "expected_sql": "SELECT o.name, ROUND(AVG(rp.nbkills)::numeric, 2) AS avg_kills FROM round_performance rp JOIN operators o ON rp.operator_id = o.id JOIN maps m ON rp.map_id = m.id WHERE m.safename = 'clubhouse' GROUP BY o.name ORDER BY avg_kills DESC LIMIT 1",
+    "expected_answer": [
+      {
+        "name": "Fuze",
+        "avg_kills": "0.85"
+      }
+    ],
+    "notes": "Two joins + AVG aggregation"
+  },
+  {
+    "id": "map_bank_winrate_by_role_platinum",
+    "question": "What is the win rate for attackers vs defenders on Bank at Platinum rank?",
+    "difficulty": "hard",
+    "expected_sql": "SELECT role, ROUND(100.0 * SUM(CASE WHEN haswon THEN 1 ELSE 0 END) / COUNT(*), 2) AS win_rate_pct FROM round_performance rp JOIN maps m ON rp.map_id = m.id WHERE m.safename = 'bank' AND rp.skillrank = 'Platinum' GROUP BY role ORDER BY role",
+    "expected_answer": [
+      {
+        "role": "Attacker",
+        "win_rate_pct": "51.04"
+      },
+      {
+        "role": "Defender",
+        "win_rate_pct": "57.47"
+      }
+    ],
+    "notes": "Same pattern as clubhouse_gold_winrate_by_role but different map and rank"
+  },
+  {
+    "id": "map_highest_attacker_winrate",
+    "question": "Which map had the highest attacker win rate?",
+    "difficulty": "hard",
+    "expected_sql": "SELECT m.name, ROUND(100.0 * SUM(CASE WHEN rp.haswon THEN 1 ELSE 0 END) / COUNT(*), 2) AS win_rate FROM round_performance rp JOIN maps m ON rp.map_id = m.id WHERE rp.role = 'Attacker' GROUP BY m.name ORDER BY win_rate DESC LIMIT 1",
+    "expected_answer": [
+      {
+        "name": "Chalet",
+        "win_rate": "54.30"
+      }
+    ],
+    "notes": "Aggregation across all maps to find the extreme value"
   }
 ]

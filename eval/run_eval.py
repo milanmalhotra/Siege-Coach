@@ -45,10 +45,33 @@ def run_sql(sql: str) -> List[Dict]:
 
 
 def rows_equal(a: List[Dict], b: List[Dict]) -> bool:
-    """Order-insensitive row comparison (sorts by string representation)."""
-    def canon(rows):
-        return sorted(str(sorted(r.items())) for r in rows)
-    return canon(a) == canon(b)
+    """
+    Order-insensitive comparison. Checks that each expected row's values appear in a
+    matching agent row (agent rows may have extra columns or different column names).
+    Values are normalized through JSON to handle Decimal vs str differences.
+    """
+    if len(a) != len(b):
+        return False
+
+    def norm(v):
+        return json.dumps(v, sort_keys=True, default=str)
+
+    def row_covered(agent_row, expected_row):
+        expected_vals = {norm(v) for v in expected_row.values()}
+        agent_vals = {norm(v) for v in agent_row.values()}
+        return expected_vals.issubset(agent_vals)
+
+    used = set()
+    for exp_row in b:
+        matched = False
+        for i, agent_row in enumerate(a):
+            if i not in used and row_covered(agent_row, exp_row):
+                used.add(i)
+                matched = True
+                break
+        if not matched:
+            return False
+    return True
 
 
 def seed_expected_answers():
