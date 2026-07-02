@@ -1,5 +1,32 @@
 # Changelog
 
+## v3.7 — Live-data eval harness
+**Live smoke score: 5/5 (100%)**
+
+### What changed
+- `eval/live_cases.json` — 5 structural cases: three real questions about a known player
+  (`GreasyJam`) covering all three stat types (`stats`, `operator_stats`, `account_info`), one
+  deliberately nonexistent username (exercises the not-found path), and one historical question
+  that must NOT route to the live path (a free router-boundary check — costs no API quota).
+- `eval/run_live_smoke.py` — a separate runner from `run_eval.py`, on purpose. Live player
+  stats change over time, so there's no fixed expected answer to seed. Instead each case
+  declares what a *correct-shaped* answer looks like: expected intent/source, whether an error
+  is expected, and a `required_fields` map of field name -> type that the returned rows must
+  satisfy. Saves timestamped results to `eval/results/` alongside the historical eval runs.
+
+### What was found
+- First run: 4/5. The `rank` field from the live `stats` endpoint is a numeric tier ID (e.g.
+  `22`), not a string rank name like "Platinum" — my case had assumed the wrong type. Not an
+  agent bug: `live_stats.py`'s `normalize_live_rows()` correctly passes through whatever the API
+  returns, and the numeric ID is consistent with how the historical `ranks` table maps numeric
+  MMR ranges to names. Fixed the case's expected type; re-ran to **5/5 (100%)**.
+
+### Status
+Closes the one open item from Phase 3 (`live_smoke_eval_harness`). Historical eval remains at
+38/39 (97%) — the known `hostage_defender_winrate` bug is still open and untouched by this work.
+
+---
+
 ## v3.6 — Router wiring: agent.answer() can now handle live-player questions
 **Historical eval score: 38/39 (97%) — unchanged, confirming zero regression.**
 

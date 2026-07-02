@@ -1,0 +1,47 @@
+[
+  {
+    "id": "live_rank_greasyjam",
+    "question": "What rank is GreasyJam?",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "required_fields": {
+      "rank": "number",
+      "rank_points": "number"
+    }
+  },
+  {
+    "id": "live_operator_stats_greasyjam",
+    "question": "What's GreasyJam's K/D on their most played operator?",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "required_fields": {
+      "operator": "string",
+      "kd": "number",
+      "rounds_played": "number"
+    }
+  },
+  {
+    "id": "live_account_info_greasyjam",
+    "question": "What level is GreasyJam?",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "required_fields": {
+      "level": "number",
+      "xp": "number"
+    }
+  },
+  {
+    "id": "live_player_not_found",
+    "question": "What's the K/D of qwertyuiopasdfghjklzxcvbnm12345?",
+    "expected_intent": "live_player",
+    "expect_error": true,
+    "error_contains": "not found"
+  },
+  {
+    "id": "live_router_negative_historical",
+    "question": "How many operators are attackers?",
+    "expected_intent": "historical",
+    "expect_error": false,
+    "required_fields": {}
+  }
+]
