@@ -22,5 +22,7 @@ requirements.txt
 
 .idea/
 
+eval/results/
+
 # Eval results (optional — commit these if you want history in git)
 # eval/results/

@@ -272,5 +272,252 @@
       }
     ],
     "notes": "Aggregation across all maps to find the extreme value"
+  },
+  {
+    "id": "weapon_ak12_damage",
+    "question": "What is the damage stat of the AK-12?",
+    "difficulty": "easy",
+    "expected_sql": "SELECT damage FROM weapons WHERE name = 'AK-12'",
+    "expected_answer": [
+      {
+        "damage": 40
+      }
+    ],
+    "notes": "Single-row lookup on weapons table, different weapon than existing R4-C case"
+  },
+  {
+    "id": "weapon_lmg_count",
+    "question": "How many Light Machine Gun weapons are there?",
+    "difficulty": "easy",
+    "expected_sql": "SELECT COUNT(*) AS count FROM weapons WHERE type = 'Light Machine Gun'",
+    "expected_answer": [
+      {
+        "count": 8
+      }
+    ],
+    "notes": "Single-table filter and count, new weapon type category"
+  },
+  {
+    "id": "season_skull_rain_code",
+    "question": "What is the season code for Skull Rain?",
+    "difficulty": "easy",
+    "expected_sql": "SELECT code FROM seasons WHERE name = 'Skull Rain'",
+    "expected_answer": [
+      {
+        "code": "Y1S3"
+      }
+    ],
+    "notes": "First eval case touching the seasons table"
+  },
+  {
+    "id": "season_total_count",
+    "question": "How many seasons are recorded in the database?",
+    "difficulty": "easy",
+    "expected_sql": "SELECT COUNT(*) AS count FROM seasons",
+    "expected_answer": [
+      {
+        "count": 42
+      }
+    ],
+    "notes": "Trivial single-table count on seasons"
+  },
+  {
+    "id": "rank_tier_distinct_count",
+    "question": "How many distinct rank tier names are defined in the ranks table?",
+    "difficulty": "easy",
+    "expected_sql": "SELECT COUNT(DISTINCT name) AS count FROM ranks",
+    "expected_answer": [
+      {
+        "count": 38
+      }
+    ],
+    "notes": "First eval case touching the ranks table; ranks has multiple rows per name across game versions, so DISTINCT matters"
+  },
+  {
+    "id": "map_border_location",
+    "question": "What location is the Border map set in?",
+    "difficulty": "easy",
+    "expected_sql": "SELECT location FROM maps WHERE name = 'Border'",
+    "expected_answer": [
+      {
+        "location": "Middle East"
+      }
+    ],
+    "notes": "Single-row lookup, different map than existing cases"
+  },
+  {
+    "id": "platform_pc_round_count",
+    "question": "How many round entries are recorded on the PC platform?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT COUNT(*) AS count FROM round_performance WHERE platform = 'PC'",
+    "expected_answer": [
+      {
+        "count": 589321
+      }
+    ],
+    "notes": "First eval case filtering on platform. Originally phrased as 'How many rounds were played on PC?' which is ambiguous between row count and unique-round count (agent chose COUNT(DISTINCT matchid, roundnumber) and 'failed' against a COUNT(*) ground truth). Rephrased to match the unambiguous 'round entries recorded' convention established by map_clubhouse_round_count."
+  },
+  {
+    "id": "platform_ps4_round_count",
+    "question": "How many round entries are recorded on the PS4 platform?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT COUNT(*) AS count FROM round_performance WHERE platform = 'PS4'",
+    "expected_answer": [
+      {
+        "count": 1875227
+      }
+    ],
+    "notes": "Mirrors platform_pc_round_count; same phrasing fix applied"
+  },
+  {
+    "id": "gamemode_secure_area_round_count",
+    "question": "How many round entries are recorded for Secure Area mode?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT COUNT(*) AS count FROM round_performance WHERE gamemode = 'SECURE_AREA'",
+    "expected_answer": [
+      {
+        "count": 2580520
+      }
+    ],
+    "notes": "Regression case for the gamemode value bug fixed in embed_schema.py (schema previously said 'SECURE' instead of 'SECURE_AREA'). Also rephrased from 'rounds were played' to 'round entries recorded' for the same ambiguity reason as platform_pc_round_count."
+  },
+  {
+    "id": "weapon_used_by_most_operators",
+    "question": "Which weapon can be used by the most operators?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT w.name, COUNT(*) AS operator_count FROM weapons w JOIN operator_weapons ow ON w.id = ow.weapon_id GROUP BY w.name ORDER BY operator_count DESC LIMIT 1",
+    "expected_answer": [
+      {
+        "name": "5.7 USG",
+        "operator_count": 8
+      }
+    ],
+    "notes": "Junction table aggregation from the weapons side (existing cases only join from the operator side). Verified no tie: 5.7 USG (8) vs next-highest (7)"
+  },
+  {
+    "id": "op_assault_rifle_user_count",
+    "question": "How many operators can use an Assault Rifle?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT COUNT(DISTINCT o.id) AS count FROM operators o JOIN operator_weapons ow ON o.id = ow.operator_id JOIN weapons w ON ow.weapon_id = w.id WHERE w.type = 'Assault Rifle'",
+    "expected_answer": [
+      {
+        "count": 35
+      }
+    ],
+    "notes": "Three-table join with COUNT DISTINCT to avoid double-counting operators with multiple ARs"
+  },
+  {
+    "id": "unique_matches_count",
+    "question": "How many unique matches are recorded in the dataset?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT COUNT(DISTINCT matchid) AS count FROM round_performance",
+    "expected_answer": [
+      {
+        "count": 75157
+      }
+    ],
+    "notes": "Tests whether the agent distinguishes player-rounds (COUNT(*)) from unique matches (COUNT(DISTINCT matchid)), a distinction called out in the schema context notes"
+  },
+  {
+    "id": "unique_operators_used_count",
+    "question": "How many distinct operators appear in the ranked dataset?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT COUNT(DISTINCT operator_id) AS count FROM round_performance",
+    "expected_answer": [
+      {
+        "count": 30
+      }
+    ],
+    "notes": "Distinct-count pattern on the fact table"
+  },
+  {
+    "id": "dead_ratio",
+    "question": "What percentage of rounds resulted in the player being eliminated?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT ROUND(100.0 * SUM(CASE WHEN isdead THEN 1 ELSE 0 END) / COUNT(*), 2) AS dead_pct FROM round_performance",
+    "expected_answer": [
+      {
+        "dead_pct": "70.07"
+      }
+    ],
+    "notes": "Conditional aggregation on isdead, not previously covered; also a rounding-guidance regression check"
+  },
+  {
+    "id": "hostage_defender_winrate",
+    "question": "What is the defender win rate in Hostage mode?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT ROUND(100.0 * SUM(CASE WHEN haswon THEN 1 ELSE 0 END) / COUNT(*), 2) AS win_rate_pct FROM round_performance WHERE gamemode = 'HOSTAGE' AND role = 'Defender'",
+    "expected_answer": [
+      {
+        "win_rate_pct": "55.41"
+      }
+    ],
+    "notes": "Gamemode + role filter combined, single table"
+  },
+  {
+    "id": "op_top5_most_used",
+    "question": "What are the 5 most used operators in the ranked dataset?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT o.name, COUNT(*) AS rounds FROM round_performance rp JOIN operators o ON rp.operator_id = o.id GROUP BY o.name ORDER BY rounds DESC LIMIT 5",
+    "expected_answer": [
+      {
+        "name": "J\u00e4ger",
+        "rounds": 264157
+      },
+      {
+        "name": "Ash",
+        "rounds": 245117
+      },
+      {
+        "name": "Twitch",
+        "rounds": 204804
+      },
+      {
+        "name": "Jackal",
+        "rounds": 204775
+      },
+      {
+        "name": "Hibana",
+        "rounds": 202341
+      }
+    ],
+    "notes": "First eval case expecting a multi-row (top-N) answer rather than a single row. Verified no tie at the 5th/6th boundary"
+  },
+  {
+    "id": "border_defender_winrate",
+    "question": "What is the defender win rate on Border?",
+    "difficulty": "hard",
+    "expected_sql": "SELECT ROUND(100.0 * SUM(CASE WHEN haswon THEN 1 ELSE 0 END) / COUNT(*), 2) AS win_rate_pct FROM round_performance rp JOIN maps m ON rp.map_id = m.id WHERE m.safename = 'border' AND rp.role = 'Defender'",
+    "expected_answer": [
+      {
+        "win_rate_pct": "51.63"
+      }
+    ],
+    "notes": "Same win-rate pattern as clubhouse/bank cases but a new map, for coverage breadth"
+  },
+  {
+    "id": "op_avg_kills_overall",
+    "question": "Which operator had the highest average kills per round overall, across all maps?",
+    "difficulty": "hard",
+    "expected_sql": "SELECT o.name, ROUND(AVG(rp.nbkills)::numeric, 2) AS avg_kills FROM round_performance rp JOIN operators o ON rp.operator_id = o.id GROUP BY o.name ORDER BY avg_kills DESC LIMIT 1",
+    "expected_answer": [
+      {
+        "name": "Ash",
+        "avg_kills": "0.81"
+      }
+    ],
+    "notes": "Dataset-wide version of op_clubhouse_avg_kills; another rounding-guidance regression check. Verified no tie: Ash (0.8113) vs next-highest (0.8104)"
+  },
+  {
+    "id": "multi_join_lmg_kills",
+    "question": "How many total kills came from operators who can use a Light Machine Gun?",
+    "difficulty": "hard",
+    "expected_sql": "SELECT SUM(rp.nbkills) AS total_kills FROM round_performance rp WHERE rp.operator_id IN (SELECT DISTINCT ow.operator_id FROM operator_weapons ow JOIN weapons w ON ow.weapon_id = w.id WHERE w.type = 'Light Machine Gun')",
+    "expected_answer": [
+      {
+        "total_kills": 248199
+      }
+    ],
+    "notes": "Tests join-fanout awareness: several operators have 2+ weapons of the same type, so a naive JOIN across round_performance/operator_weapons/weapons would double-count kills. Correct approach uses a subquery to get distinct operator_ids first."
   }
 ]

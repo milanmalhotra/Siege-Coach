@@ -1,0 +1,178 @@
+"""
+Orchestrates a live player-stats lookup: check the cache, check the rate-limit budget,
+call the r6data API if needed, update the cache, and normalize the raw JSON into flat
+rows consistent with the SQL path's row-of-dicts convention.
+
+This is the only place that decides whether a real API call happens -- live_client.py
+just makes the call, live_budget.py just tracks usage, this module wires them together.
+"""
+
+import os
+from datetime import datetime, timedelta, timezone
+from typing import List, Dict, Optional
+import psycopg2
+import psycopg2.extras
+from dotenv import load_dotenv
+
+import live_client
+import live_budget
+
+load_dotenv()
+
+TTL_HOURS = int(os.getenv("LIVE_STATS_TTL_HOURS", "24"))
+
+FETCHERS = {
+    "account_info": lambda u, p: live_client.fetch_account_info(u, p),
+    "stats": lambda u, p: live_client.fetch_stats(u, p, platform_family="pc"),
+    "operator_stats": lambda u, p: live_client.fetch_operator_stats(u, p),
+}
+
+
+def get_conn():
+    url = os.getenv("DATABASE_URL", "postgresql://localhost/siege_coach")
+    return psycopg2.connect(url)
+
+
+def _get_cached(username: str, platform: str, stat_type: str) -> Optional[dict]:
+    conn = get_conn()
+    try:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute(
+            """
+            SELECT raw_json, fetched_at FROM live_stats_cache
+            WHERE username = %s AND platform = %s AND stat_type = %s
+            """,
+            (username.lower(), platform, stat_type),
+        )
+        row = cur.fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def _upsert_cache(username: str, platform: str, stat_type: str, raw_json: dict) -> None:
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            INSERT INTO live_stats_cache (username, platform, stat_type, raw_json, fetched_at)
+            VALUES (%s, %s, %s, %s, now())
+            ON CONFLICT (username, platform, stat_type) DO UPDATE
+                SET raw_json = EXCLUDED.raw_json, fetched_at = now()
+            """,
+            (username.lower(), platform, stat_type, psycopg2.extras.Json(raw_json)),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _is_stale(fetched_at) -> bool:
+    if fetched_at.tzinfo is None:
+        fetched_at = fetched_at.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - fetched_at > timedelta(hours=TTL_HOURS)
+
+
+def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
+    if stat_type == "account_info":
+        return [{
+            "level": raw_json.get("level"),
+            "xp": raw_json.get("xp"),
+            "platforms": [p.get("platformType") for p in raw_json.get("profiles", [])],
+        }]
+
+    if stat_type == "operator_stats":
+        return [
+            {
+                "operator": op.get("operator"),
+                "side": op.get("side"),
+                "kd": op.get("kd"),
+                "win_percent": op.get("winPercent"),
+                "headshot_percent": op.get("headshotPercent"),
+                "kills": op.get("kills"),
+                "deaths": op.get("deaths"),
+                "rounds_played": op.get("roundsPlayed"),
+                "matches_played": op.get("matchesPlayed"),
+            }
+            for op in raw_json.get("operators", [])
+        ]
+
+    if stat_type == "stats":
+        rows = []
+        for profile in raw_json.get("platform_families_full_profiles", []):
+            for board in profile.get("board_ids_full_profiles", []):
+                board_id = board.get("board_id")
+                for season in board.get("full_profiles", []):
+                    p = season.get("profile", {})
+                    rows.append({
+                        "board": board_id,
+                        "season_id": season.get("season_id"),
+                        "rank": p.get("rank"),
+                        "rank_points": p.get("rank_points"),
+                        "max_rank_points": p.get("max_rank_points"),
+                        "kills": p.get("kills"),
+                        "deaths": p.get("deaths"),
+                        "wins": p.get("wins"),
+                        "losses": p.get("losses"),
+                    })
+        return rows
+
+    raise ValueError(f"Unknown stat_type: {stat_type}")
+
+
+def get_live_stats(username: str, platform: str, stat_type: str, force_refresh: bool = False) -> dict:
+    """
+    Returns {"rows": [...], "cache_hit": bool, "stale": bool, "fetched_at": str|None, "error": str|None}.
+    Never raises -- all failure modes are folded into "error".
+    """
+    if stat_type not in FETCHERS:
+        return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None,
+                "error": f"Unknown stat_type: {stat_type}"}
+
+    cached = _get_cached(username, platform, stat_type)
+
+    if cached and not force_refresh and not _is_stale(cached["fetched_at"]):
+        return {
+            "rows": normalize_live_rows(stat_type, cached["raw_json"]),
+            "cache_hit": True, "stale": False,
+            "fetched_at": cached["fetched_at"].isoformat(), "error": None,
+        }
+
+    if not live_budget.can_make_call():
+        if cached:
+            return {
+                "rows": normalize_live_rows(stat_type, cached["raw_json"]),
+                "cache_hit": True, "stale": True,
+                "fetched_at": cached["fetched_at"].isoformat(),
+                "error": "Rate-limit budget exhausted; showing last cached result.",
+            }
+        return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None,
+                "error": "Rate-limit budget exhausted and no cached data for this player."}
+
+    try:
+        raw_json = FETCHERS[stat_type](username, platform)
+    except live_client.PlayerNotFoundError as e:
+        live_budget.record_calls(1)  # confirmed: even not-found responses consume quota
+        return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None, "error": str(e)}
+    except live_client.R6DataAPIError as e:
+        if e.status_code != 0:
+            live_budget.record_calls(1)  # got a real response from their gateway, so it counted
+        if cached:
+            return {
+                "rows": normalize_live_rows(stat_type, cached["raw_json"]),
+                "cache_hit": True, "stale": True,
+                "fetched_at": cached["fetched_at"].isoformat(),
+                "error": f"r6data API error, showing last cached result: {e}",
+            }
+        return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None, "error": str(e)}
+    except live_client.R6DataAuthError as e:
+        return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None, "error": str(e)}
+
+    live_budget.record_calls(1)
+    _upsert_cache(username, platform, stat_type, raw_json)
+    return {
+        "rows": normalize_live_rows(stat_type, raw_json),
+        "cache_hit": False, "stale": False,
+        "fetched_at": datetime.now(timezone.utc).isoformat(), "error": None,
+    }

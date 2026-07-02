@@ -54,7 +54,10 @@ CHUNKS = [
             "Stores reference data for each Rainbow Six Siege map.\n"
             "Columns: id, name, safename, location, release_date, playlists, map_reworked\n"
             "Use map_id FK to join with round_performance.\n"
-            "Example safenames: 'clubhouse', 'bank', 'border', 'kafe'"
+            "Example safenames: 'clubhouse', 'bank', 'border', 'kafe'\n"
+            "name is the display name (e.g. 'Chalet'); safename is lowercase/normalized for\n"
+            "  matching (e.g. 'chalet'). Prefer name in SELECT output shown to the user;\n"
+            "  use safename only for internal filtering/matching."
         ),
     },
     {
@@ -125,8 +128,8 @@ CHUNKS = [
             "- skillrank values in order: Copper, Bronze, Silver, Gold, Platinum, Diamond\n"
             "- role values: 'Attacker' or 'Defender' (capitalized)\n"
             "- winrole: which role won that round ('Attacker' or 'Defender')\n"
-            "- platform values: 'PC', 'XB1', 'PS4'\n"
-            "- gamemode values: 'BOMB', 'HOSTAGE', 'SECURE'"
+            "- platform values: 'PC', 'PS4', 'XONE'\n"
+            "- gamemode values: 'BOMB', 'HOSTAGE', 'SECURE_AREA'"
         ),
     },
 ]

@@ -110,3 +110,27 @@ CREATE INDEX IF NOT EXISTS idx_rp_skillrank   ON round_performance(skillrank);
 CREATE INDEX IF NOT EXISTS idx_rp_haswon      ON round_performance(haswon);
 CREATE INDEX IF NOT EXISTS idx_rp_matchid     ON round_performance(matchid);
 CREATE INDEX IF NOT EXISTS idx_rp_gamemode    ON round_performance(gamemode);
+
+-- v3.5: live r6data API integration (Phase 3.3)
+
+-- Cached responses from the r6data live API, keyed by player + stat type.
+-- A cache hit costs zero API calls; only a miss (or expired TTL) triggers a real request.
+CREATE TABLE IF NOT EXISTS live_stats_cache (
+    id          SERIAL PRIMARY KEY,
+    username    TEXT NOT NULL,        -- lowercased, for case-insensitive matching
+    platform    TEXT NOT NULL,        -- 'uplay' | 'psn' | 'xbl' | 'steam'
+    stat_type   TEXT NOT NULL,        -- 'account_info' | 'stats' | 'operator_stats'
+    raw_json    JSONB NOT NULL,
+    fetched_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (username, platform, stat_type)
+);
+
+-- Tracks r6data API calls used against the free tier's three rate-limit tiers
+-- (40/minute, 400/hour, 2500/day -- confirmed from the API's own X-RateLimit-* response
+-- headers, not assumed). One row per (tier, time-bucket key), e.g.
+-- ('minute', '2026-07-02T01:16'), ('hour', '2026-07-02T01'), ('day', '2026-07-02').
+CREATE TABLE IF NOT EXISTS live_api_usage (
+    bucket_key  TEXT PRIMARY KEY,
+    calls_used  INTEGER NOT NULL DEFAULT 0,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
