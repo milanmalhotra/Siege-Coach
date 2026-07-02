@@ -1,5 +1,42 @@
 # Changelog
 
+## v3.8 — Fixed hostage_defender_winrate (role vs. winrole confusion)
+**Historical eval score: 39/39 (100%)**
+
+### Root cause
+The agent's generated SQL for "What is the defender win rate in Hostage mode?" was:
+```sql
+SELECT ROUND(100.0 * SUM(CASE WHEN winrole = 'Defender' THEN 1 ELSE 0 END)
+  / COUNT(DISTINCT matchid || '-' || roundnumber), 2) AS defender_win_rate
+FROM round_performance WHERE gamemode = 'HOSTAGE';
+```
+This confused two different columns: `role` (which side *this row's player* played) and
+`winrole` (which side *won* the round — the same value repeated across all ~10 player-rows of
+that round). With no `role` filter, the numerator summed rows from both attackers and
+defenders in defender-won rounds, while the denominator counted distinct rounds instead of
+rows — a numerator/denominator granularity mismatch that produced win rates over 100%
+(observed: 503.94%).
+
+### What changed
+- `agent/embed_schema.py` — the `win_rate_calculation` schema chunk (already retrieved for this
+  question — this was a prompt-quality bug, not a retrieval-recall bug) now explicitly
+  distinguishes `role` from `winrole` and calls out the exact failure mode: don't filter/count
+  on `winrole` instead of `role`, and don't use `COUNT(DISTINCT matchid, roundnumber)` as the
+  denominator.
+- Re-ran `agent/embed_schema.py` to re-embed and upsert the updated chunk.
+
+### Verification
+- Direct re-run of the question: agent now generates `WHERE role = 'Defender' AND gamemode =
+  'HOSTAGE'` with plain `COUNT(*)`, returning `55.41` — exact match.
+- Full 39-case historical eval: **39/39 (100%)**, no regressions.
+
+### Status
+This was the last known open item from Phase 3. Phase 3 is now fully closed: self-correcting
+retry loop, 39/39 historical eval, live-player questions answered end-to-end, live-data eval
+harness at 5/5. Next up: Phase 4, the writeup.
+
+---
+
 ## v3.7 — Live-data eval harness
 **Live smoke score: 5/5 (100%)**
 

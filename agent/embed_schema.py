@@ -117,7 +117,15 @@ CHUNKS = [
             "Win rate as decimal: SUM(CASE WHEN haswon THEN 1 ELSE 0 END)::float / COUNT(*)\n"
             "Win rate as percentage: ROUND(100.0 * SUM(CASE WHEN haswon THEN 1 ELSE 0 END) / COUNT(*), 2)\n"
             "haswon is a BOOLEAN column in round_performance.\n"
-            "Each row is one player in one round — COUNT(*) counts player-rounds, not unique rounds."
+            "Each row is one player in one round — COUNT(*) counts player-rounds, not unique rounds.\n"
+            "role vs winrole — do not confuse these: role is which side THIS row's player played\n"
+            "  that round; winrole is which side WON that round (the same value repeated across\n"
+            "  every player-row of that round). To compute a win rate for a specific role (e.g.\n"
+            "  \"defender win rate\"), filter WHERE role = '<role>' and aggregate haswon over those\n"
+            "  rows with plain COUNT(*) as the denominator. Do NOT filter or count using winrole\n"
+            "  instead of role, and do NOT use COUNT(DISTINCT matchid, roundnumber) as the\n"
+            "  denominator — mixing a winrole-based numerator with a round-level denominator\n"
+            "  double-counts rows and produces win rates over 100%."
         ),
     },
     {
