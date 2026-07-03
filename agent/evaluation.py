@@ -63,13 +63,16 @@ def score_operator(row: dict) -> dict:
     """
     Given one normalized operator_stats row (must include: kd, match_win_percent,
     first_bloods, first_deaths, rounds_played, deaths, clutches, clutches_lost,
-    headshot_percent), returns:
+    headshot_percent, side), returns:
     {"components": {metric_name: {"value": float, "weight": int, "tier": str|None}, ...},
      "total": float, "excluded_components": [metric_name, ...]}
     A component whose denominator is undefined (no entry attempts or no clutch situations
     recorded) is excluded from "components" and listed in "excluded_components" -- its weight
     is proportionally redistributed across the remaining components by computing the weighted
-    average over only the included ones, rather than scoring it as 0.
+    average over only the included ones, rather than scoring it as 0. Entry Success Rate is
+    additionally excluded outright for any row where side != "Attacker" -- it's an
+    attacker-framed metric (opening kills/deaths when entering a site), so Defenders never
+    have it scored regardless of data availability.
     """
     components: Dict[str, dict] = {}
     excluded: List[str] = []
