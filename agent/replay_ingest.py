@@ -1,8 +1,9 @@
 """
-Pure derivation logic for match replay data (Phase 3.5.5): turns one round's raw r6data
-replay analysis into the specific metrics Siege Coach tracks over time (shot accuracy,
-engagement first-shooter/winner). No DB/API/LLM calls here -- unit-testable in isolation,
-mirrors evaluation.py's pure-function pattern.
+Match replay ingestion (Phase 3.5.5). derive_operator_round_stats()/derive_engagements() are
+pure functions (no DB/API/LLM calls, mirrors evaluation.py's pattern) that turn one round's raw
+r6data replay analysis into the specific metrics Siege Coach tracks over time (shot accuracy,
+engagement first-shooter/winner). scan_match_folders()/plan_ingestion() are also pure. Everything
+else in this file (get_conn, _ingest_one_folder, sync_replays) does real DB/filesystem/API work.
 """
 
 import os
@@ -139,6 +140,13 @@ def get_conn():
 
 
 def _ingest_one_folder(conn, folder: Path) -> None:
+    """
+    Uploads, derives, and persists one match folder. The entire body after the empty-folder
+    check is wrapped in one try/except -- not just the upload call -- so a malformed API
+    response (unexpected key) or a DB error partway through inserting rows also gets caught,
+    rolled back, and recorded as 'failed' (so it's retried next launch), rather than
+    propagating out and silently aborting every other folder still queued in this run.
+    """
     cur = conn.cursor()
     round_files = sorted(folder.glob("*.rec"))
     if not round_files:
@@ -151,55 +159,55 @@ def _ingest_one_folder(conn, folder: Path) -> None:
 
     try:
         response = live_client.upload_replay(round_files)
+
+        match_id = response["matchID"]
+        match_meta = response["match"]
+        cur.execute(
+            """
+            INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (match_id) DO NOTHING
+            """,
+            (match_id, match_meta.get("started_at_utc"), match_meta.get("map"),
+             match_meta.get("mode"), match_meta.get("rounds_count")),
+        )
+
+        for round_number, round_data in enumerate(response["rounds"]):
+            for row in derive_operator_round_stats(round_data):
+                cur.execute(
+                    """
+                    INSERT INTO replay_operator_round_stats
+                        (match_id, round_number, username, operator, side, shots_fired,
+                         shots_hit, shot_accuracy_pct, kills, deaths)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (match_id, round_number, row["username"], row["operator"], row["side"],
+                     row["shots_fired"], row["shots_hit"], row["shot_accuracy_pct"],
+                     row["kills"], row["deaths"]),
+                )
+            for eng in derive_engagements(round_data):
+                cur.execute(
+                    """
+                    INSERT INTO replay_engagements
+                        (match_id, round_number, player_a, player_b, first_shooter, winner, outcome)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (match_id, round_number, eng["player_a"], eng["player_b"],
+                     eng["first_shooter"], eng["winner"], eng["outcome"]),
+                )
+
+        cur.execute(
+            "INSERT INTO ingested_replays (folder_name, status, match_id) VALUES (%s, 'success', %s)",
+            (folder.name, match_id),
+        )
+        conn.commit()
     except Exception:
+        conn.rollback()
         cur.execute(
             "INSERT INTO ingested_replays (folder_name, status) VALUES (%s, 'failed')",
             (folder.name,),
         )
         conn.commit()
-        return
-
-    match_id = response["matchID"]
-    match_meta = response["match"]
-    cur.execute(
-        """
-        INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count)
-        VALUES (%s, %s, %s, %s, %s)
-        ON CONFLICT (match_id) DO NOTHING
-        """,
-        (match_id, match_meta.get("started_at_utc"), match_meta.get("map"),
-         match_meta.get("mode"), match_meta.get("rounds_count")),
-    )
-
-    for round_number, round_data in enumerate(response["rounds"]):
-        for row in derive_operator_round_stats(round_data):
-            cur.execute(
-                """
-                INSERT INTO replay_operator_round_stats
-                    (match_id, round_number, username, operator, side, shots_fired,
-                     shots_hit, shot_accuracy_pct, kills, deaths)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """,
-                (match_id, round_number, row["username"], row["operator"], row["side"],
-                 row["shots_fired"], row["shots_hit"], row["shot_accuracy_pct"],
-                 row["kills"], row["deaths"]),
-            )
-        for eng in derive_engagements(round_data):
-            cur.execute(
-                """
-                INSERT INTO replay_engagements
-                    (match_id, round_number, player_a, player_b, first_shooter, winner, outcome)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
-                """,
-                (match_id, round_number, eng["player_a"], eng["player_b"],
-                 eng["first_shooter"], eng["winner"], eng["outcome"]),
-            )
-
-    cur.execute(
-        "INSERT INTO ingested_replays (folder_name, status, match_id) VALUES (%s, 'success', %s)",
-        (folder.name, match_id),
-    )
-    conn.commit()
 
 
 def sync_replays(replay_dir_str: Optional[str]) -> None:
