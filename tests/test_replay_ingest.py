@@ -1,5 +1,6 @@
 import json
 import os
+from pathlib import Path
 
 import replay_ingest
 
@@ -61,3 +62,42 @@ def test_derive_engagements_returns_one_row_per_kill():
     round0 = _load_round0()
     engagements = replay_ingest.derive_engagements(round0)
     assert len(engagements) == 3
+
+
+def test_scan_match_folders_finds_match_directories_only(tmp_path):
+    (tmp_path / "Match-2026-07-01_21-43-55-32520").mkdir()
+    (tmp_path / "Match-2026-07-02_15-00-39-13688").mkdir()
+    (tmp_path / "not_a_match_folder").mkdir()
+    (tmp_path / "some_file.txt").write_text("not a folder")
+
+    folders = replay_ingest.scan_match_folders(tmp_path)
+
+    assert [f.name for f in folders] == [
+        "Match-2026-07-01_21-43-55-32520",
+        "Match-2026-07-02_15-00-39-13688",
+    ]
+
+
+def test_scan_match_folders_missing_directory_returns_empty():
+    assert replay_ingest.scan_match_folders(Path("/nonexistent/path")) == []
+
+
+def test_plan_ingestion_first_run_skips_all_as_backlog():
+    folders = [Path("Match-A"), Path("Match-B")]
+    plan = replay_ingest.plan_ingestion(folders, already_seen=set(), is_first_run=True)
+    assert [item["action"] for item in plan] == ["skip_backlog", "skip_backlog"]
+    assert [item["folder"] for item in plan] == folders
+
+
+def test_plan_ingestion_normal_run_ingests_only_new_folders():
+    folders = [Path("Match-A"), Path("Match-B")]
+    plan = replay_ingest.plan_ingestion(folders, already_seen={"Match-A"}, is_first_run=False)
+    assert len(plan) == 1
+    assert plan[0]["folder"] == Path("Match-B")
+    assert plan[0]["action"] == "ingest"
+
+
+def test_plan_ingestion_normal_run_with_no_new_folders_is_empty():
+    folders = [Path("Match-A")]
+    plan = replay_ingest.plan_ingestion(folders, already_seen={"Match-A"}, is_first_run=False)
+    assert plan == []
