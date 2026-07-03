@@ -1,5 +1,77 @@
 # Changelog
 
+## v3.11 — Player Evaluation: Siege Coach Impact Score (Phase 3.5.4)
+**Historical eval: 49/49 (100%). Live smoke: 21/22 (95%), 22/24 (91%) with `--live`. Unit tests: 32/32.**
+
+### What changed
+- New `agent/evaluation.py` — pure-function deterministic scoring module (no DB/API/LLM calls).
+  `score_operator(row)` computes a weighted 0-100 "Siege Coach Impact Score" from 6 real
+  `operator_stats` fields (Win Rate 38, Entry Success Rate 23, K/D 15, Survival Rate 8, Clutch
+  Rate 8, Headshot % 8). A component whose denominator is undefined (no entry attempts, no
+  clutch situations) is excluded and its weight redistributed, rather than scored as 0.
+  `score_roster(rows)` scores a player's most-played operators for roster-wide comparisons.
+- `agent/live_stats.py` gained 5 additive `operator_stats` fields (`first_bloods`,
+  `first_deaths`, `clutches`, `clutches_lost`, `match_win_percent`) needed by the scorer.
+- `agent/router.py` gained a new `"evaluation"` `stat_type` and an `"operator"` extraction
+  field, for questions framed around skill/impact/rating rather than raw stat lookups.
+- `agent/agent.py`'s new `answer_evaluation()` wires fetch → role lookup → scoring → a new,
+  narrowly-scoped `ask_model()` explanation call, returning `{"scores": ..., "explanation": ...}`
+  alongside the existing dict-contract pattern — the first prose-producing step in the codebase.
+- Explicitly excluded rather than faked: KOST, Trade Rate, Utility Efficiency, Objective
+  Contribution — no `operator_stats` field or sourced formula supports any of them.
+
+### What was found (this feature had a real bug-hunt after "done")
+The first version's roster-wide "best operator" answer for the test account (`GreasyJam`)
+picked **Doc** — an operator with only 21 rounds played (13 matches). Investigation found the
+20-round eligibility floor was a bare pass/fail cutoff, not a reliability signal: a
+barely-qualifying, high-variance operator could out-rank operators with hundreds of rounds on a
+single lucky-tier stat. Fixed by capping roster-wide comparisons to a player's **N most-played**
+operators (`top_n`, not just "≥20 rounds") — this changed the answer to **Mira**, but a deeper
+look (prompted by comparing against real r6.tracker.network data) found Mira's high score was
+itself an artifact: a single win/loss counted at n=1 pushed her Entry Success Rate to a "perfect"
+100%. This exposed a second, more fundamental issue: **Entry Success Rate is an attacker-framed
+metric** (opening kills/deaths when *entering* a site) that was being scored identically for
+Defenders, both inflating fluke Defender scores and unfairly penalizing genuinely strong
+Defenders (e.g. Thorn, whose real 245-round sample and 1.63 K/D lost out because his legitimate
+37.93% entry rate dragged his total down).
+
+Resolution, scoped narrowly to avoid inventing an unsourced rubric: Entry Success Rate is now
+excluded outright for any non-Attacker row (same "exclude + redistribute weight" mechanism
+already used for missing data, not a new weighting scheme), `top_n` shrank from 20 to 10 once
+applied per-side (a flat 20 was far less selective against a ~37-operator side pool than a
+76-operator combined one), and roster-wide "best/weakness/main" questions now return **both** an
+Attacker and a Defender answer by default, with keyword-based side detection (mirroring the
+existing weakest-operator heuristic) to answer just one side when a question already names it.
+
+### Also found during final review
+A whole-branch review (after all 4 implementation tasks passed their own task-level reviews)
+caught a real, pre-existing, merge-blocking bug: the CLI's `main()` unconditionally read
+`result["rows"]` on any non-error response, but `answer_evaluation()` never returns a `"rows"`
+key — every successful Impact Score answer crashed the CLI with `KeyError: 'rows'`. No test
+caught this because every test/eval path calls `answer()`/`answer_evaluation()` directly,
+bypassing the actual CLI entry point. Fixed with a new branch in `main()` handling both response
+shapes, plus new regression tests that exercise `main()` itself (confirmed to fail against the
+pre-fix code before verifying the fix).
+
+### Explicit scope note
+Two items surfaced during design were deliberately deferred, not fixed:
+- Whether `operator_stats` (or a sibling r6data endpoint) can be filtered by game mode
+  (ranked/casual/quickplay) or season — unknown, needs its own research spike before any
+  mode-segmented scoring could be designed.
+- A pre-existing router bug where two-player comparison questions ("Who's better, X or Y?") get
+  misclassified into the new `"evaluation"` stat_type instead of the existing raw-stats
+  comparison path (`live_compare_greasyjam_xquiset_rank` fails because of this). Already
+  diagnosed; fix not yet built, pending its own go-ahead.
+- Real match-replay-derived metrics (true shot accuracy, true trade detection, duel-initiative)
+  depend on the not-yet-built replay ingestion pipeline (Phase 3.5.5) — this feature is
+  deliberately scoped to ship against `operator_stats` alone.
+
+### Status
+Closes Phase 3.5.4. Design docs: `docs/superpowers/specs/2026-07-03-player-evaluation-impact-score-design.md`
+and `docs/superpowers/specs/2026-07-03-impact-score-side-aware-scoring-design.md`. Next: decide
+sequencing among 3.5.2 (live-data retrieval), 3.5.3 (chat UI), and 3.5.5 (replay ingestion) per
+`siege-coach-plan.md`.
+
 ## v3.10 — Snapshot-based live eval (no more real-data drift)
 **Live smoke score: 18/18 (100%) with zero r6data API calls; 20/20 (100%) with `--live`.**
 
