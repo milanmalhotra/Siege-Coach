@@ -63,12 +63,47 @@ Rules:
 
 Respond with ONLY the explanation text, no markdown, no preamble."""
 
+ROSTER_EVALUATION_EXPLANATION_SYSTEM_PROMPT = """You are explaining a Rainbow Six Siege player's
+"Siege Coach Impact Score" results across their roster. You will be given up to two entries --
+their best (or weakest) Attacker and their best (or weakest) Defender operator by Impact Score --
+each with the operator's role/side and a JSON breakdown of score components.
+
+Rules:
+- If both an Attacker and a Defender entry are given, mention both operators by name and note
+  they're being highlighted separately because Attacker and Defender roles play very differently.
+- If only one side is given (the player doesn't have enough rounds on the other side yet), only
+  discuss that one operator and don't imply anything about the missing side.
+- Never rely on K/D alone -- weigh it alongside the other components.
+- Consider each operator's role when discussing K/D (e.g. Support operators shouldn't be judged
+  the same as fraggers).
+- Do not mention Entry Success Rate for a Defender operator -- it is not part of their score.
+- Highlight whichever components most influenced each operator's total score.
+- Do not mention KOST, Trade Rate, Utility Efficiency, or Objective Contribution -- these are
+  not part of this score.
+- Keep the explanation to 2-5 sentences total.
+
+Respond with ONLY the explanation text, no markdown, no preamble."""
+
 _WEAKNESS_KEYWORDS = ("weak", "worst", "struggl")
+_ATTACKER_KEYWORDS = ("attacker", "attack")
+_DEFENDER_KEYWORDS = ("defender", "defense", "defence")
+_FORBIDDEN_EXPLANATION_TERMS = ("kost", "trade rate", "utility efficiency", "objective contribution")
 
 
 def _wants_weakest_operator(question: str) -> bool:
     q = question.lower()
     return any(kw in q for kw in _WEAKNESS_KEYWORDS)
+
+
+def _wants_specific_side(question: str) -> Optional[str]:
+    q = question.lower()
+    wants_atk = any(kw in q for kw in _ATTACKER_KEYWORDS)
+    wants_def = any(kw in q for kw in _DEFENDER_KEYWORDS)
+    if wants_atk and not wants_def:
+        return "Attacker"
+    if wants_def and not wants_atk:
+        return "Defender"
+    return None  # neither or both mentioned -> default to a both-sides answer
 
 
 def get_conn():
@@ -92,6 +127,19 @@ def _fetch_operator_roles(operator_names: List[str]) -> Dict[str, dict]:
         return {}
 
 
+def _run_explanation_model(prompt: str, system: str) -> Optional[str]:
+    try:
+        explanation = ask_model(prompt, system=system).strip()
+    except Exception:
+        return None
+
+    lowered = explanation.lower()
+    if any(term in lowered for term in _FORBIDDEN_EXPLANATION_TERMS):
+        return None
+
+    return explanation
+
+
 def _explain_evaluation(question: str, scores: dict, role_info: dict) -> Optional[str]:
     prompt = (
         f"Question: {question}\n\n"
@@ -104,27 +152,53 @@ def _explain_evaluation(question: str, scores: dict, role_info: dict) -> Optiona
             "low_sample": scores.get("low_sample", False),
         }, indent=2)
     )
-    try:
-        explanation = ask_model(prompt, system=EVALUATION_EXPLANATION_SYSTEM_PROMPT).strip()
-    except Exception:
-        return None
+    return _run_explanation_model(prompt, EVALUATION_EXPLANATION_SYSTEM_PROMPT)
 
-    lowered = explanation.lower()
-    forbidden_terms = ("kost", "trade rate", "utility efficiency", "objective contribution")
-    if any(term in lowered for term in forbidden_terms):
-        return None
 
-    return explanation
+def _pick_payload(pick: dict, roles_by_operator: Dict[str, dict]) -> dict:
+    role_info = roles_by_operator.get(pick["operator"].strip(), {"roles": [], "side": pick.get("side")})
+    return {
+        "operator": pick["operator"],
+        "role": role_info.get("side", pick.get("side")),
+        "tags": role_info.get("roles", []),
+        "components": pick["components"],
+        "total": pick["total"],
+        "excluded_components": pick["excluded_components"],
+    }
+
+
+def _explain_roster_evaluation(question: str, scores: dict, roles_by_operator: Dict[str, dict]) -> Optional[str]:
+    sides_payload = {}
+    for side_key in ("attacker", "defender"):
+        pick = scores.get(side_key)
+        if pick:
+            sides_payload[side_key] = _pick_payload(pick, roles_by_operator)
+
+    prompt = f"Question: {question}\n\nResults:\n" + json.dumps(sides_payload, indent=2)
+    return _run_explanation_model(prompt, ROSTER_EVALUATION_EXPLANATION_SYSTEM_PROMPT)
+
+
+def _single_operator_response(scores: dict, role_info: dict, question: str, fetch: dict, live_meta: dict) -> dict:
+    explanation = _explain_evaluation(question, scores, role_info)
+    return {"scores": scores, "explanation": explanation, "error": fetch["error"],
+            "retries": 0, "source": "live", "live_meta": live_meta}
 
 
 def answer_evaluation(question: str, classification: dict) -> dict:
     """
-    Returns {"scores": dict|None, "explanation": str|None, "error": str|None, "retries": 0,
+    Returns {"scores": ..., "explanation": str|None, "error": str|None, "retries": 0,
              "source": "live", "live_meta": {...}}.
-    "scores" is either a single operator's score_operator() result (with "operator"/"side"/
-    "low_sample" added) for a named-operator question, or one entry from score_roster() (best
-    or weakest, chosen by keyword) for a roster-wide question. Mirrors answer_live()'s
-    never-raise contract -- every failure mode folds into "error".
+
+    "scores" takes one of three shapes:
+    - A named-operator question: a single score_operator() result dict (with "operator"/"side"/
+      "low_sample" added).
+    - A roster-wide question naming a side ("who's my best attacker?"): the same flat shape,
+      scoped to that side's roster.
+    - A roster-wide question naming no side: {"attacker": <flat shape>|None,
+      "defender": <flat shape>|None} -- None for a side means that side has no operator with
+      enough rounds played yet, not an error.
+
+    Mirrors answer_live()'s never-raise contract -- every failure mode folds into "error".
     """
     usernames = classification.get("usernames") or []
     platform_assumed = classification.get("platform") is None
@@ -168,17 +242,42 @@ def answer_evaluation(question: str, classification: dict) -> dict:
         scores["operator"] = matched["operator"]
         scores["side"] = matched["side"]
         scores["low_sample"] = matched["rounds_played"] < evaluation.MIN_ROUNDS_PLAYED
-    else:
-        roster = evaluation.score_roster(fetch["rows"])
+        role_info = roles_by_operator.get(scores["operator"].strip(), {"roles": [], "side": scores.get("side")})
+        return _single_operator_response(scores, role_info, question, fetch, live_meta)
+
+    weakest = _wants_weakest_operator(question)
+    requested_side = _wants_specific_side(question)
+
+    if requested_side:
+        side_rows = [r for r in fetch["rows"] if r["side"] == requested_side]
+        roster = evaluation.score_roster(side_rows)
         if not roster:
             return {"scores": None, "explanation": None,
-                    "error": "Not enough rounds played yet for a reliable score.",
+                    "error": f"Not enough {requested_side} rounds played yet for a reliable score.",
                     "retries": 0, "source": "live", "live_meta": live_meta}
-        scores = roster[-1] if _wants_weakest_operator(question) else roster[0]
+        scores = roster[-1] if weakest else roster[0]
         scores["low_sample"] = False
+        role_info = roles_by_operator.get(scores["operator"].strip(), {"roles": [], "side": scores.get("side")})
+        return _single_operator_response(scores, role_info, question, fetch, live_meta)
 
-    role_info = roles_by_operator.get(scores["operator"].strip(), {"roles": [], "side": scores.get("side")})
-    explanation = _explain_evaluation(question, scores, role_info)
+    attacker_rows = [r for r in fetch["rows"] if r["side"] == "Attacker"]
+    defender_rows = [r for r in fetch["rows"] if r["side"] == "Defender"]
+    attacker_roster = evaluation.score_roster(attacker_rows)
+    defender_roster = evaluation.score_roster(defender_rows)
+
+    if not attacker_roster and not defender_roster:
+        return {"scores": None, "explanation": None,
+                "error": "Not enough rounds played yet for a reliable score.",
+                "retries": 0, "source": "live", "live_meta": live_meta}
+
+    attacker_pick = (attacker_roster[-1] if weakest else attacker_roster[0]) if attacker_roster else None
+    defender_pick = (defender_roster[-1] if weakest else defender_roster[0]) if defender_roster else None
+    for pick in (attacker_pick, defender_pick):
+        if pick:
+            pick["low_sample"] = False
+
+    scores = {"attacker": attacker_pick, "defender": defender_pick}
+    explanation = _explain_roster_evaluation(question, scores, roles_by_operator)
 
     return {"scores": scores, "explanation": explanation, "error": fetch["error"],
             "retries": 0, "source": "live", "live_meta": live_meta}
