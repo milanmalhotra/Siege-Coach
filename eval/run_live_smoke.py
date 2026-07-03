@@ -1,28 +1,37 @@
 """
-Structural smoke test for the live-player data path (router.py / live_stats.py / live_client.py).
+Smoke test for the live-player data path (router.py / live_stats.py / live_client.py).
 
-Unlike run_eval.py, this does NOT compare against a fixed expected answer -- a live player's
-rank, K/D, and level change over time, so there's no stable ground truth to seed. Instead each
-case in live_cases.json declares what the *shape* of a correct answer must look like: which
-intent it should route to, whether an error is expected, and which fields must be present on
-the returned rows with which types.
-
-Runs real (or cached) calls against the r6data API -- this consumes API quota on a cache miss.
-Kept as a separate score from the 39-case historical eval on purpose.
+Two kinds of cases, marked by "mode":
+  - "snapshot" (default runner behavior): mocks agent/live_client.py's fetch_* functions to
+    return frozen raw API responses from eval/live_fixtures/ instead of hitting the real API.
+    Classification, caching, and normalization all still run for real against the frozen data
+    -- only the actual HTTP call is faked. This lets most cases check *exact* expected values
+    (like run_eval.py does) without going stale when a real player's live stats change, and
+    without spending API quota on every run. Refresh fixtures with capture_live_fixtures.py.
+  - "canary" (only runs with --live): a small number of cases that hit the real r6data API for
+    real, checked structurally (field presence/type, not exact values) rather than by exact
+    value, since these exist specifically to catch drift in the real API contract over time,
+    not to test our own logic.
+  - No "mode" field: the case never touches live_client at all (routing checks, no-identity
+    clarifying questions) -- runs unconditionally either way.
 
 Usage:
-  python eval/run_live_smoke.py
+  python eval/run_live_smoke.py          # snapshot + no-live-call cases only (no API calls)
+  python eval/run_live_smoke.py --live   # also runs the real-API canary cases
 """
 
+import argparse
 import json
 import sys
 from datetime import datetime
 from pathlib import Path
 from typing import List, Dict, Tuple
+from unittest.mock import patch
 
 ROOT = Path(__file__).parent.parent
 CASES_PATH = ROOT / "eval" / "live_cases.json"
 RESULTS_DIR = ROOT / "eval" / "results"
+FIXTURES_DIR = ROOT / "eval" / "live_fixtures"
 
 TYPE_CHECKS = {
     "string": lambda v: isinstance(v, str),
@@ -40,6 +49,24 @@ def check_required_fields(rows: List[Dict], required_fields: Dict[str, str]) -> 
             value = row[field]
             if value is None or not check(value):
                 return False, f"field '{field}' = {value!r} is not a valid '{type_name}'"
+    return True, ""
+
+
+def _norm(v):
+    return json.dumps(v, sort_keys=True, default=str)
+
+
+def check_expected_answer(rows: List[Dict], expected: List[Dict]) -> Tuple[bool, str]:
+    """
+    For each expected row, some returned row must contain all of that row's values (subset
+    match, like run_eval.py's rows_equal) -- but unlike rows_equal, does NOT require the row
+    counts to match exactly, since the live selection step (shape_live_rows) is an LLM call
+    and its exact row count is less rigidly predictable than a deterministic SQL query.
+    """
+    for exp_row in expected:
+        exp_vals = {_norm(v) for v in exp_row.values()}
+        if not any(exp_vals.issubset({_norm(v) for v in row.values()}) for row in rows):
+            return False, f"no returned row contains expected values {exp_row} (got {rows})"
     return True, ""
 
 
@@ -65,10 +92,56 @@ def check_case(case: dict, result: dict) -> Tuple[bool, str]:
     if not rows:
         return False, "expected at least one row, got none"
 
+    if case.get("expected_answer") is not None:
+        return check_expected_answer(rows, case["expected_answer"])
+
     return check_required_fields(rows, case.get("required_fields", {}))
 
 
-def run_live_smoke():
+def _load_fixture(username: str, api_type: str) -> dict:
+    path = FIXTURES_DIR / f"{username.lower()}_uplay_{api_type}.json"
+    if not path.exists():
+        raise RuntimeError(
+            f"No fixture captured for {username}/{api_type} at {path} -- "
+            f"run eval/capture_live_fixtures.py to (re)capture it."
+        )
+    return json.loads(path.read_text())
+
+
+def run_snapshot_cases(cases: List[dict], answer) -> List[dict]:
+    """Runs cases with live_client's fetchers mocked to return frozen fixture data, and the
+    local cache-check bypassed so a real cached row never shadows the fixture."""
+    sys.path.insert(0, str(ROOT / "agent"))
+    import live_client
+    import live_stats
+
+    with patch.object(live_client, "fetch_stats", lambda u, p, platform_family="pc": _load_fixture(u, "stats")), \
+         patch.object(live_client, "fetch_operator_stats", lambda u, p: _load_fixture(u, "operator_stats")), \
+         patch.object(live_client, "fetch_account_info", lambda u, p: _load_fixture(u, "account_info")), \
+         patch.object(live_client, "fetch_is_banned", lambda u, p: _load_fixture(u, "ban_status")), \
+         patch.object(live_client, "fetch_seasons_stats", lambda u, p: _load_fixture(u, "season_history")), \
+         patch.object(live_stats, "_get_cached", lambda username, platform, stat_type: None):
+        return [_run_one(case, answer) for case in cases]
+
+
+def _run_one(case: dict, answer) -> dict:
+    cid = case["id"]
+    print(f"  [{cid}] {case['question'][:60]}...", end=" ", flush=True)
+    result = answer(case["question"])
+    ok, detail = check_case(case, result)
+    status = "PASS" if ok else f"FAIL: {detail}"
+    print(status)
+    return {
+        **case,
+        "status": status,
+        "agent_source": result.get("source"),
+        "agent_error": result.get("error"),
+        "agent_rows": result.get("rows"),
+        "live_meta": result.get("live_meta"),
+    }
+
+
+def run_live_smoke(include_canary: bool):
     sys.path.insert(0, str(ROOT / "agent"))
     try:
         from agent import answer
@@ -76,29 +149,22 @@ def run_live_smoke():
         print(f"Could not import agent: {e}")
         sys.exit(1)
 
-    cases = json.loads(CASES_PATH.read_text())
+    all_cases = json.loads(CASES_PATH.read_text())
+    no_api_cases = [c for c in all_cases if c.get("mode") is None]
+    snapshot_cases = [c for c in all_cases if c.get("mode") == "snapshot"]
+    canary_cases = [c for c in all_cases if c.get("mode") == "canary"]
+
     results = []
-    passed = 0
+    results.extend(_run_one(c, answer) for c in no_api_cases)
+    results.extend(run_snapshot_cases(snapshot_cases, answer))
 
-    for case in cases:
-        cid = case["id"]
-        print(f"  [{cid}] {case['question'][:60]}...", end=" ", flush=True)
-        result = answer(case["question"])
-        ok, detail = check_case(case, result)
-        status = "PASS" if ok else f"FAIL: {detail}"
-        if ok:
-            passed += 1
-        print(status)
-        results.append({
-            **case,
-            "status": status,
-            "agent_source": result.get("source"),
-            "agent_error": result.get("error"),
-            "agent_rows": result.get("rows"),
-            "live_meta": result.get("live_meta"),
-        })
+    if include_canary:
+        results.extend(_run_one(c, answer) for c in canary_cases)
+    else:
+        print(f"  (skipping {len(canary_cases)} canary case(s) -- pass --live to include them)")
 
-    total = len(cases)
+    passed = sum(1 for r in results if r["status"] == "PASS")
+    total = len(results)
     score = f"{passed}/{total} ({100*passed//total if total else 0}%)"
     print(f"\nLive smoke score: {score}")
 
@@ -109,5 +175,13 @@ def run_live_smoke():
     print(f"Results saved to {out_path}")
 
 
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--live", action="store_true",
+                         help="Also run the real-API canary cases (costs r6data quota)")
+    args = parser.parse_args()
+    run_live_smoke(include_canary=args.live)
+
+
 if __name__ == "__main__":
-    run_live_smoke()
+    main()
