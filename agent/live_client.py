@@ -86,3 +86,11 @@ def fetch_stats(username: str, platform: str, platform_family: str = "pc") -> di
 
 def fetch_operator_stats(username: str, platform: str) -> dict:
     return _request({"type": "operatorStats", "nameOnPlatform": username, "platformType": platform})
+
+
+def fetch_seasons_stats(username: str, platform: str) -> dict:
+    return _request({"type": "seasonsStats", "nameOnPlatform": username, "platformType": platform})
+
+
+def fetch_is_banned(username: str, platform: str) -> dict:
+    return _request({"type": "isBanned", "nameOnPlatform": username, "platformType": platform})

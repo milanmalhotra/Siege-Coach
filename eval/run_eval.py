@@ -110,6 +110,32 @@ def run_eval():
 
     for case in cases:
         cid = case["id"]
+
+        if case.get("expect_decline"):
+            print(f"  [{cid}] ({case['difficulty']}) {case['question'][:60]}...", end=" ", flush=True)
+            result = answer(case["question"])
+            ok = result.get("source") == "out_of_scope" and bool(result.get("error"))
+            status = "PASS" if ok else f"FAIL (source={result.get('source')}, error={result.get('error')})"
+            if ok:
+                passed += 1
+            print(status)
+            results.append({**case, "status": status, "agent_sql": result.get("sql"), "agent_rows": result.get("rows")})
+            continue
+
+        if case.get("acceptable_metrics"):
+            print(f"  [{cid}] ({case['difficulty']}) {case['question'][:60]}...", end=" ", flush=True)
+            result = answer(case["question"])
+            ok = False
+            if not result.get("error") and result.get("rows"):
+                columns = {k.lower() for row in result["rows"] for k in row.keys()}
+                ok = any(metric in col for metric in case["acceptable_metrics"] for col in columns)
+            status = "PASS" if ok else f"FAIL (error={result.get('error')}, rows={result.get('rows')})"
+            if ok:
+                passed += 1
+            print(status)
+            results.append({**case, "status": status, "agent_sql": result.get("sql"), "agent_rows": result.get("rows")})
+            continue
+
         expected = case.get("expected_answer")
         if expected is None:
             print(f"  [{cid}] SKIP — no expected_answer (run --seed first)")
@@ -135,7 +161,11 @@ def run_eval():
             "agent_rows": result.get("rows"),
         })
 
-    total = len([c for c in cases if c.get("expected_answer") is not None])
+    scored_cases = [
+        c for c in cases
+        if c.get("expected_answer") is not None or c.get("expect_decline") or c.get("acceptable_metrics")
+    ]
+    total = len(scored_cases)
     score = f"{passed}/{total} ({100*passed//total if total else 0}%)"
     print(f"\nScore: {score}")
 
