@@ -24,7 +24,9 @@ SHAPE_SYSTEM_PROMPT = """You are given a list of data rows (JSON) and a natural-
 question about Rainbow Six Siege player stats. Select ONLY the row(s) that directly answer
 the question -- e.g. if asked about the "most played" operator, return the single row with
 the highest rounds_played/matches_played; if asked about a specific named operator, return
-only that operator's row.
+only that operator's row. If the question compares two players (rows will include a "player"
+field), return one row per player -- the row from each player's data most relevant to the
+comparison -- so both sides of the comparison are present in the result.
 
 Respond with ONLY a JSON array containing the selected row(s), no markdown fences, no
 explanation. Copy each selected row EXACTLY as given -- do not add, remove, or modify any
@@ -111,40 +113,58 @@ def shape_live_rows(question: str, rows: List[Dict]) -> List[Dict]:
 def answer_live(question: str, classification: dict) -> dict:
     """
     Returns {"sql": None, "rows": [...], "error": str|None, "retries": 0, "source": "live",
-             "live_meta": {"username", "platform", "stat_type", "cache_hit", "stale",
+             "live_meta": {"usernames", "platform", "stat_type", "cache_hit", "stale",
                            "fetched_at", "platform_assumed"}}.
-    Never lets an exception escape -- all failure modes fold into "error".
+    Handles 1 or 2 usernames (2 = a comparison question); each returned row is tagged with a
+    "player" field so a comparison's rows can be told apart. Never lets an exception escape --
+    all failure modes fold into "error".
     """
-    username = classification.get("username")
+    usernames = classification.get("usernames") or []
     stat_type = classification.get("stat_type") or "stats"
     platform = classification.get("platform")
     platform_assumed = platform is None
     platform = platform or DEFAULT_LIVE_PLATFORM
 
-    if not username:
+    if not usernames:
         return {
-            "sql": None, "rows": [], "error": "Please specify a player username.",
-            "retries": 0, "source": "live",
-            "live_meta": {"username": None, "platform": platform, "stat_type": stat_type,
+            "sql": None, "rows": [], "retries": 0, "source": "live",
+            "error": "Which player? Please give me your gamertag and platform (PC/PSN/Xbox).",
+            "live_meta": {"usernames": [], "platform": platform, "stat_type": stat_type,
                           "cache_hit": False, "stale": False, "fetched_at": None,
                           "platform_assumed": platform_assumed},
         }
 
-    result = get_live_stats(username, platform, stat_type)
-    error = result["error"]
-    if error and platform_assumed and not result["rows"]:
-        error += f" (assumed platform '{platform}' since none was specified — try naming PC/PSN/Xbox explicitly.)"
+    per_user = {u: get_live_stats(u, platform, stat_type) for u in usernames}
+    errors = [f"{u}: {r['error']}" for u, r in per_user.items() if r["error"]]
 
-    rows = result["rows"]
-    if not error and rows:
-        rows = shape_live_rows(question, rows)
+    combined_rows = [
+        {**row, "player": u}
+        for u, r in per_user.items()
+        for row in r["rows"]
+    ]
+
+    if not combined_rows:
+        error = "; ".join(errors) if errors else "No data returned."
+        if platform_assumed:
+            error += f" (assumed platform '{platform}' since none was specified — try naming PC/PSN/Xbox explicitly.)"
+        return {
+            "sql": None, "rows": [], "retries": 0, "source": "live", "error": error,
+            "live_meta": {"usernames": usernames, "platform": platform, "stat_type": stat_type,
+                          "cache_hit": False, "stale": False, "fetched_at": None,
+                          "platform_assumed": platform_assumed},
+        }
+
+    rows = shape_live_rows(question, combined_rows)
+    error = "; ".join(errors) if errors else None
 
     return {
         "sql": None, "rows": rows, "error": error, "retries": 0, "source": "live",
         "live_meta": {
-            "username": username, "platform": platform, "stat_type": stat_type,
-            "cache_hit": result["cache_hit"], "stale": result["stale"],
-            "fetched_at": result["fetched_at"], "platform_assumed": platform_assumed,
+            "usernames": usernames, "platform": platform, "stat_type": stat_type,
+            "cache_hit": any(r["cache_hit"] for r in per_user.values()),
+            "stale": any(r["stale"] for r in per_user.values()),
+            "fetched_at": next((r["fetched_at"] for r in per_user.values() if r["fetched_at"]), None),
+            "platform_assumed": platform_assumed,
         },
     }
 
@@ -154,10 +174,20 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2) -> dict:
     Returns {sql, rows, error, retries, source, live_meta}.
     error is None on success, a string on failure after all retries are exhausted.
     retries is the number of retry attempts used (0 = succeeded on the first try).
-    source is "sql" (default, historical dataset) or "live" (a specific player's live stats).
+    source is "sql" (default, historical dataset), "live" (a specific player's live stats), or "out_of_scope".
     live_meta is only present when source == "live".
     """
     classification = classify_intent(question)
+
+    if classification["intent"] == "out_of_scope":
+        if verbose:
+            print(f"\n[routed to OUT OF SCOPE] {classification}\n")
+        return {
+            "sql": None, "rows": [], "retries": 0, "source": "out_of_scope",
+            "error": "That's outside what I can help with — I only answer questions about "
+                     "Rainbow Six Siege stats, operators, weapons, maps, and players.",
+        }
+
     if classification["intent"] == "live_player":
         if verbose:
             print(f"\n[routed to LIVE player lookup] {classification}\n")
@@ -192,9 +222,13 @@ def main():
 
     result = answer(question, verbose=True)
 
+    if result.get("source") == "out_of_scope":
+        print(result["error"])
+        return
+
     if result.get("source") == "live":
         meta = result["live_meta"]
-        note = f"[live: {meta['username']}@{meta['platform']}"
+        note = f"[live: {', '.join(meta['usernames'])}@{meta['platform']}"
         if meta["platform_assumed"]:
             note += " (assumed)"
         note += f", cache_hit={meta['cache_hit']}, stale={meta['stale']}]"

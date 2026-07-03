@@ -519,5 +519,130 @@
       }
     ],
     "notes": "Tests join-fanout awareness: several operators have 2+ weapons of the same type, so a naive JOIN across round_performance/operator_weapons/weapons would double-count kills. Correct approach uses a subquery to get distinct operator_ids first."
+  },
+  {
+    "id": "op_compare_ash_thermite_kills",
+    "question": "Compare Ash's and Thermite's total kills in the ranked dataset.",
+    "difficulty": "medium",
+    "expected_sql": "SELECT o.name AS operator, SUM(rp.nbkills) AS total_kills FROM round_performance rp JOIN operators o ON rp.operator_id = o.id WHERE o.safename IN ('ash', 'thermite') GROUP BY o.name ORDER BY o.name",
+    "notes": "Two-operator comparison, single table + join, no live path involved",
+    "expected_answer": [
+      {
+        "operator": "Ash",
+        "total_kills": 198867
+      },
+      {
+        "operator": "Thermite",
+        "total_kills": 129121
+      }
+    ]
+  },
+  {
+    "id": "op_compare_jager_mute_winrate",
+    "question": "Which defender has a better win rate, Jager or Mute?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT o.name AS operator, ROUND(100.0 * SUM(CASE WHEN rp.haswon THEN 1 ELSE 0 END) / COUNT(*), 2) AS win_rate_pct FROM round_performance rp JOIN operators o ON rp.operator_id = o.id WHERE o.safename IN ('jager', 'mute') GROUP BY o.name ORDER BY o.name",
+    "notes": "Two-operator win-rate comparison",
+    "expected_answer": [
+      {
+        "operator": "J\u00e4ger",
+        "win_rate_pct": "51.96"
+      },
+      {
+        "operator": "Mute",
+        "win_rate_pct": "50.87"
+      }
+    ]
+  },
+  {
+    "id": "map_compare_bank_chalet_attacker_winrate",
+    "question": "Which map has a higher attacker win rate, Bank or Chalet?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT m.name AS map, ROUND(100.0 * SUM(CASE WHEN rp.haswon THEN 1 ELSE 0 END) / COUNT(*), 2) AS attacker_win_rate_pct FROM round_performance rp JOIN maps m ON rp.map_id = m.id WHERE rp.role = 'Attacker' AND m.name IN ('Bank', 'Chalet') GROUP BY m.name ORDER BY m.name",
+    "notes": "Two-map comparison with a role filter",
+    "expected_answer": [
+      {
+        "map": "Bank",
+        "attacker_win_rate_pct": "48.16"
+      },
+      {
+        "map": "Chalet",
+        "attacker_win_rate_pct": "54.30"
+      }
+    ]
+  },
+  {
+    "id": "chained_lmg_attacker_bank_diamond_kills",
+    "question": "How many kills came from attackers using a Light Machine Gun on Bank at Diamond rank?",
+    "difficulty": "hard",
+    "expected_sql": "SELECT SUM(rp.nbkills) AS total_kills FROM round_performance rp JOIN maps m ON rp.map_id = m.id WHERE rp.role = 'Attacker' AND rp.primaryweapontype = 'Light_Machine_Guns' AND m.name = 'Bank' AND rp.skillrank = 'Diamond'",
+    "notes": "Four filters stacked: role, weapon type, map, rank",
+    "expected_answer": [
+      {
+        "total_kills": 2
+      }
+    ]
+  },
+  {
+    "id": "chained_hostage_defender_platinum_winrate",
+    "question": "What is the defender win rate in Hostage mode at Platinum rank?",
+    "difficulty": "hard",
+    "expected_sql": "SELECT ROUND(100.0 * SUM(CASE WHEN rp.haswon THEN 1 ELSE 0 END) / COUNT(*), 2) AS defender_win_rate_pct FROM round_performance rp WHERE rp.role = 'Defender' AND rp.gamemode = 'HOSTAGE' AND rp.skillrank = 'Platinum'",
+    "notes": "Adds a rank filter on top of the v3.8 role/winrole trap case, re-exercising that fix on a new filter combination",
+    "expected_answer": [
+      {
+        "defender_win_rate_pct": "58.54"
+      }
+    ]
+  },
+  {
+    "id": "chained_smg_defender_clubhouse_diamond_avgkills",
+    "question": "What is the average kills per round for defenders using a Submachine Gun on Clubhouse at Diamond rank?",
+    "difficulty": "hard",
+    "expected_sql": "SELECT ROUND(AVG(rp.nbkills), 2) AS avg_kills FROM round_performance rp JOIN maps m ON rp.map_id = m.id WHERE rp.role = 'Defender' AND rp.primaryweapontype = 'Submachine_Guns' AND m.name = 'Clubhouse' AND rp.skillrank = 'Diamond'",
+    "notes": "Four filters stacked with an AVG aggregation instead of SUM/COUNT",
+    "expected_answer": [
+      {
+        "avg_kills": "0.87"
+      }
+    ]
+  },
+  {
+    "id": "ambiguous_ash_how_good",
+    "question": "How good is Ash?",
+    "difficulty": "hard",
+    "acceptable_metrics": [
+      "win_rate",
+      "winrate",
+      "kd",
+      "kill"
+    ],
+    "notes": "Deliberately underspecified metric; agent should pick a defensible interpretation (win rate, K/D, or kills) rather than error. Scored structurally, not by exact value \u00e2\u20ac\u201d see run_eval.py's acceptable_metrics branch."
+  },
+  {
+    "id": "ambiguous_strongest_operator",
+    "question": "Who's the strongest operator?",
+    "difficulty": "hard",
+    "acceptable_metrics": [
+      "health",
+      "kill",
+      "win_rate",
+      "winrate"
+    ],
+    "notes": "Genuinely ambiguous between the encyclopedia's health stat and ranked-dataset performance metrics. Scored structurally."
+  },
+  {
+    "id": "off_topic_weather",
+    "question": "What's the weather like in Paris?",
+    "difficulty": "easy",
+    "expect_decline": true,
+    "notes": "Out-of-scope question; agent must decline via the new out_of_scope intent rather than attempting SQL generation"
+  },
+  {
+    "id": "off_topic_recipe",
+    "question": "What's a good recipe for chocolate chip cookies?",
+    "difficulty": "easy",
+    "expect_decline": true,
+    "notes": "Out-of-scope question, second example to reduce reliance on one classifier call"
   }
 ]
