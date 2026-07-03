@@ -2,6 +2,8 @@ import json
 import os
 from pathlib import Path
 
+import pytest
+
 import replay_ingest
 
 FIXTURE_PATH = os.path.join(os.path.dirname(__file__), "..", "_replay_response.json")
@@ -101,3 +103,97 @@ def test_plan_ingestion_normal_run_with_no_new_folders_is_empty():
     folders = [Path("Match-A")]
     plan = replay_ingest.plan_ingestion(folders, already_seen={"Match-A"}, is_first_run=False)
     assert plan == []
+
+
+# The tests below exercise _ingest_one_folder() against the REAL local Postgres database (the
+# one thing this module's ingestion path had never actually run before) using a mocked
+# live_client.upload_replay() response -- no real r6data API call, no quota spent, but a real
+# SQL/schema round-trip against the same tables the live feature writes to.
+
+TEST_MATCH_ID = "test-fixture-match-do-not-use-elsewhere"
+
+
+@pytest.fixture
+def db_conn():
+    conn = replay_ingest.get_conn()
+    yield conn
+    conn.close()
+
+
+def _cleanup_test_rows(conn, folder_name):
+    cur = conn.cursor()
+    cur.execute("DELETE FROM replay_engagements WHERE match_id = %s", (TEST_MATCH_ID,))
+    cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (TEST_MATCH_ID,))
+    cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (TEST_MATCH_ID,))
+    cur.execute("DELETE FROM ingested_replays WHERE folder_name = %s", (folder_name,))
+    conn.commit()
+
+
+def test_ingest_one_folder_persists_derived_rows_for_real(tmp_path, monkeypatch, db_conn):
+    folder = tmp_path / "Match-test-fixture"
+    folder.mkdir()
+    (folder / "Match-test-fixture-R01.rec").write_bytes(b"fake")
+
+    round0 = _load_round0()
+    fake_response = {
+        "matchID": TEST_MATCH_ID,
+        "match": {"started_at_utc": "2026-01-01T00:00:00.000Z", "map": "Theme Park",
+                   "mode": "QuickMatchBomb", "rounds_count": 1},
+        "rounds": [round0],
+    }
+    monkeypatch.setattr(replay_ingest.live_client, "upload_replay", lambda paths: fake_response)
+
+    _cleanup_test_rows(db_conn, folder.name)
+    try:
+        replay_ingest._ingest_one_folder(db_conn, folder)
+
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT status, match_id FROM ingested_replays WHERE folder_name = %s", (folder.name,)
+        )
+        assert cur.fetchone() == ("success", TEST_MATCH_ID)
+
+        cur.execute(
+            "SELECT map, mode, rounds_count FROM replay_matches WHERE match_id = %s", (TEST_MATCH_ID,)
+        )
+        assert cur.fetchone() == ("Theme Park", "QuickMatchBomb", 1)
+
+        cur.execute(
+            "SELECT shots_fired, shots_hit, shot_accuracy_pct, kills, deaths "
+            "FROM replay_operator_round_stats WHERE match_id = %s AND username = %s",
+            (TEST_MATCH_ID, "GreasyJam"),
+        )
+        assert cur.fetchone() == (109, 3, 2.75, 3, 0)
+
+        cur.execute(
+            "SELECT count(*) FROM replay_engagements WHERE match_id = %s", (TEST_MATCH_ID,)
+        )
+        assert cur.fetchone()[0] == 3
+    finally:
+        _cleanup_test_rows(db_conn, folder.name)
+
+
+def test_ingest_one_folder_records_failed_on_malformed_response(tmp_path, monkeypatch, db_conn):
+    folder = tmp_path / "Match-test-fixture-bad"
+    folder.mkdir()
+    (folder / "Match-test-fixture-bad-R01.rec").write_bytes(b"fake")
+
+    # Missing "matchID" -- triggers a KeyError deep inside _ingest_one_folder, after the upload
+    # call itself succeeds. Proves the wide try/except (covering the whole function body, not
+    # just the upload_replay() call) catches it, rolls back, and records 'failed' instead of
+    # propagating and silently aborting every other folder queued in the same sync_replays() run.
+    monkeypatch.setattr(
+        replay_ingest.live_client, "upload_replay", lambda paths: {"match": {}, "rounds": []}
+    )
+
+    _cleanup_test_rows(db_conn, folder.name)
+    try:
+        replay_ingest._ingest_one_folder(db_conn, folder)  # must not raise
+
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT status, match_id FROM ingested_replays WHERE folder_name = %s", (folder.name,)
+        )
+        assert cur.fetchone() == ("failed", None)
+    finally:
+        _cleanup_test_rows(db_conn, folder.name)
