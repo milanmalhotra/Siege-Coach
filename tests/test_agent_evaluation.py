@@ -1,0 +1,286 @@
+import json
+import sys
+from unittest.mock import patch
+
+import agent
+
+
+ACE_ROW = {
+    "operator": "Ace", "side": "Attacker", "kd": 1.15, "headshot_percent": 57.05,
+    "kills": 645, "deaths": 563, "rounds_played": 849, "matches_played": 569,
+    "first_bloods": 29, "first_deaths": 16, "clutches": 6, "clutches_lost": 25,
+    "match_win_percent": 53.43,
+}
+SLEDGE_ROW = {
+    "operator": "Sledge", "side": "Attacker", "kd": 1.09, "headshot_percent": 57.14,
+    "kills": 49, "deaths": 45, "rounds_played": 58, "matches_played": 31,
+    "first_bloods": 0, "first_deaths": 0, "clutches": 0, "clutches_lost": 0,
+    "match_win_percent": 51.61,
+}
+MAVERICK_ROW = {
+    "operator": "Maverick", "side": "Attacker", "kd": 0.64, "headshot_percent": 11.11,
+    "kills": 9, "deaths": 14, "rounds_played": 19, "matches_played": 19,
+    "first_bloods": 1, "first_deaths": 1, "clutches": 0, "clutches_lost": 1,
+    "match_win_percent": 31.58,
+}
+THORN_ROW = {
+    "operator": "Thorn", "side": "Defender", "kd": 1.63, "headshot_percent": 33.98,
+    "kills": 206, "deaths": 126, "rounds_played": 245, "matches_played": 200,
+    "first_bloods": 11, "first_deaths": 18, "clutches": 10, "clutches_lost": 14,
+    "match_win_percent": 58.5,
+}
+CASTLE_ROW = {
+    "operator": "Castle", "side": "Defender", "kd": 0.75, "headshot_percent": 20.0,
+    "kills": 30, "deaths": 40, "rounds_played": 70, "matches_played": 50,
+    "first_bloods": 2, "first_deaths": 5, "clutches": 1, "clutches_lost": 5,
+    "match_win_percent": 35.0,
+}
+
+FAKE_FETCH_RESULT = {
+    "rows": [ACE_ROW, SLEDGE_ROW, MAVERICK_ROW, THORN_ROW, CASTLE_ROW],
+    "cache_hit": True, "stale": False, "fetched_at": "2026-07-03T00:00:00", "error": None,
+}
+ATTACKER_ONLY_FETCH_RESULT = {
+    "rows": [ACE_ROW, SLEDGE_ROW, MAVERICK_ROW],
+    "cache_hit": True, "stale": False, "fetched_at": "2026-07-03T00:00:00", "error": None,
+}
+NO_ELIGIBLE_FETCH_RESULT = {
+    "rows": [MAVERICK_ROW],
+    "cache_hit": True, "stale": False, "fetched_at": "2026-07-03T00:00:00", "error": None,
+}
+FAKE_ROLES = {"Ace": {"name": "Ace", "roles": ["Front Line"], "side": "attacker"}}
+
+
+def test_answer_evaluation_single_named_operator():
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": "Ace"}
+    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(agent, "ask_model", return_value="You're solid on Ace, mainly from a strong win rate."):
+        result = agent.answer_evaluation("What's GreasyJam's Impact Score on Ace?", classification)
+
+    assert result["error"] is None
+    assert result["source"] == "live"
+    assert result["scores"]["operator"] == "Ace"
+    assert result["scores"]["total"] == 54.43
+    assert result["scores"]["low_sample"] is False
+    assert "Ace" in result["explanation"]
+
+
+def test_answer_evaluation_named_defender_operator_excludes_entry_success_rate():
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": "Thorn"}
+    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(agent, "ask_model", return_value="Thorn is a strong all-around defender."):
+        result = agent.answer_evaluation("What's GreasyJam's Impact Score on Thorn?", classification)
+
+    assert result["scores"]["operator"] == "Thorn"
+    assert result["scores"]["total"] == 61.26
+    assert "entry_success_rate" not in result["scores"]["components"]
+    assert "entry_success_rate" in result["scores"]["excluded_components"]
+
+
+def test_answer_evaluation_roster_wide_best():
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": None}
+    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(agent, "ask_model", return_value="Ace leads on Attack, Thorn leads on Defense."):
+        result = agent.answer_evaluation("Which operator is GreasyJam best with?", classification)
+
+    assert result["scores"]["attacker"]["operator"] == "Ace"
+    assert result["scores"]["attacker"]["total"] == 54.43
+    assert result["scores"]["defender"]["operator"] == "Thorn"
+    assert result["scores"]["defender"]["total"] == 61.26
+
+
+def test_answer_evaluation_roster_wide_weakness():
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": None}
+    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(agent, "ask_model", return_value="Sledge is weakest on Attack, Castle on Defense."):
+        result = agent.answer_evaluation("What's GreasyJam's biggest weakness?", classification)
+
+    # Maverick (19 rounds) is excluded by the sample-size gate on both sides.
+    assert result["scores"]["attacker"]["operator"] == "Sledge"
+    assert result["scores"]["attacker"]["total"] == 50.25
+    assert result["scores"]["defender"]["operator"] == "Castle"
+    assert result["scores"]["defender"]["total"] == 25.54
+
+
+def test_answer_evaluation_side_specific_attacker_question():
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": None}
+    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(agent, "ask_model", return_value="Ace is your best attacker."):
+        result = agent.answer_evaluation("Who's GreasyJam's best attacker?", classification)
+
+    # Flat shape, same as a named-operator answer -- not the {"attacker", "defender"} shape.
+    assert result["scores"]["operator"] == "Ace"
+    assert result["scores"]["total"] == 54.43
+    assert "attacker" not in result["scores"]
+    assert "defender" not in result["scores"]
+
+
+def test_answer_evaluation_side_specific_defender_weakness_question():
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": None}
+    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(agent, "ask_model", return_value="Castle is your weakest defender."):
+        result = agent.answer_evaluation("What's GreasyJam's weakest defender?", classification)
+
+    assert result["scores"]["operator"] == "Castle"
+    assert result["scores"]["total"] == 25.54
+
+
+def test_answer_evaluation_side_specific_no_eligible_operators():
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": None}
+    with patch.object(agent, "get_live_stats", return_value=ATTACKER_ONLY_FETCH_RESULT), \
+         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES):
+        result = agent.answer_evaluation("Who's GreasyJam's best defender?", classification)
+
+    assert result["scores"] is None
+    assert "Defender" in result["error"]
+
+
+def test_answer_evaluation_roster_wide_one_side_missing():
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": None}
+    with patch.object(agent, "get_live_stats", return_value=ATTACKER_ONLY_FETCH_RESULT), \
+         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(agent, "ask_model", return_value="Ace is your best -- no defender data yet."):
+        result = agent.answer_evaluation("Which operator is GreasyJam best with?", classification)
+
+    assert result["error"] is None
+    assert result["scores"]["attacker"]["operator"] == "Ace"
+    assert result["scores"]["defender"] is None
+
+
+def test_answer_evaluation_roster_wide_neither_side_eligible():
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": None}
+    with patch.object(agent, "get_live_stats", return_value=NO_ELIGIBLE_FETCH_RESULT), \
+         patch.object(agent, "_fetch_operator_roles", return_value={}):
+        result = agent.answer_evaluation("Which operator is GreasyJam best with?", classification)
+
+    assert result["scores"] is None
+    assert "not enough rounds" in result["error"].lower()
+
+
+def test_answer_evaluation_low_sample_flag():
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": "Maverick"}
+    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(agent, "ask_model", return_value="Small sample, but here's Maverick."):
+        result = agent.answer_evaluation("What's GreasyJam's Impact Score on Maverick?", classification)
+
+    assert result["scores"]["operator"] == "Maverick"
+    assert result["scores"]["total"] == 26.49
+    assert result["scores"]["low_sample"] is True
+
+
+def test_answer_evaluation_no_identity_asks_clarifying_question():
+    classification = {"usernames": [], "platform": None, "stat_type": "evaluation", "operator": None}
+    result = agent.answer_evaluation("What's my Impact Score?", classification)
+
+    assert result["scores"] is None
+    assert "gamertag" in result["error"].lower()
+
+
+def test_answer_evaluation_operator_not_found():
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": "Rook"}
+    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES):
+        result = agent.answer_evaluation("What's GreasyJam's Impact Score on Rook?", classification)
+
+    assert result["scores"] is None
+    assert "Rook" in result["error"]
+
+
+def test_answer_evaluation_explanation_failure_falls_back_gracefully():
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": "Ace"}
+    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(agent, "ask_model", side_effect=RuntimeError("API down")):
+        result = agent.answer_evaluation("What's GreasyJam's Impact Score on Ace?", classification)
+
+    assert result["scores"]["total"] == 54.43
+    assert result["explanation"] is None
+    assert result["error"] is None
+
+
+def test_fetch_operator_roles_db_failure_returns_empty_dict():
+    with patch.object(agent, "get_conn", side_effect=Exception("DB down")):
+        result = agent._fetch_operator_roles(["Ace"])
+
+    assert result == {}
+
+
+def test_answer_evaluation_explanation_with_forbidden_term_is_discarded():
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": "Ace"}
+    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(agent, "ask_model",
+                       return_value="Your KOST is great and your win rate is solid."):
+        result = agent.answer_evaluation("What's GreasyJam's Impact Score on Ace?", classification)
+
+    assert result["explanation"] is None
+    assert result["scores"]["operator"] == "Ace"
+    assert result["scores"]["total"] == 54.43
+
+
+FLAT_EVALUATION_ANSWER = {
+    "scores": {"operator": "Ace", "total": 54.43, "low_sample": False,
+               "components": {}, "excluded_components": []},
+    "explanation": "You're solid on Ace, mainly from a strong win rate.",
+    "error": None, "retries": 0, "source": "live",
+    "live_meta": {"usernames": ["GreasyJam"], "platform": "uplay",
+                  "stat_type": "evaluation", "cache_hit": True, "stale": False,
+                  "fetched_at": "2026-07-03T00:00:00", "platform_assumed": False},
+}
+NESTED_EVALUATION_ANSWER = {
+    "scores": {
+        "attacker": {"operator": "Ace", "total": 54.43, "low_sample": False,
+                      "components": {}, "excluded_components": []},
+        "defender": {"operator": "Thorn", "total": 61.26, "low_sample": False,
+                      "components": {}, "excluded_components": []},
+    },
+    "explanation": "Ace leads on Attack, Thorn leads on Defense.",
+    "error": None, "retries": 0, "source": "live",
+    "live_meta": {"usernames": ["GreasyJam"], "platform": "uplay",
+                  "stat_type": "evaluation", "cache_hit": True, "stale": False,
+                  "fetched_at": "2026-07-03T00:00:00", "platform_assumed": False},
+}
+
+
+def test_main_prints_flat_evaluation_answer_without_crashing(capsys, monkeypatch):
+    """Regression test: main() used to assume every non-error result has a "rows" key,
+    but answer_evaluation() results never have one -- this crashed with KeyError('rows')
+    on every successful Impact Score answer."""
+    monkeypatch.setattr(sys, "argv", ["agent.py", "What's", "GreasyJam's", "Impact", "Score", "on", "Ace?"])
+    with patch.object(agent, "answer", return_value=FLAT_EVALUATION_ANSWER):
+        agent.main()
+
+    out = capsys.readouterr().out
+    assert "Ace" in out
+    assert "54.43" in out
+
+
+def test_main_prints_nested_evaluation_answer_without_crashing(capsys, monkeypatch):
+    """Same regression, but for the roster-wide {"attacker", "defender"} scores shape."""
+    monkeypatch.setattr(sys, "argv", ["agent.py", "Which", "operator", "is", "GreasyJam", "best", "with?"])
+    with patch.object(agent, "answer", return_value=NESTED_EVALUATION_ANSWER):
+        agent.main()
+
+    out = capsys.readouterr().out
+    assert "Ace" in out
+    assert "Thorn" in out

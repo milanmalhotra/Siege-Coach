@@ -37,6 +37,7 @@ TYPE_CHECKS = {
     "string": lambda v: isinstance(v, str),
     "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
     "bool": lambda v: isinstance(v, bool),
+    "object": lambda v: isinstance(v, dict),
 }
 
 
@@ -70,6 +71,76 @@ def check_expected_answer(rows: List[Dict], expected: List[Dict]) -> Tuple[bool,
     return True, ""
 
 
+FORBIDDEN_EXPLANATION_TERMS = ("kost", "trade rate", "utility efficiency", "objective contribution")
+
+
+def check_evaluation_response(case: dict, result: dict) -> Tuple[bool, str]:
+    """Checks an evaluation-type response's "scores"/"explanation" shape, since these cases
+    don't return "rows" the way every other live case does. Handles both response shapes:
+    a flat single-operator dict (named-operator or single-side questions), and the nested
+    {"attacker": ..., "defender": ...} shape (roster-wide questions with no side named)."""
+    scores = result.get("scores")
+    if not scores:
+        return False, "expected a 'scores' dict, got none"
+
+    if "attacker" in scores or "defender" in scores:
+        return _check_roster_scores(case, scores, result)
+
+    return _check_flat_scores(case, scores, result)
+
+
+def _check_flat_scores(case: dict, scores: dict, result: dict) -> Tuple[bool, str]:
+    for key, expected_value in case.get("expected_scores", {}).items():
+        if scores.get(key) != expected_value:
+            return False, f"expected scores['{key}'] == {expected_value!r}, got {scores.get(key)!r}"
+
+    for field, type_name in case.get("required_score_fields", {}).items():
+        check = TYPE_CHECKS[type_name]
+        if field not in scores:
+            return False, f"field '{field}' missing from scores {scores}"
+        value = scores[field]
+        if value is None or not check(value):
+            return False, f"field '{field}' = {value!r} is not a valid '{type_name}'"
+
+    return _check_explanation(case, result)
+
+
+def _check_roster_scores(case: dict, scores: dict, result: dict) -> Tuple[bool, str]:
+    for side_key, expected_side in case.get("expected_scores", {}).items():
+        side_scores = scores.get(side_key)
+        if expected_side is None:
+            if side_scores is not None:
+                return False, f"expected scores['{side_key}'] to be None, got {side_scores!r}"
+            continue
+        if side_scores is None:
+            return False, f"expected scores['{side_key}'] to have a value, got None"
+        for key, expected_value in expected_side.items():
+            if side_scores.get(key) != expected_value:
+                return False, (
+                    f"expected scores['{side_key}']['{key}'] == {expected_value!r}, "
+                    f"got {side_scores.get(key)!r}"
+                )
+
+    return _check_explanation(case, result)
+
+
+def _check_explanation(case: dict, result: dict) -> Tuple[bool, str]:
+    explanation = result.get("explanation")
+    if not explanation or not isinstance(explanation, str):
+        return False, f"expected a non-empty explanation string, got {explanation!r}"
+
+    for term in case.get("explanation_must_mention", []):
+        if term.lower() not in explanation.lower():
+            return False, f"explanation does not mention {term!r}: {explanation!r}"
+
+    lowered = explanation.lower()
+    for forbidden in FORBIDDEN_EXPLANATION_TERMS:
+        if forbidden in lowered:
+            return False, f"explanation mentions excluded metric {forbidden!r}: {explanation!r}"
+
+    return True, ""
+
+
 def check_case(case: dict, result: dict) -> Tuple[bool, str]:
     expected_source = "live" if case["expected_intent"] == "live_player" else "sql"
     actual_source = result.get("source")
@@ -87,6 +158,9 @@ def check_case(case: dict, result: dict) -> Tuple[bool, str]:
 
     if error:
         return False, f"unexpected error: {error}"
+
+    if case.get("check_evaluation"):
+        return check_evaluation_response(case, result)
 
     rows = result.get("rows") or []
     if not rows:
@@ -137,6 +211,8 @@ def _run_one(case: dict, answer) -> dict:
         "agent_source": result.get("source"),
         "agent_error": result.get("error"),
         "agent_rows": result.get("rows"),
+        "agent_scores": result.get("scores"),
+        "agent_explanation": result.get("explanation"),
         "live_meta": result.get("live_meta"),
     }
 
