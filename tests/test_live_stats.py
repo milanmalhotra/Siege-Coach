@@ -31,3 +31,19 @@ def test_operator_stats_existing_fields_unchanged():
     assert row["win_percent"] == 49
     assert row["headshot_percent"] == 57.05
     assert row["rounds_played"] == 849
+
+
+SEASON_HISTORY_FIXTURE_PATH = os.path.join(
+    os.path.dirname(__file__), "..", "eval", "live_fixtures", "greasyjam_uplay_season_history.json"
+)
+
+
+def test_season_history_excludes_null_season_segments():
+    # Real fixture has 59 total segments, 6 of them with season=None (non-season-scoped
+    # rollups, e.g. an all-time "ranked" aggregate with no per-season attribution) -- these
+    # can never validly answer a "how have my seasons changed" question, and leaving them in
+    # made the eval case that asks this flaky (the LLM selection step sometimes included one).
+    raw = json.loads(open(SEASON_HISTORY_FIXTURE_PATH).read())
+    rows = live_stats.normalize_live_rows("season_history", raw)
+    assert len(rows) == 53
+    assert all(r["season"] is not None for r in rows)

@@ -29,7 +29,12 @@ Rules:
   explicitly (e.g. "GreasyJam") or referred to in first person ("my stats", "am I improving",
   "what's my K/D").
 - If the question names two players and asks to compare them (e.g. "who's better, X or Y"),
-  set "usernames" to both, in the order mentioned.
+  set "usernames" to both, in the order mentioned. Two-player comparisons NEVER get
+  stat_type "evaluation", even when the phrasing uses "better"/"best"/"weakness" framing --
+  Impact Score comparisons between two players aren't supported yet, so these stay on the
+  raw-stat comparison path. Pick stat_type based on what's actually being compared instead:
+  "operator_stats" if a specific operator is named (e.g. "compare their K/D on Ash"), otherwise
+  "stats" for a general "who's better" with no operator named.
 - If the question is first-person ("my", "I", "me") and does not also name a specific player,
   set "usernames" to [] -- the caller will ask the user to identify themselves.
 - Set intent to "out_of_scope" if the question isn't about Rainbow Six Siege at all (e.g.
@@ -39,12 +44,13 @@ Rules:
   refer to a specific live player).
 - If platform isn't stated in the question, set it to null (a default will be applied later).
 - Choose stat_type based on what's being asked:
-  - "evaluation" for questions framed around overall skill/impact/rating -- "what's my Impact
-    Score", "how good am I", "rate my skill", "what's my weakness", "who's my best operator"
-    (by performance/impact, not by playtime), "which operator should I main", "give me a
-    recommendation" / "what should I improve". This is different from "operator_stats" below:
-    "evaluation" is for impact/rating-framed questions, "operator_stats" is for raw stat
-    lookups.
+  - "evaluation" for single-player questions framed around overall skill/impact/rating --
+    "what's my Impact Score", "how good am I", "rate my skill", "what's my weakness", "who's my
+    best operator" (by performance/impact, not by playtime), "which operator should I main",
+    "give me a recommendation" / "what should I improve". This is different from
+    "operator_stats" below: "evaluation" is for impact/rating-framed questions, "operator_stats"
+    is for raw stat lookups. Never used for two-player comparisons -- see the two-username rule
+    above.
   - "operator_stats" for raw performance lookups on a specific operator (K/D, win %, headshot
     %, "most played operator") -- NOT "best operator" or "biggest weakness" style questions,
     which are "evaluation" instead.
