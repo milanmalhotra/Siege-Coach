@@ -111,6 +111,25 @@ def test_score_roster_top_n_excludes_high_scoring_low_sample_operator():
     assert roster[0]["total"] == 54.43
 
 
-def test_score_roster_default_top_n_is_20():
+def test_score_roster_default_top_n_is_10():
+    assert evaluation.TOP_N_MOST_PLAYED == 10
     roster = evaluation.score_roster([ACE_ROW, SLEDGE_ROW, LOW_SAMPLE_HIGH_SCORE_ROW])
     assert [r["operator"] for r in roster] == ["Doc", "Ace", "Sledge"]
+
+
+# Real GreasyJam fixture row: Thorn has a genuine, large (n=29) entry-attempt sample -- this
+# proves the exclusion is side-based, not the existing zero-denominator case (SLEDGE_ROW above
+# already covers that case).
+THORN_ROW = {
+    "operator": "Thorn", "side": "Defender", "kd": 1.63, "headshot_percent": 33.98,
+    "kills": 206, "deaths": 126, "rounds_played": 245, "matches_played": 200,
+    "first_bloods": 11, "first_deaths": 18, "clutches": 10, "clutches_lost": 14,
+    "match_win_percent": 58.5,
+}
+
+
+def test_score_operator_excludes_entry_success_rate_for_defenders():
+    result = evaluation.score_operator(THORN_ROW)
+    assert "entry_success_rate" not in result["components"]
+    assert "entry_success_rate" in result["excluded_components"]
+    assert result["total"] == 61.26
