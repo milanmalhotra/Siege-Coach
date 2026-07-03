@@ -18,6 +18,7 @@ from schema_context import get_schema_context
 from router import classify_intent
 from live_stats import get_live_stats
 import evaluation
+import replay_ingest
 
 load_dotenv()
 
@@ -453,6 +454,8 @@ def main():
     if len(sys.argv) < 2:
         print("Usage: python agent/agent.py \"your question here\"")
         sys.exit(1)
+
+    replay_ingest.sync_replays(os.getenv("R6_REPLAY_DIR"))
 
     question = " ".join(sys.argv[1:])
     print(f"Question: {question}\n")
