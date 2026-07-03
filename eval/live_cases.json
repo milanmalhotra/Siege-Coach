@@ -126,8 +126,13 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "required_fields": {"operator": "string", "kd": "number"},
-    "notes": "Subjective 'best' metric choice -- kept structural, same as the historical eval's acceptable_metrics cases"
+    "check_evaluation": true,
+    "expected_scores": {
+      "attacker": {"operator": "Ram", "total": 57.55},
+      "defender": {"operator": "Thorn", "total": 61.26}
+    },
+    "explanation_must_mention": ["Ram", "Thorn"],
+    "notes": "Resolved via the Siege Coach Impact Score, split by side since Attacker and Defender operators play fundamentally different roles. 'Best' means the highest-scoring operator among the player's 10 most-played operators on each side. Entry Success Rate is excluded from the Defender formula (it's an attacker-framed metric). Expected values hand-verified against the frozen GreasyJam fixture and agent/evaluation.py's formula."
   },
   {
     "id": "live_weakness_greasyjam",
@@ -135,8 +140,13 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "required_fields": {"operator": "string"},
-    "notes": "Subjective interpretation of 'weakness' -- kept structural"
+    "check_evaluation": true,
+    "expected_scores": {
+      "attacker": {"operator": "Deimos", "total": 36.89},
+      "defender": {"operator": "Caveira", "total": 51.44}
+    },
+    "explanation_must_mention": ["Deimos", "Caveira"],
+    "notes": "Resolved via Impact Score, split by side -- 'weakness' means the lowest-scoring operator among the player's 10 most-played operators on each side (see live_best_operator_greasyjam's notes for the side-split rationale)."
   },
   {
     "id": "live_main_recommendation_greasyjam",
@@ -144,8 +154,60 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "required_fields": {"operator": "string"},
-    "notes": "Subjective recommendation -- kept structural"
+    "check_evaluation": true,
+    "expected_scores": {
+      "attacker": {"operator": "Ram", "total": 57.55},
+      "defender": {"operator": "Thorn", "total": 61.26}
+    },
+    "explanation_must_mention": ["Ram", "Thorn"],
+    "notes": "'Main' is interpreted as recommending the player's strongest-performing operator on each side by Impact Score (same resolution as 'best' -- see live_best_operator_greasyjam's notes)."
+  },
+  {
+    "id": "live_evaluation_single_operator_greasyjam",
+    "question": "What's GreasyJam's Impact Score on Ace?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "check_evaluation": true,
+    "expected_scores": {"operator": "Ace", "total": 54.43, "low_sample": false},
+    "required_score_fields": {"components": "object"},
+    "explanation_must_mention": ["Ace"],
+    "notes": "Direct single-operator score request. Expected total hand-verified against the real fixture and agent/evaluation.py's formula (see tests/test_evaluation.py's ACE_ROW case)."
+  },
+  {
+    "id": "live_evaluation_low_sample_greasyjam",
+    "question": "What's GreasyJam's Impact Score on Maverick?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "check_evaluation": true,
+    "expected_scores": {"operator": "Maverick", "total": 26.49, "low_sample": true},
+    "required_score_fields": {},
+    "notes": "Maverick has 19 rounds played (< the 20-round sample-size gate), so low_sample must be true and the explanation should caveat the small sample size rather than presenting the score with full confidence."
+  },
+  {
+    "id": "live_evaluation_side_specific_attacker_greasyjam",
+    "question": "Who's GreasyJam's best attacker?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "check_evaluation": true,
+    "expected_scores": {"operator": "Ram", "total": 57.55},
+    "required_score_fields": {"total": "number", "operator": "string"},
+    "explanation_must_mention": ["Ram"],
+    "notes": "A question naming a specific side gets a single flat answer (same shape as a named-operator question), not the both-sides shape."
+  },
+  {
+    "id": "live_evaluation_defender_operator_greasyjam",
+    "question": "What's GreasyJam's Impact Score on Thorn?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "check_evaluation": true,
+    "expected_scores": {"operator": "Thorn", "total": 61.26, "low_sample": false},
+    "required_score_fields": {"components": "object"},
+    "explanation_must_mention": ["Thorn"],
+    "notes": "Confirms Entry Success Rate is excluded for a named Defender operator end-to-end, not just in unit tests."
   },
   {
     "id": "live_season_history_greasyjam",

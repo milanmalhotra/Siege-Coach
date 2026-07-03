@@ -97,6 +97,13 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
                 "deaths": op.get("deaths"),
                 "rounds_played": op.get("roundsPlayed"),
                 "matches_played": op.get("matchesPlayed"),
+                # Added for the Impact Score feature (Phase 3.5.4) -- additive fields, same
+                # cache entry as the existing operator_stats rows above.
+                "first_bloods": op.get("firstBloods"),
+                "first_deaths": op.get("firstDeaths"),
+                "clutches": op.get("clutches"),
+                "clutches_lost": op.get("clutchesLost"),
+                "match_win_percent": op.get("matchWinPercent"),
             }
             for op in raw_json.get("operators", [])
         ]
