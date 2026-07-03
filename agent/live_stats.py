@@ -142,10 +142,17 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
         rows = []
         for seg in segments:
             attrs = seg.get("attributes", {})
+            season = attrs.get("season")
+            if season is None:
+                # Some segments are non-season-scoped rollups (e.g. an all-time "ranked"
+                # aggregate) with no per-season attribution -- they can never validly answer a
+                # "how have my seasons changed" question, so exclude them here rather than
+                # relying on the LLM selection step in shape_live_rows to consistently do it.
+                continue
             meta = seg.get("metadata", {})
             stats = seg.get("stats", {})
             rows.append({
-                "season": attrs.get("season"),
+                "season": season,
                 "season_name": meta.get("seasonName"),
                 "matches_played": stats.get("matchesPlayed", {}).get("value"),
                 "matches_won": stats.get("matchesWon", {}).get("value"),
