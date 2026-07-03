@@ -107,8 +107,10 @@ def upload_replay(file_paths: List[Path]) -> dict:
     Never call this with files from more than one match's folder.
     """
     headers = {"api-key": _get_api_key()}
-    opened = [open(p, "rb") for p in file_paths]
+    opened = []
     try:
+        for p in file_paths:
+            opened.append(open(p, "rb"))
         files = [("replayFiles", (p.name, fh, "application/octet-stream")) for p, fh in zip(file_paths, opened)]
         try:
             r = requests.post(REPLAY_UPLOAD_URL, headers=headers, files=files, timeout=60)
