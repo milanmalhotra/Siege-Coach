@@ -197,3 +197,80 @@ def test_ingest_one_folder_records_failed_on_malformed_response(tmp_path, monkey
         assert cur.fetchone() == ("failed", None)
     finally:
         _cleanup_test_rows(db_conn, folder.name)
+
+
+def test_ingest_one_folder_retries_from_failed_to_success(tmp_path, monkeypatch, db_conn):
+    # sync_replays() deliberately retries a 'failed' folder on a later launch (that's the whole
+    # point of excluding status='failed' from already_seen) -- but a plain INSERT on a second
+    # call would collide with the row the first, failed attempt already wrote, since
+    # folder_name is the PRIMARY KEY. This proves the ON CONFLICT ... DO UPDATE fix actually
+    # lets a folder transition from 'failed' to 'success' instead of raising UniqueViolation.
+    folder = tmp_path / "Match-test-fixture-retry"
+    folder.mkdir()
+    (folder / "Match-test-fixture-retry-R01.rec").write_bytes(b"fake")
+
+    round0 = _load_round0()
+    real_response = {
+        "matchID": TEST_MATCH_ID,
+        "match": {"started_at_utc": "2026-01-01T00:00:00.000Z", "map": "Theme Park",
+                   "mode": "QuickMatchBomb", "rounds_count": 1},
+        "rounds": [round0],
+    }
+
+    _cleanup_test_rows(db_conn, folder.name)
+    try:
+        # First attempt: malformed response -> recorded 'failed'.
+        monkeypatch.setattr(
+            replay_ingest.live_client, "upload_replay", lambda paths: {"match": {}, "rounds": []}
+        )
+        replay_ingest._ingest_one_folder(db_conn, folder)
+
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT status, match_id FROM ingested_replays WHERE folder_name = %s", (folder.name,)
+        )
+        assert cur.fetchone() == ("failed", None)
+
+        # Second attempt (the retry): a real response this time -> must transition to 'success',
+        # not raise a duplicate-key error.
+        monkeypatch.setattr(
+            replay_ingest.live_client, "upload_replay", lambda paths: real_response
+        )
+        replay_ingest._ingest_one_folder(db_conn, folder)  # must not raise
+
+        cur.execute(
+            "SELECT status, match_id FROM ingested_replays WHERE folder_name = %s", (folder.name,)
+        )
+        assert cur.fetchone() == ("success", TEST_MATCH_ID)
+
+        cur.execute(
+            "SELECT count(*) FROM replay_matches WHERE match_id = %s", (TEST_MATCH_ID,)
+        )
+        assert cur.fetchone()[0] == 1
+    finally:
+        _cleanup_test_rows(db_conn, folder.name)
+
+
+def test_ingest_one_folder_retries_from_failed_to_failed_again(tmp_path, monkeypatch, db_conn):
+    # A folder that fails twice in a row must not raise a duplicate-key error on the second
+    # attempt either -- it should just stay 'failed' (with an updated timestamp).
+    folder = tmp_path / "Match-test-fixture-retry-fail"
+    folder.mkdir()
+    (folder / "Match-test-fixture-retry-fail-R01.rec").write_bytes(b"fake")
+
+    monkeypatch.setattr(
+        replay_ingest.live_client, "upload_replay", lambda paths: {"match": {}, "rounds": []}
+    )
+
+    _cleanup_test_rows(db_conn, folder.name)
+    try:
+        replay_ingest._ingest_one_folder(db_conn, folder)
+        replay_ingest._ingest_one_folder(db_conn, folder)  # must not raise on the second failure
+
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT status, match_id FROM ingested_replays WHERE folder_name = %s", (folder.name,)
+        )
+        assert cur.fetchone() == ("failed", None)
+    finally:
+        _cleanup_test_rows(db_conn, folder.name)

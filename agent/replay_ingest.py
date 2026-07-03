@@ -151,7 +151,12 @@ def _ingest_one_folder(conn, folder: Path) -> None:
     round_files = sorted(folder.glob("*.rec"))
     if not round_files:
         cur.execute(
-            "INSERT INTO ingested_replays (folder_name, status) VALUES (%s, 'failed')",
+            """
+            INSERT INTO ingested_replays (folder_name, status)
+            VALUES (%s, 'failed')
+            ON CONFLICT (folder_name) DO UPDATE
+                SET status = EXCLUDED.status, match_id = NULL, processed_at = now()
+            """,
             (folder.name,),
         )
         conn.commit()
@@ -197,14 +202,24 @@ def _ingest_one_folder(conn, folder: Path) -> None:
                 )
 
         cur.execute(
-            "INSERT INTO ingested_replays (folder_name, status, match_id) VALUES (%s, 'success', %s)",
+            """
+            INSERT INTO ingested_replays (folder_name, status, match_id)
+            VALUES (%s, 'success', %s)
+            ON CONFLICT (folder_name) DO UPDATE
+                SET status = EXCLUDED.status, match_id = EXCLUDED.match_id, processed_at = now()
+            """,
             (folder.name, match_id),
         )
         conn.commit()
     except Exception:
         conn.rollback()
         cur.execute(
-            "INSERT INTO ingested_replays (folder_name, status) VALUES (%s, 'failed')",
+            """
+            INSERT INTO ingested_replays (folder_name, status)
+            VALUES (%s, 'failed')
+            ON CONFLICT (folder_name) DO UPDATE
+                SET status = EXCLUDED.status, match_id = NULL, processed_at = now()
+            """,
             (folder.name,),
         )
         conn.commit()
