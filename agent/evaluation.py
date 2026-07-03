@@ -7,7 +7,7 @@ isolation from live_stats.py's fetch/cache logic and agent.py's explanation step
 from typing import Dict, List, Optional
 
 MIN_ROUNDS_PLAYED = 20
-TOP_N_MOST_PLAYED = 20
+TOP_N_MOST_PLAYED = 10
 
 COMPONENT_WEIGHTS = {
     "win_rate": 38,
@@ -80,15 +80,20 @@ def score_operator(row: dict) -> dict:
         "tier": _win_rate_tier(row["match_win_percent"]),
     }
 
-    entry_denom = row["first_bloods"] + row["first_deaths"]
-    if entry_denom > 0:
-        value = row["first_bloods"] / entry_denom * 100
-        components["entry_success_rate"] = {
-            "value": round(value, 2),
-            "weight": COMPONENT_WEIGHTS["entry_success_rate"],
-            "tier": None,
-        }
+    if row["side"] == "Attacker":
+        entry_denom = row["first_bloods"] + row["first_deaths"]
+        if entry_denom > 0:
+            value = row["first_bloods"] / entry_denom * 100
+            components["entry_success_rate"] = {
+                "value": round(value, 2),
+                "weight": COMPONENT_WEIGHTS["entry_success_rate"],
+                "tier": None,
+            }
+        else:
+            excluded.append("entry_success_rate")
     else:
+        # Entry Success Rate is an attacker-framed metric (opening kills/deaths when entering
+        # a site) -- excluded for Defenders entirely, not just when data is missing.
         excluded.append("entry_success_rate")
 
     components["kd"] = {
