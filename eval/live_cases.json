@@ -126,8 +126,11 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "required_fields": {"operator": "string", "kd": "number"},
-    "notes": "Subjective 'best' metric choice -- kept structural, same as the historical eval's acceptable_metrics cases"
+    "check_evaluation": true,
+    "expected_scores": {"operator": "Mira", "total": 68.64},
+    "required_score_fields": {"total": "number", "operator": "string", "components": "object"},
+    "explanation_must_mention": ["Mira"],
+    "notes": "Resolved via the Siege Coach Impact Score (Phase 3.5.4) -- 'best' means the highest-scoring operator among the player's 20 most-played operators, not literally every operator they've ever touched. That cap matters: an operator with only a couple dozen rounds can post a fluke-high score (e.g. a hot win streak that isn't a real pattern yet), so comparisons are restricted to operators the player has enough games on to trust the number. Expected value hand-verified against the frozen GreasyJam fixture and agent/evaluation.py's formula."
   },
   {
     "id": "live_weakness_greasyjam",
@@ -135,8 +138,11 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "required_fields": {"operator": "string"},
-    "notes": "Subjective interpretation of 'weakness' -- kept structural"
+    "check_evaluation": true,
+    "expected_scores": {"operator": "Deimos", "total": 36.89},
+    "required_score_fields": {"total": "number", "operator": "string"},
+    "explanation_must_mention": ["Deimos"],
+    "notes": "Resolved via Impact Score -- 'weakness' means the lowest-scoring operator among the player's 20 most-played operators (same reliable-sample-size restriction as 'best' -- see live_best_operator_greasyjam's notes)."
   },
   {
     "id": "live_main_recommendation_greasyjam",
@@ -144,8 +150,34 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "required_fields": {"operator": "string"},
-    "notes": "Subjective recommendation -- kept structural"
+    "check_evaluation": true,
+    "expected_scores": {"operator": "Mira", "total": 68.64},
+    "required_score_fields": {"total": "number", "operator": "string"},
+    "explanation_must_mention": ["Mira"],
+    "notes": "'Main' is interpreted as recommending the player's strongest-performing operator by Impact Score (same resolution as 'best' -- see live_best_operator_greasyjam's notes)."
+  },
+  {
+    "id": "live_evaluation_single_operator_greasyjam",
+    "question": "What's GreasyJam's Impact Score on Ace?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "check_evaluation": true,
+    "expected_scores": {"operator": "Ace", "total": 54.43, "low_sample": false},
+    "required_score_fields": {"components": "object"},
+    "explanation_must_mention": ["Ace"],
+    "notes": "Direct single-operator score request. Expected total hand-verified against the real fixture and agent/evaluation.py's formula (see tests/test_evaluation.py's ACE_ROW case)."
+  },
+  {
+    "id": "live_evaluation_low_sample_greasyjam",
+    "question": "What's GreasyJam's Impact Score on Maverick?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "check_evaluation": true,
+    "expected_scores": {"operator": "Maverick", "total": 26.49, "low_sample": true},
+    "required_score_fields": {},
+    "notes": "Maverick has 19 rounds played (< the 20-round sample-size gate), so low_sample must be true and the explanation should caveat the small sample size rather than presenting the score with full confidence."
   },
   {
     "id": "live_season_history_greasyjam",

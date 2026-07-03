@@ -20,7 +20,8 @@ Respond with ONLY a JSON object, no markdown fences, no explanation:
 {"intent": "historical" or "live_player" or "out_of_scope",
  "usernames": [string, ...] or [],
  "platform": "uplay" or "psn" or "xbl" or "steam" or null,
- "stat_type": "account_info" or "stats" or "operator_stats" or "ban_status" or "season_history" or "playtime" or null}
+ "stat_type": "account_info" or "stats" or "operator_stats" or "evaluation" or "ban_status" or "season_history" or "playtime" or null,
+ "operator": string or null}
 
 Rules:
 - Set intent to "live_player" if the question asks about a specific player's current/live
@@ -38,14 +39,25 @@ Rules:
   refer to a specific live player).
 - If platform isn't stated in the question, set it to null (a default will be applied later).
 - Choose stat_type based on what's being asked:
+  - "evaluation" for questions framed around overall skill/impact/rating -- "what's my Impact
+    Score", "how good am I", "rate my skill", "what's my weakness", "who's my best operator"
+    (by performance/impact, not by playtime), "which operator should I main", "give me a
+    recommendation" / "what should I improve". This is different from "operator_stats" below:
+    "evaluation" is for impact/rating-framed questions, "operator_stats" is for raw stat
+    lookups.
+  - "operator_stats" for raw performance lookups on a specific operator (K/D, win %, headshot
+    %, "most played operator") -- NOT "best operator" or "biggest weakness" style questions,
+    which are "evaluation" instead.
   - "stats" for rank, MMR, rank points, wins/losses/kills at the account level
-  - "operator_stats" for performance on a specific operator, "most played operator", "best
-    operator", or "biggest weakness" style questions
   - "account_info" for level, XP, or general profile questions
   - "ban_status" for whether a player has been banned, reported, or is suspected of cheating
   - "season_history" for questions about improvement, trends, or stats over time/across seasons
   - "playtime" for questions about how much or how long a player has played overall
-  - null if intent is "historical" or "out_of_scope\""""
+  - null if intent is "historical" or "out_of_scope"
+- Set "operator" to the specific operator named in the question (e.g. "Ash", "Rook"), only when
+  stat_type is "evaluation" or "operator_stats" and a specific operator is named. Set it to null
+  otherwise -- including roster-wide evaluation questions like "what's my weakness" or "who's my
+  best operator", which intentionally don't name one operator."""
 
 
 def _extract_json(text: str) -> dict:
@@ -58,7 +70,7 @@ def _extract_json(text: str) -> dict:
 def classify_intent(question: str) -> dict:
     """
     Returns {"intent": "historical"|"live_player"|"out_of_scope", "usernames": [str, ...],
-             "platform": str|None, "stat_type": str|None}.
+             "platform": str|None, "stat_type": str|None, "operator": str|None}.
     Falls back to "historical" if the model's response can't be parsed, so a classification
     glitch degrades to the existing, well-tested SQL path rather than crashing.
     """
@@ -66,7 +78,7 @@ def classify_intent(question: str) -> dict:
     try:
         result = _extract_json(raw)
     except (json.JSONDecodeError, ValueError):
-        return {"intent": "historical", "usernames": [], "platform": None, "stat_type": None}
+        return {"intent": "historical", "usernames": [], "platform": None, "stat_type": None, "operator": None}
 
     if result.get("intent") not in ("historical", "live_player", "out_of_scope"):
         result["intent"] = "historical"
@@ -80,4 +92,5 @@ def classify_intent(question: str) -> dict:
         "usernames": usernames,
         "platform": result.get("platform"),
         "stat_type": result.get("stat_type"),
+        "operator": result.get("operator"),
     }
