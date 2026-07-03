@@ -85,7 +85,7 @@ Rules:
 Respond with ONLY the explanation text, no markdown, no preamble."""
 
 _WEAKNESS_KEYWORDS = ("weak", "worst", "struggl")
-_ATTACKER_KEYWORDS = ("attacker", "attack")
+_ATTACKER_KEYWORDS = ("attack",)
 _DEFENDER_KEYWORDS = ("defender", "defense", "defence")
 _FORBIDDEN_EXPLANATION_TERMS = ("kost", "trade rate", "utility efficiency", "objective contribution")
 
@@ -475,6 +475,17 @@ def main():
 
     if result["error"]:
         print(f"Error: {result['error']}")
+    elif "scores" in result:
+        scores = result["scores"]
+        if scores and ("attacker" in scores or "defender" in scores):
+            for side_key in ("attacker", "defender"):
+                pick = scores.get(side_key)
+                if pick:
+                    print(f"{side_key.capitalize()}: {pick['operator']} -- {pick['total']}/100")
+        elif scores:
+            print(f"{scores['operator']}: {scores['total']}/100")
+        if result.get("explanation"):
+            print(f"\n{result['explanation']}")
     else:
         rows = result["rows"]
         print(f"{len(rows)} row(s) returned:")

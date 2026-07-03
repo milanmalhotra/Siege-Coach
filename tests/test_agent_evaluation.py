@@ -1,4 +1,5 @@
 import json
+import sys
 from unittest.mock import patch
 
 import agent
@@ -235,3 +236,51 @@ def test_answer_evaluation_explanation_with_forbidden_term_is_discarded():
     assert result["explanation"] is None
     assert result["scores"]["operator"] == "Ace"
     assert result["scores"]["total"] == 54.43
+
+
+FLAT_EVALUATION_ANSWER = {
+    "scores": {"operator": "Ace", "total": 54.43, "low_sample": False,
+               "components": {}, "excluded_components": []},
+    "explanation": "You're solid on Ace, mainly from a strong win rate.",
+    "error": None, "retries": 0, "source": "live",
+    "live_meta": {"usernames": ["GreasyJam"], "platform": "uplay",
+                  "stat_type": "evaluation", "cache_hit": True, "stale": False,
+                  "fetched_at": "2026-07-03T00:00:00", "platform_assumed": False},
+}
+NESTED_EVALUATION_ANSWER = {
+    "scores": {
+        "attacker": {"operator": "Ace", "total": 54.43, "low_sample": False,
+                      "components": {}, "excluded_components": []},
+        "defender": {"operator": "Thorn", "total": 61.26, "low_sample": False,
+                      "components": {}, "excluded_components": []},
+    },
+    "explanation": "Ace leads on Attack, Thorn leads on Defense.",
+    "error": None, "retries": 0, "source": "live",
+    "live_meta": {"usernames": ["GreasyJam"], "platform": "uplay",
+                  "stat_type": "evaluation", "cache_hit": True, "stale": False,
+                  "fetched_at": "2026-07-03T00:00:00", "platform_assumed": False},
+}
+
+
+def test_main_prints_flat_evaluation_answer_without_crashing(capsys, monkeypatch):
+    """Regression test: main() used to assume every non-error result has a "rows" key,
+    but answer_evaluation() results never have one -- this crashed with KeyError('rows')
+    on every successful Impact Score answer."""
+    monkeypatch.setattr(sys, "argv", ["agent.py", "What's", "GreasyJam's", "Impact", "Score", "on", "Ace?"])
+    with patch.object(agent, "answer", return_value=FLAT_EVALUATION_ANSWER):
+        agent.main()
+
+    out = capsys.readouterr().out
+    assert "Ace" in out
+    assert "54.43" in out
+
+
+def test_main_prints_nested_evaluation_answer_without_crashing(capsys, monkeypatch):
+    """Same regression, but for the roster-wide {"attacker", "defender"} scores shape."""
+    monkeypatch.setattr(sys, "argv", ["agent.py", "Which", "operator", "is", "GreasyJam", "best", "with?"])
+    with patch.object(agent, "answer", return_value=NESTED_EVALUATION_ANSWER):
+        agent.main()
+
+    out = capsys.readouterr().out
+    assert "Ace" in out
+    assert "Thorn" in out
