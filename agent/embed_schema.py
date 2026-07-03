@@ -22,7 +22,16 @@ CHUNKS = [
             "Columns: id, name, safename, realname, birthplace, age, date_of_birth,\n"
             "  season_introduced, health (1-3), speed (1-3), unit, country_code,\n"
             "  roles TEXT[], side ('attacker'|'defender')\n"
-            "Use this table to filter by operator name, side, health, speed, or role."
+            "Use this table to filter by operator name, side, health, speed, or role.\n"
+            "When filtering or comparing by operator name (e.g. \"compare Ash and Thermite\"), always\n"
+            "join round_performance to operators via operator_id and filter on operators.safename\n"
+            "(e.g. 'jager', 'ash', 'thermite', 'mute') -- never filter directly on\n"
+            "round_performance.operator_raw (raw dump format like 'FBI-ASH', not meant for direct\n"
+            "filtering) or on operators.name as a literal string (names like Jager contain special\n"
+            "characters -- e.g. an umlaut -- that can cause encoding mismatches in a generated literal).\n"
+            "name is the display name (e.g. 'Ash'); safename is lowercase/ASCII-normalized for\n"
+            "matching (e.g. 'ash'). Prefer name in SELECT output shown to the user; use safename\n"
+            "only for internal filtering/joining -- the same name/safename convention as maps."
         ),
     },
     {
@@ -32,7 +41,14 @@ CHUNKS = [
             "Stores reference data for each weapon in Rainbow Six Siege.\n"
             "Columns: id, name, type, damage, fire_rate, ammo, max_ammo, difficulty,\n"
             "  scopes, barrels, grips\n"
-            "Use this table to get weapon stats or filter by weapon type."
+            "Use this table to get weapon stats or filter by weapon type.\n"
+            "weapons.type values are space-separated, title case, singular: 'Assault Rifle',\n"
+            "'Hand Cannon', 'Handgun', 'Light Machine Gun', 'Machine Pistol', 'Marksman Rifle',\n"
+            "'Revolver', 'Shotgun', 'Slug Shotgun', 'Sniper Rifle', 'Submachine Gun' (note: the\n"
+            "source data also has one misspelled value, 'Machine Pustol', alongside the correctly\n"
+            "spelled 'Machine Pistol' -- both exist as real distinct values in this column).\n"
+            "This is a DIFFERENT format from round_performance.primaryweapontype/secondaryweapontype,\n"
+            "which use underscore-separated plurals (e.g. 'Light_Machine_Guns') -- do not mix the two."
         ),
     },
     {
@@ -96,7 +112,11 @@ CHUNKS = [
             "  primaryunderbarrel, primarybarrel,\n"
             "  secondaryweapon, secondaryweapontype, secondarysight, secondarygrip,\n"
             "  secondaryunderbarrel, secondarybarrel, secondarygadget\n"
-            "Use this table for performance stats, kill counts, win rates, and match data."
+            "Use this table for performance stats, kill counts, win rates, and match data.\n"
+            "round_performance.primaryweapontype and secondaryweapontype (NOT the separate\n"
+            "weapons.type column, which uses different formatting) use underscore-separated\n"
+            "plural values: 'Assault_Rifles', 'Light_Machine_Guns', 'Marksman_Rifles', 'Shield',\n"
+            "'Shotguns', 'Submachine_Guns' -- NOT space-separated (e.g. NOT 'Light Machine Gun')."
         ),
     },
     {

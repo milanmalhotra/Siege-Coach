@@ -2,6 +2,7 @@
   {
     "id": "live_rank_greasyjam",
     "question": "What rank is GreasyJam?",
+    "mode": "canary",
     "expected_intent": "live_player",
     "expect_error": false,
     "required_fields": {
@@ -10,29 +11,9 @@
     }
   },
   {
-    "id": "live_operator_stats_greasyjam",
-    "question": "What's GreasyJam's K/D on their most played operator?",
-    "expected_intent": "live_player",
-    "expect_error": false,
-    "required_fields": {
-      "operator": "string",
-      "kd": "number",
-      "rounds_played": "number"
-    }
-  },
-  {
-    "id": "live_account_info_greasyjam",
-    "question": "What level is GreasyJam?",
-    "expected_intent": "live_player",
-    "expect_error": false,
-    "required_fields": {
-      "level": "number",
-      "xp": "number"
-    }
-  },
-  {
     "id": "live_player_not_found",
     "question": "What's the K/D of qwertyuiopasdfghjklzxcvbnm12345?",
+    "mode": "canary",
     "expected_intent": "live_player",
     "expect_error": true,
     "error_contains": "not found"
@@ -43,5 +24,144 @@
     "expected_intent": "historical",
     "expect_error": false,
     "required_fields": {}
+  },
+  {
+    "id": "live_my_kd_no_identity",
+    "question": "What's my K/D?",
+    "expected_intent": "live_player",
+    "expect_error": true,
+    "error_contains": "gamertag"
+  },
+  {
+    "id": "live_my_weakness_no_identity",
+    "question": "What's my biggest weakness?",
+    "expected_intent": "live_player",
+    "expect_error": true,
+    "error_contains": "gamertag"
+  },
+  {
+    "id": "live_account_info_greasyjam",
+    "question": "What level is GreasyJam?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "expected_answer": [{"level": 287, "xp": 0}]
+  },
+  {
+    "id": "live_operator_stats_greasyjam",
+    "question": "What's GreasyJam's K/D on their most played operator?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "expected_answer": [{"operator": "Ace", "kd": 1.15}]
+  },
+  {
+    "id": "live_playtime_greasyjam",
+    "question": "How much has GreasyJam played overall?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "expected_answer": [{"total_hours_played": 1921.8, "operator_count": 76}]
+  },
+  {
+    "id": "live_ban_status_greasyjam",
+    "question": "Has GreasyJam been banned?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "expected_answer": [{"is_banned": false, "ban_count": 0}]
+  },
+  {
+    "id": "live_ban_status_cheating_phrasing",
+    "question": "Is GreasyJam a cheater? Have they been banned before?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "expected_answer": [{"is_banned": false}]
+  },
+  {
+    "id": "live_phrasing_platform_stated",
+    "question": "What's GreasyJam's rank on PC?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "expected_answer": [{"rank": 22, "rank_points": 3117}]
+  },
+  {
+    "id": "live_phrasing_case_insensitive_username",
+    "question": "What rank is GREASYJAM?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "expected_answer": [{"rank": 22, "rank_points": 3117}]
+  },
+  {
+    "id": "live_compare_greasyjam_xquiset_rank",
+    "question": "Who's better, GreasyJam or Xquiset?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "expected_answer": [{"rank_points": 3117}, {"rank_points": 2418}]
+  },
+  {
+    "id": "live_compare_greasyjam_xquiset_operator",
+    "question": "Compare GreasyJam's and Xquiset's K/D on their most played operator.",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "expected_answer": [{"kd": 1.15}, {"kd": 1.03}]
+  },
+  {
+    "id": "live_phrasing_casual_record",
+    "question": "yo what's greasyjam's win/loss record like",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "required_fields": {"wins": "number", "losses": "number"},
+    "notes": "Ambiguous between ranked/casual board -- kept structural rather than exact, since either is a defensible interpretation"
+  },
+  {
+    "id": "live_best_operator_greasyjam",
+    "question": "Which operator is GreasyJam best with?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "required_fields": {"operator": "string", "kd": "number"},
+    "notes": "Subjective 'best' metric choice -- kept structural, same as the historical eval's acceptable_metrics cases"
+  },
+  {
+    "id": "live_weakness_greasyjam",
+    "question": "What's GreasyJam's biggest weakness?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "required_fields": {"operator": "string"},
+    "notes": "Subjective interpretation of 'weakness' -- kept structural"
+  },
+  {
+    "id": "live_main_recommendation_greasyjam",
+    "question": "Which operator should GreasyJam main?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "required_fields": {"operator": "string"},
+    "notes": "Subjective recommendation -- kept structural"
+  },
+  {
+    "id": "live_season_history_greasyjam",
+    "question": "How has GreasyJam's rank changed over the past few seasons?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "required_fields": {"season": "number", "kd_ratio": "number", "rank_points": "number"},
+    "notes": "Real season_history data is messy (60+ segments per player, mixed gamemodes/session types, some null season fields) -- kept structural rather than pinning an exact full-list answer"
+  },
+  {
+    "id": "live_season_improving_named",
+    "question": "Am I improving? My gamertag is GreasyJam.",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "required_fields": {"season": "number", "rank_points": "number"}
   }
 ]

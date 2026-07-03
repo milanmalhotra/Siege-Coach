@@ -1,0 +1,67 @@
+{
+  "platform_families_full_profiles": [
+    {
+      "profile_id": "fee3a889-07ec-4050-98a0-b6f14b94442e",
+      "board_ids_full_profiles": [
+        {
+          "board_id": "ranked",
+          "full_profiles": [
+            {
+              "profile": {
+                "rank": 22,
+                "wins": 15,
+                "kills": 130,
+                "deaths": 124,
+                "losses": 17,
+                "abandon": 0,
+                "max_rank": 22,
+                "rank_points": 3117,
+                "update_time": "0001-01-01T00:00:00+00:00",
+                "max_rank_points": 3175
+              },
+              "season_id": 42,
+              "season_statistics": {
+                "kills": 130,
+                "deaths": 124,
+                "match_outcomes": {
+                  "wins": 15,
+                  "losses": 17,
+                  "abandons": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "board_id": "casual",
+          "full_profiles": [
+            {
+              "profile": {
+                "rank": 0,
+                "wins": 50,
+                "kills": 306,
+                "deaths": 262,
+                "losses": 34,
+                "abandon": 84,
+                "max_rank": 0,
+                "rank_points": 0,
+                "update_time": "0001-01-01T00:00:00+00:00",
+                "max_rank_points": 0
+              },
+              "season_id": 42,
+              "season_statistics": {
+                "kills": 306,
+                "deaths": 262,
+                "match_outcomes": {
+                  "wins": 50,
+                  "losses": 34,
+                  "abandons": 84
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

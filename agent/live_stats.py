@@ -25,6 +25,9 @@ FETCHERS = {
     "account_info": lambda u, p: live_client.fetch_account_info(u, p),
     "stats": lambda u, p: live_client.fetch_stats(u, p, platform_family="pc"),
     "operator_stats": lambda u, p: live_client.fetch_operator_stats(u, p),
+    "ban_status": lambda u, p: live_client.fetch_is_banned(u, p),
+    "season_history": lambda u, p: live_client.fetch_seasons_stats(u, p),
+    "playtime": lambda u, p: live_client.fetch_operator_stats(u, p),
 }
 
 
@@ -117,6 +120,42 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
                         "losses": p.get("losses"),
                     })
         return rows
+
+    if stat_type == "ban_status":
+        alerts = raw_json.get("banAlerts", [])
+        return [{
+            "is_banned": raw_json.get("isBanned", False),
+            "ban_count": len(alerts),
+            "reasons": [a.get("reasonName") for a in alerts],
+            "most_recent_ban_date": alerts[0].get("banDate") if alerts else None,
+        }]
+
+    if stat_type == "season_history":
+        segments = raw_json.get("data", {}).get("segments", [])
+        rows = []
+        for seg in segments:
+            attrs = seg.get("attributes", {})
+            meta = seg.get("metadata", {})
+            stats = seg.get("stats", {})
+            rows.append({
+                "season": attrs.get("season"),
+                "season_name": meta.get("seasonName"),
+                "matches_played": stats.get("matchesPlayed", {}).get("value"),
+                "matches_won": stats.get("matchesWon", {}).get("value"),
+                "matches_lost": stats.get("matchesLost", {}).get("value"),
+                "kd_ratio": stats.get("kdRatio", {}).get("value"),
+                "rank_points": stats.get("rankPoints", {}).get("value"),
+                "max_rank_points": stats.get("maxRankPoints", {}).get("value"),
+            })
+        return rows
+
+    if stat_type == "playtime":
+        ops = raw_json.get("operators", [])
+        total_ms = sum(op.get("timePlayedMs", 0) or 0 for op in ops)
+        return [{
+            "total_hours_played": round(total_ms / 1000 / 3600, 1),
+            "operator_count": len(ops),
+        }]
 
     raise ValueError(f"Unknown stat_type: {stat_type}")
 
