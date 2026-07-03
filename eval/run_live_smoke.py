@@ -76,11 +76,20 @@ FORBIDDEN_EXPLANATION_TERMS = ("kost", "trade rate", "utility efficiency", "obje
 
 def check_evaluation_response(case: dict, result: dict) -> Tuple[bool, str]:
     """Checks an evaluation-type response's "scores"/"explanation" shape, since these cases
-    don't return "rows" the way every other live case does."""
+    don't return "rows" the way every other live case does. Handles both response shapes:
+    a flat single-operator dict (named-operator or single-side questions), and the nested
+    {"attacker": ..., "defender": ...} shape (roster-wide questions with no side named)."""
     scores = result.get("scores")
     if not scores:
         return False, "expected a 'scores' dict, got none"
 
+    if "attacker" in scores or "defender" in scores:
+        return _check_roster_scores(case, scores, result)
+
+    return _check_flat_scores(case, scores, result)
+
+
+def _check_flat_scores(case: dict, scores: dict, result: dict) -> Tuple[bool, str]:
     for key, expected_value in case.get("expected_scores", {}).items():
         if scores.get(key) != expected_value:
             return False, f"expected scores['{key}'] == {expected_value!r}, got {scores.get(key)!r}"
@@ -93,6 +102,29 @@ def check_evaluation_response(case: dict, result: dict) -> Tuple[bool, str]:
         if value is None or not check(value):
             return False, f"field '{field}' = {value!r} is not a valid '{type_name}'"
 
+    return _check_explanation(case, result)
+
+
+def _check_roster_scores(case: dict, scores: dict, result: dict) -> Tuple[bool, str]:
+    for side_key, expected_side in case.get("expected_scores", {}).items():
+        side_scores = scores.get(side_key)
+        if expected_side is None:
+            if side_scores is not None:
+                return False, f"expected scores['{side_key}'] to be None, got {side_scores!r}"
+            continue
+        if side_scores is None:
+            return False, f"expected scores['{side_key}'] to have a value, got None"
+        for key, expected_value in expected_side.items():
+            if side_scores.get(key) != expected_value:
+                return False, (
+                    f"expected scores['{side_key}']['{key}'] == {expected_value!r}, "
+                    f"got {side_scores.get(key)!r}"
+                )
+
+    return _check_explanation(case, result)
+
+
+def _check_explanation(case: dict, result: dict) -> Tuple[bool, str]:
     explanation = result.get("explanation")
     if not explanation or not isinstance(explanation, str):
         return False, f"expected a non-empty explanation string, got {explanation!r}"
