@@ -134,3 +134,60 @@ CREATE TABLE IF NOT EXISTS live_api_usage (
     calls_used  INTEGER NOT NULL DEFAULT 0,
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- v3.12: match replay ingestion (Phase 3.5.5)
+
+-- Tracks which local match-replay folders have been processed. Keyed by the folder's own
+-- name (e.g. "Match-2026-07-01_21-43-55-32520") -- already a stable, unique identifier
+-- assigned by the game itself, so no content hashing is needed.
+CREATE TABLE IF NOT EXISTS ingested_replays (
+    folder_name     TEXT PRIMARY KEY,
+    status          TEXT NOT NULL,        -- 'success' | 'failed' | 'skipped_backlog'
+    match_id        TEXT,                 -- populated on successful upload
+    processed_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- One row per ingested match (not per round -- see replay_operator_round_stats for that).
+CREATE TABLE IF NOT EXISTS replay_matches (
+    match_id        TEXT PRIMARY KEY,
+    played_at       TIMESTAMPTZ,
+    map             TEXT,
+    mode            TEXT,
+    rounds_count    INTEGER,
+    ingested_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- One row per player per round. shot_accuracy_pct is NULL (not 0) when shots_fired is 0 --
+-- "fired zero shots" is not the same as "fired shots and hit none".
+CREATE TABLE IF NOT EXISTS replay_operator_round_stats (
+    id                  BIGSERIAL PRIMARY KEY,
+    match_id            TEXT NOT NULL REFERENCES replay_matches(match_id) ON DELETE CASCADE,
+    round_number        INTEGER NOT NULL,
+    username            TEXT NOT NULL,
+    operator            TEXT,
+    side                TEXT,             -- 'Attacker' or 'Defender'
+    shots_fired         INTEGER NOT NULL,
+    shots_hit           INTEGER NOT NULL,
+    shot_accuracy_pct   NUMERIC(5,2),
+    kills               INTEGER NOT NULL DEFAULT 0,
+    deaths              INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_rors_match_id ON replay_operator_round_stats(match_id);
+CREATE INDEX IF NOT EXISTS idx_rors_username ON replay_operator_round_stats(username);
+CREATE INDEX IF NOT EXISTS idx_rors_operator ON replay_operator_round_stats(operator);
+
+-- One row per kill. first_shooter/winner are a DERIVED HEURISTIC (comparing shot timestamps),
+-- not a value r6data provides directly -- see agent/replay_ingest.py's derive_engagements().
+CREATE TABLE IF NOT EXISTS replay_engagements (
+    id              BIGSERIAL PRIMARY KEY,
+    match_id        TEXT NOT NULL REFERENCES replay_matches(match_id) ON DELETE CASCADE,
+    round_number    INTEGER NOT NULL,
+    player_a        TEXT NOT NULL,        -- the shooter who got the kill
+    player_b        TEXT NOT NULL,        -- the victim
+    first_shooter   TEXT,
+    winner          TEXT,
+    outcome         TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_re_match_id ON replay_engagements(match_id);
