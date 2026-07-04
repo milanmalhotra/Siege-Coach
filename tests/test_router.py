@@ -51,4 +51,35 @@ def test_classify_intent_parse_failure_falls_back_with_operator_none():
         "platform": None,
         "stat_type": None,
         "operator": None,
+        "playlist": None,
     }
+
+
+def test_classify_intent_passes_through_playlist():
+    mocked_response = json.dumps({
+        "intent": "live_player",
+        "usernames": ["GreasyJam"],
+        "platform": "uplay",
+        "stat_type": "season_history",
+        "operator": None,
+        "playlist": "quick-match",
+    })
+    with patch.object(router, "ask_model", return_value=mocked_response):
+        result = router.classify_intent("How's GreasyJam's quick match record across seasons?")
+
+    assert result["playlist"] == "quick-match"
+
+
+def test_classify_intent_playlist_missing_defaults_to_none():
+    mocked_response = json.dumps({
+        "intent": "live_player",
+        "usernames": ["GreasyJam"],
+        "platform": "uplay",
+        "stat_type": "season_history",
+        "operator": None,
+        # no "playlist" key at all -- simulates a question naming no playlist
+    })
+    with patch.object(router, "ask_model", return_value=mocked_response):
+        result = router.classify_intent("Is GreasyJam improving?")
+
+    assert result["playlist"] is None
