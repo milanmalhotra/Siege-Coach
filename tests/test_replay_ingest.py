@@ -488,3 +488,98 @@ def test_ingest_one_folder_persists_blue_orange_score(tmp_path, monkeypatch, db_
         assert cur.fetchone() == (7, 3)
     finally:
         _cleanup_test_rows(db_conn, folder.name)
+
+
+# The tests below exercise get_match_history() (match history routing), reusing the module-level
+# db_conn fixture. Uses its own test username/match IDs, distinct from COACH_USERNAME's fixtures
+# above, so the two test groups never interfere.
+
+MATCH_HISTORY_USERNAME = "TestPlayer99"
+MATCH_HISTORY_IDS = ["test-mh-1", "test-mh-2", "test-mh-3"]
+
+
+def _insert_match_history_fixture(conn, match_id, played_at, map_name, mode, blue_score,
+                                   orange_score, kills, deaths, shots_fired, shots_hit):
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO replay_matches
+            (match_id, played_at, map, mode, rounds_count, blue_score, orange_score)
+        VALUES (%s, %s, %s, %s, 1, %s, %s)
+        ON CONFLICT (match_id) DO NOTHING
+        """,
+        (match_id, played_at, map_name, mode, blue_score, orange_score),
+    )
+    accuracy = round(shots_hit / shots_fired * 100, 2) if shots_fired else None
+    cur.execute(
+        """
+        INSERT INTO replay_operator_round_stats
+            (match_id, round_number, username, operator, side, shots_fired, shots_hit,
+             shot_accuracy_pct, kills, deaths)
+        VALUES (%s, 0, %s, 'Ash', 'Attacker', %s, %s, %s, %s, %s)
+        """,
+        (match_id, MATCH_HISTORY_USERNAME, shots_fired, shots_hit, accuracy, kills, deaths),
+    )
+    conn.commit()
+
+
+def _cleanup_match_history_rows(conn, match_ids):
+    cur = conn.cursor()
+    cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = ANY(%s)", (match_ids,))
+    cur.execute("DELETE FROM replay_matches WHERE match_id = ANY(%s)", (match_ids,))
+    conn.commit()
+
+
+@pytest.fixture
+def match_history_fixture(db_conn):
+    _cleanup_match_history_rows(db_conn, MATCH_HISTORY_IDS)
+    _insert_match_history_fixture(
+        db_conn, "test-mh-1", "2026-01-01T00:00:00Z", "Oregon", "QuickMatchBomb",
+        4, 3, kills=3, deaths=1, shots_fired=50, shots_hit=25,
+    )
+    _insert_match_history_fixture(
+        db_conn, "test-mh-2", "2026-01-02T00:00:00Z", "Chalet", "RankedBomb",
+        5, 2, kills=5, deaths=2, shots_fired=80, shots_hit=40,
+    )
+    _insert_match_history_fixture(
+        db_conn, "test-mh-3", "2026-01-03T00:00:00Z", "Bank", "QuickMatchBomb",
+        2, 6, kills=1, deaths=4, shots_fired=30, shots_hit=9,
+    )
+    yield db_conn
+    _cleanup_match_history_rows(db_conn, MATCH_HISTORY_IDS)
+
+
+def test_get_match_history_defaults_to_all_matches_desc_by_played_at(match_history_fixture):
+    rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME, None, None)
+    assert [r["match_id"] for r in rows] == ["test-mh-3", "test-mh-2", "test-mh-1"]
+    assert rows[0]["blue_score"] == 2
+    assert rows[0]["orange_score"] == 6
+    assert rows[0]["kills"] == 1
+    assert rows[0]["deaths"] == 4
+    assert rows[0]["shot_accuracy_pct"] == 30.0
+    assert isinstance(rows[0]["shot_accuracy_pct"], float)
+
+
+def test_get_match_history_limits_to_n(match_history_fixture):
+    rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME, 2, None)
+    assert [r["match_id"] for r in rows] == ["test-mh-3", "test-mh-2"]
+
+
+def test_get_match_history_filters_by_known_mode(match_history_fixture):
+    rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME, None, "ranked")
+    assert [r["match_id"] for r in rows] == ["test-mh-2"]
+
+
+def test_get_match_history_unrecognized_mode_applies_no_filter(match_history_fixture):
+    rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME, None, "banana")
+    assert len(rows) == 3
+
+
+def test_get_match_history_no_matches_for_unknown_player(match_history_fixture):
+    rows = replay_ingest.get_match_history("NobodyEverPlayedThis", None, None)
+    assert rows == []
+
+
+def test_get_match_history_username_case_insensitive(match_history_fixture):
+    rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME.lower(), None, None)
+    assert len(rows) == 3

@@ -414,3 +414,64 @@ def get_coaching_signals(username: str) -> Optional[dict]:
             conn.close()
     except Exception:
         return None
+
+
+MODE_PATTERNS = {
+    "ranked": "%ranked%",
+    "quick-match": "%quick%",
+    "standard": "%standard%",
+    "event": "%event%",
+    "arcade": "%arcade%",
+    "dual-front": "%dual%",
+}
+
+
+def get_match_history(username: str, n: Optional[int], mode: Optional[str]) -> List[dict]:
+    """
+    Returns one row per ingested match involving `username` (case-insensitive), most recent
+    first: {"match_id", "played_at", "map", "mode", "blue_score", "orange_score",
+    "rounds_played", "kills", "deaths", "shots_fired", "shots_hit", "shot_accuracy_pct"}.
+    `n` limits to the most recent N matches when a positive int, otherwise returns all ingested
+    matches for this player. `mode` filters via MODE_PATTERNS when it's a recognized key; an
+    unrecognized or None mode applies no filter at all -- a typo or an unmapped mode string
+    should never silently zero-out the answer. Never raises: returns [] on no matches or any DB
+    error, matching every other live-data function's contract in this codebase.
+    """
+    try:
+        conn = get_conn()
+        try:
+            cur = conn.cursor()
+            query = """
+                SELECT match_id, played_at, map, mode, blue_score, orange_score,
+                       rounds_played, kills, deaths, shots_fired, shots_hit, shot_accuracy_pct
+                FROM replay_match_player_summary
+                WHERE LOWER(username) = LOWER(%s)
+            """
+            params = [username]
+
+            pattern = MODE_PATTERNS.get(mode) if mode else None
+            if pattern:
+                query += " AND mode ILIKE %s"
+                params.append(pattern)
+
+            query += " ORDER BY played_at DESC"
+
+            if isinstance(n, int) and n > 0:
+                query += " LIMIT %s"
+                params.append(n)
+
+            cur.execute(query, params)
+            columns = ["match_id", "played_at", "map", "mode", "blue_score", "orange_score",
+                       "rounds_played", "kills", "deaths", "shots_fired", "shots_hit",
+                       "shot_accuracy_pct"]
+            rows = []
+            for row in cur.fetchall():
+                d = dict(zip(columns, row))
+                if d["shot_accuracy_pct"] is not None:
+                    d["shot_accuracy_pct"] = float(d["shot_accuracy_pct"])
+                rows.append(d)
+            return rows
+        finally:
+            conn.close()
+    except Exception:
+        return []
