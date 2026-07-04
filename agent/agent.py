@@ -489,13 +489,30 @@ def answer_live(question: str, classification: dict) -> dict:
     }
 
 
+def _attach_narration(question: str, result: dict) -> dict:
+    """Additively attach coach-voice prose to rows-type results. Evaluation results carry
+    "scores" (their prose is the existing "explanation") and are skipped; so are errored,
+    empty-rows, and out_of_scope results. Mutates and returns `result` for return-site use."""
+    if (
+        result.get("source") in ("sql", "live")
+        and "scores" not in result
+        and result.get("rows")
+        and result.get("error") is None
+    ):
+        result["narration"] = narrate_rows(question, result["rows"])
+    return result
+
+
 def answer(question: str, verbose: bool = False, max_retries: int = 2) -> dict:
     """
-    Returns {sql, rows, error, retries, source, live_meta}.
+    Returns {sql, rows, error, retries, source, live_meta, narration}.
     error is None on success, a string on failure after all retries are exhausted.
     retries is the number of retry attempts used (0 = succeeded on the first try).
     source is "sql" (default, historical dataset), "live" (a specific player's live stats), or "out_of_scope".
     live_meta is only present when source == "live".
+    narration is only present on sql/live results that returned rows without an error:
+    a 1-3 sentence coach-voice prose answer, or None when narration failed (consumers
+    fall back to rendering the raw rows).
     """
     classification = classify_intent(question)
 
@@ -513,7 +530,7 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2) -> dict:
             print(f"\n[routed to LIVE player lookup] {classification}\n")
         if classification.get("stat_type") == "evaluation":
             return answer_evaluation(question, classification)
-        return answer_live(question, classification)
+        return _attach_narration(question, answer_live(question, classification))
 
     schema = get_schema_context(question)
     prompt = f"{schema}\n\nQuestion: {question}"
@@ -524,7 +541,10 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2) -> dict:
             print(f"\n[SQL attempt {attempt}]\n{generated_sql}\n")
         try:
             rows = run_query(generated_sql)
-            return {"sql": generated_sql, "rows": rows, "error": None, "retries": attempt, "source": "sql"}
+            return _attach_narration(
+                question,
+                {"sql": generated_sql, "rows": rows, "error": None, "retries": attempt, "source": "sql"},
+            )
         except Exception as e:
             error = str(e)
             if attempt == max_retries:
