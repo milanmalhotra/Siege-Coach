@@ -560,7 +560,8 @@ def _attach_narration(question: str, result: dict) -> dict:
     return result
 
 
-def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: bool = True) -> dict:
+def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: bool = True,
+           default_username: Optional[str] = None) -> dict:
     """
     Returns {sql, rows, error, retries, source, live_meta, narration}.
     error is None on success, a string on failure after all retries are exhausted.
@@ -573,8 +574,17 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
     fall back to rendering the raw rows). Pass narrate=False to skip narration entirely
     (no "narration" key at all) -- for callers like the eval runners that never read it
     and would otherwise pay for a discarded ask_model() call on every case.
+    default_username is the chat UI's signed-in gamertag; only consulted when a live_player
+    question names nobody -- deterministic backfill, no prompt changes.
     """
     classification = classify_intent(question)
+
+    if (
+        classification["intent"] == "live_player"
+        and not classification.get("usernames")
+        and default_username
+    ):
+        classification["usernames"] = [default_username]
 
     if classification["intent"] == "out_of_scope":
         if verbose:

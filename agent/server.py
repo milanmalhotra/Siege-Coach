@@ -10,7 +10,7 @@ Run from within this directory: uvicorn server:app --reload --port 8000
 
 import threading
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -38,6 +38,7 @@ class Turn(BaseModel):
 class AskRequest(BaseModel):
     question: str
     history: List[Turn] = []
+    gamertag: Optional[str] = None
 
 
 @app.post("/api/ask")
@@ -45,7 +46,7 @@ def ask(request: AskRequest) -> dict:
     try:
         history = [{"question": t.question, "answer": t.answer} for t in request.history]
         resolved_question = agent.resolve_followup(history, request.question)
-        return agent.answer(resolved_question)
+        return agent.answer(resolved_question, default_username=request.gamertag)
     except Exception as e:
         return {"error": str(e)}
 
