@@ -583,3 +583,18 @@ def test_get_match_history_no_matches_for_unknown_player(match_history_fixture):
 def test_get_match_history_username_case_insensitive(match_history_fixture):
     rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME.lower(), None, None)
     assert len(rows) == 3
+
+
+def test_get_match_history_zero_n_applies_no_limit(match_history_fixture):
+    rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME, 0, None)
+    assert [r["match_id"] for r in rows] == ["test-mh-3", "test-mh-2", "test-mh-1"]
+
+
+def test_get_match_history_negative_n_applies_no_limit(match_history_fixture):
+    rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME, -1, None)
+    assert [r["match_id"] for r in rows] == ["test-mh-3", "test-mh-2", "test-mh-1"]
+
+
+def test_get_match_history_non_int_n_applies_no_limit(match_history_fixture):
+    rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME, "2", None)
+    assert [r["match_id"] for r in rows] == ["test-mh-3", "test-mh-2", "test-mh-1"]
