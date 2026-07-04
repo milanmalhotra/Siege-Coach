@@ -179,12 +179,14 @@ def _ingest_one_folder(conn, folder: Path) -> None:
         match_meta = response["match"]
         cur.execute(
             """
-            INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO replay_matches
+                (match_id, played_at, map, mode, rounds_count, blue_score, orange_score)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (match_id) DO NOTHING
             """,
             (match_id, match_meta.get("started_at_utc"), match_meta.get("map"),
-             match_meta.get("mode"), match_meta.get("rounds_count")),
+             match_meta.get("mode"), match_meta.get("rounds_count"),
+             match_meta.get("blue_score"), match_meta.get("orange_score")),
         )
 
         for round_number, round_data in enumerate(response["rounds"]):
