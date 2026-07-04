@@ -459,3 +459,32 @@ def test_get_coaching_signals_returns_none_on_db_error(monkeypatch):
     monkeypatch.setattr(replay_ingest, "get_conn", raise_db_error)
 
     assert replay_ingest.get_coaching_signals("AnyUser") is None
+
+
+def test_ingest_one_folder_persists_blue_orange_score(tmp_path, monkeypatch, db_conn):
+    folder = tmp_path / "Match-test-fixture-score"
+    folder.mkdir()
+    (folder / "Match-test-fixture-score-R01.rec").write_bytes(b"fake")
+
+    round0 = _load_round0()
+    fake_response = {
+        "matchID": TEST_MATCH_ID,
+        "match": {"started_at_utc": "2026-01-01T00:00:00.000Z", "map": "Theme Park",
+                   "mode": "QuickMatchBomb", "rounds_count": 1,
+                   "blue_score": 7, "orange_score": 3},
+        "rounds": [round0],
+    }
+    monkeypatch.setattr(replay_ingest.live_client, "upload_replay", lambda paths: fake_response)
+
+    _cleanup_test_rows(db_conn, folder.name)
+    try:
+        replay_ingest._ingest_one_folder(db_conn, folder)
+
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT blue_score, orange_score FROM replay_matches WHERE match_id = %s",
+            (TEST_MATCH_ID,),
+        )
+        assert cur.fetchone() == (7, 3)
+    finally:
+        _cleanup_test_rows(db_conn, folder.name)

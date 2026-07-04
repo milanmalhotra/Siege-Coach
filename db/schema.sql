@@ -157,6 +157,12 @@ CREATE TABLE IF NOT EXISTS replay_matches (
     ingested_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- v3.18: match history routing. blue_score/orange_score are the match's final team scores --
+-- present in the raw r6data replay response but never persisted until now. Populated for
+-- future ingestions only; existing matches are not backfilled.
+ALTER TABLE replay_matches ADD COLUMN IF NOT EXISTS blue_score INTEGER;
+ALTER TABLE replay_matches ADD COLUMN IF NOT EXISTS orange_score INTEGER;
+
 -- One row per player per round. shot_accuracy_pct is NULL (not 0) when shots_fired is 0 --
 -- "fired zero shots" is not the same as "fired shots and hit none".
 CREATE TABLE IF NOT EXISTS replay_operator_round_stats (
@@ -191,3 +197,28 @@ CREATE TABLE IF NOT EXISTS replay_engagements (
 );
 
 CREATE INDEX IF NOT EXISTS idx_re_match_id ON replay_engagements(match_id);
+
+-- One row per (match_id, username): a per-player summary of one ingested match, joining match
+-- metadata with an aggregate over that player's rounds. Backs get_match_history() in
+-- agent/replay_ingest.py -- the view does the join/aggregation once; only that function
+-- queries it (never exposed to LLM-generated SQL).
+CREATE OR REPLACE VIEW replay_match_player_summary AS
+SELECT
+    m.match_id,
+    m.played_at,
+    m.map,
+    m.mode,
+    m.blue_score,
+    m.orange_score,
+    r.username,
+    COUNT(*) AS rounds_played,
+    SUM(r.kills) AS kills,
+    SUM(r.deaths) AS deaths,
+    SUM(r.shots_fired) AS shots_fired,
+    SUM(r.shots_hit) AS shots_hit,
+    CASE WHEN SUM(r.shots_fired) > 0
+         THEN ROUND(SUM(r.shots_hit)::numeric / SUM(r.shots_fired) * 100, 2)
+         ELSE NULL END AS shot_accuracy_pct
+FROM replay_matches m
+JOIN replay_operator_round_stats r ON r.match_id = m.match_id
+GROUP BY m.match_id, m.played_at, m.map, m.mode, m.blue_score, m.orange_score, r.username;
