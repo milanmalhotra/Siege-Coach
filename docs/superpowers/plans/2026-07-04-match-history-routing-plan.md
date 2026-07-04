@@ -221,9 +221,8 @@ Change it to:
 - [ ] **Step 5: Run test to verify it passes**
 
 Run: `./venv/Scripts/python.exe -m pytest tests/test_replay_ingest.py -v`
-Expected: all tests in the file PASS, including the new one (should be 27/27 — 26 existing + 1
-new; if the existing count differs, that's fine as long as exactly one new test appears and
-none regress).
+Expected: all tests in the file PASS, 22/22 — 21 existing (verified before this task started)
++ 1 new.
 
 - [ ] **Step 6: Commit**
 
