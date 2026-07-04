@@ -84,9 +84,14 @@ def test_setup_rejects_bad_folder_and_bad_gamertag(monkeypatch, tmp_path):
 
 
 def test_setup_accepts_valid_inputs(monkeypatch, tmp_path):
+    server._reset_ingest_state_for_tests()
     (tmp_path / "Match-2026-01-01").mkdir()
     monkeypatch.setattr(server.live_stats, "get_live_stats",
                         lambda u, p, s: {"rows": [{"kd": 1.0}], "error": None})
+    # A successful setup starts a real ingestion thread; without this mock it would
+    # hit the real database AND race later tests by writing state="done" mid-run.
+    monkeypatch.setattr(server.replay_ingest, "sync_replays_with_progress",
+                        lambda replay_dir, cb: None)
     resp = client.post("/api/setup", json={
         "gamertag": "greasyjam", "replay_dir": str(tmp_path)})
     body = resp.json()
