@@ -101,8 +101,16 @@ Rules:
 Respond with ONLY the explanation text, no markdown, no preamble."""
 
 FOLLOWUP_RESOLUTION_SYSTEM_PROMPT = """You rewrite a follow-up question into a fully
-self-contained standalone question, using the given conversation history for context. If the
-follow-up is already self-contained and doesn't depend on the history, return it unchanged.
+self-contained standalone question, using the given conversation history for context. Carry
+forward any specific names (usernames, operators, maps) mentioned in the history so the
+rewritten question stands alone.
+
+Rules:
+- Your output must ALWAYS be a question, never an answer, never a refusal, never a statement
+  about what data you do or don't have access to -- that is a separate step's job, not yours.
+- If the follow-up is already self-contained, return it unchanged.
+- If some detail genuinely can't be inferred from the history, keep the follow-up close to its
+  original wording rather than inventing an answer or expressing uncertainty.
 
 Respond with ONLY the rewritten (or unchanged) question text -- no explanation, no markdown,
 no preamble."""
@@ -493,6 +501,12 @@ def resolve_followup(history: List[Dict[str, str]], question: str) -> str:
     which is the common case for a conversation's first turn. Never raises: any failure folds
     into returning the original, unmodified question, matching every other LLM-calling
     function's contract in this codebase.
+
+    The model's output is validated before being trusted, the same defensive pattern
+    classify_intent()/shape_live_rows() already use elsewhere in this file: if it doesn't look
+    like a question (doesn't end in "?"), that's treated as a failed resolution -- e.g. the
+    model answering the question directly instead of rewriting it -- and falls back to the
+    original, unresolved follow-up rather than passing non-question text downstream.
     """
     if not history:
         return question
@@ -504,7 +518,9 @@ def resolve_followup(history: List[Dict[str, str]], question: str) -> str:
 
     try:
         resolved = ask_model(prompt, system=FOLLOWUP_RESOLUTION_SYSTEM_PROMPT).strip()
-        return resolved if resolved else question
+        if not resolved or not resolved.endswith("?"):
+            return question
+        return resolved
     except Exception:
         return question
 
