@@ -113,7 +113,7 @@ def run_eval():
 
         if case.get("expect_decline"):
             print(f"  [{cid}] ({case['difficulty']}) {case['question'][:60]}...", end=" ", flush=True)
-            result = answer(case["question"])
+            result = answer(case["question"], narrate=False)
             ok = result.get("source") == "out_of_scope" and bool(result.get("error"))
             status = "PASS" if ok else f"FAIL (source={result.get('source')}, error={result.get('error')})"
             if ok:
@@ -124,7 +124,7 @@ def run_eval():
 
         if case.get("acceptable_metrics"):
             print(f"  [{cid}] ({case['difficulty']}) {case['question'][:60]}...", end=" ", flush=True)
-            result = answer(case["question"])
+            result = answer(case["question"], narrate=False)
             ok = False
             if not result.get("error") and result.get("rows"):
                 columns = {k.lower() for row in result["rows"] for k in row.keys()}
@@ -143,7 +143,7 @@ def run_eval():
             continue
 
         print(f"  [{cid}] ({case['difficulty']}) {case['question'][:60]}...", end=" ", flush=True)
-        result = answer(case["question"])
+        result = answer(case["question"], narrate=False)
         ok = False
         if result["error"]:
             status = f"ERROR: {result['error']}"
