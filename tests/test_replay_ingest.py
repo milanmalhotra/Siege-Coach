@@ -274,3 +274,188 @@ def test_ingest_one_folder_retries_from_failed_to_failed_again(tmp_path, monkeyp
         assert cur.fetchone() == ("failed", None)
     finally:
         _cleanup_test_rows(db_conn, folder.name)
+
+
+# The tests below exercise get_coaching_signals() (Phase 3.5.2) against the REAL local Postgres
+# database, reusing the module-level db_conn fixture defined above.
+
+COACH_USERNAME = "CoachTestUser"
+
+
+def _insert_replay_match(conn, match_id, played_at, map_name):
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count)
+        VALUES (%s, %s, %s, 'QuickMatchBomb', 1)
+        ON CONFLICT (match_id) DO NOTHING
+        """,
+        (match_id, played_at, map_name),
+    )
+    conn.commit()
+
+
+def _insert_round_stat(conn, match_id, username, side, accuracy):
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO replay_operator_round_stats
+            (match_id, round_number, username, operator, side, shots_fired, shots_hit,
+             shot_accuracy_pct, kills, deaths)
+        VALUES (%s, 0, %s, 'Ash', %s, 10, 5, %s, 1, 0)
+        """,
+        (match_id, username, side, accuracy),
+    )
+    conn.commit()
+
+
+def _insert_engagement(conn, match_id, player_a, player_b, first_shooter, winner):
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO replay_engagements
+            (match_id, round_number, player_a, player_b, first_shooter, winner, outcome)
+        VALUES (%s, 0, %s, %s, %s, %s, 'shooter_won_no_return_fire')
+        """,
+        (match_id, player_a, player_b, first_shooter, winner),
+    )
+    conn.commit()
+
+
+def _cleanup_coaching_test_rows(conn, match_ids):
+    cur = conn.cursor()
+    cur.execute("DELETE FROM replay_engagements WHERE match_id = ANY(%s)", (match_ids,))
+    cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = ANY(%s)", (match_ids,))
+    cur.execute("DELETE FROM replay_matches WHERE match_id = ANY(%s)", (match_ids,))
+    conn.commit()
+
+
+def test_get_coaching_signals_returns_none_below_minimum_total_rounds(db_conn):
+    match_ids = ["coach-sparse-1", "coach-sparse-2", "coach-sparse-3"]
+    try:
+        for i, match_id in enumerate(match_ids):
+            _insert_replay_match(db_conn, match_id, f"2026-02-{i + 1:02d}", "Bank")
+            _insert_round_stat(db_conn, match_id, "SparseUser", "Attacker", 25.0)
+
+        assert replay_ingest.get_coaching_signals("SparseUser") is None
+    finally:
+        _cleanup_coaching_test_rows(db_conn, match_ids)
+
+
+def test_get_coaching_signals_full_happy_path_all_signals_present(db_conn):
+    match_ids = [f"coach-happy-{i}" for i in range(10)]
+    # Attacker rounds (matches 0-5): accuracy [10,10,10,30,30,30] -> avg 20.0; first-half avg 10
+    # vs second-half avg 30 -> "improving". Matches 0-2 on Bank, 3-5 on Clubhouse.
+    attacker_accuracy = [10.0, 10.0, 10.0, 30.0, 30.0, 30.0]
+    attacker_maps = ["Bank", "Bank", "Bank", "Clubhouse", "Clubhouse", "Clubhouse"]
+    # Defender rounds (matches 6-9): accuracy all 50.0 -> avg 50.0, flat -> "stable". All on Oregon.
+    defender_accuracy = [50.0, 50.0, 50.0, 50.0]
+
+    try:
+        for i in range(6):
+            _insert_replay_match(db_conn, match_ids[i], f"2026-01-{i + 1:02d}", attacker_maps[i])
+            _insert_round_stat(db_conn, match_ids[i], COACH_USERNAME, "Attacker", attacker_accuracy[i])
+        for i in range(6, 10):
+            _insert_replay_match(db_conn, match_ids[i], f"2026-01-{i + 1:02d}", "Oregon")
+            _insert_round_stat(db_conn, match_ids[i], COACH_USERNAME, "Defender", defender_accuracy[i - 6])
+
+        # 5 engagements where CoachTestUser fired first (4 wins, 1 loss -> 80% win rate).
+        _insert_engagement(db_conn, match_ids[0], COACH_USERNAME, "Bot1", COACH_USERNAME, COACH_USERNAME)
+        _insert_engagement(db_conn, match_ids[0], COACH_USERNAME, "Bot2", COACH_USERNAME, COACH_USERNAME)
+        _insert_engagement(db_conn, match_ids[0], COACH_USERNAME, "Bot3", COACH_USERNAME, COACH_USERNAME)
+        _insert_engagement(db_conn, match_ids[0], COACH_USERNAME, "Bot4", COACH_USERNAME, COACH_USERNAME)
+        _insert_engagement(db_conn, match_ids[0], "Bot5", COACH_USERNAME, COACH_USERNAME, "Bot5")
+        # 5 engagements where CoachTestUser did NOT fire first (1 win, 4 losses -> 20% win rate).
+        _insert_engagement(db_conn, match_ids[0], "Bot6", COACH_USERNAME, "Bot6", "Bot6")
+        _insert_engagement(db_conn, match_ids[0], "Bot7", COACH_USERNAME, "Bot7", "Bot7")
+        _insert_engagement(db_conn, match_ids[0], "Bot8", COACH_USERNAME, "Bot8", "Bot8")
+        _insert_engagement(db_conn, match_ids[0], "Bot9", COACH_USERNAME, "Bot9", "Bot9")
+        _insert_engagement(db_conn, match_ids[0], COACH_USERNAME, "Bot10", "Bot10", COACH_USERNAME)
+
+        result = replay_ingest.get_coaching_signals(COACH_USERNAME)
+
+        assert result["total_rounds"] == 10
+        assert result["shot_accuracy"]["Attacker"] == {"average": 20.0, "trend": "improving", "rounds": 6}
+        assert result["shot_accuracy"]["Defender"] == {"average": 50.0, "trend": "stable", "rounds": 4}
+        assert result["first_shooter_win_rate"] == {
+            "first_shooter": {"win_rate": 80.0, "engagements": 5},
+            "not_first_shooter": {"win_rate": 20.0, "engagements": 5},
+        }
+        assert result["weakest_map"] == {"map": "Bank", "accuracy": 10.0, "rounds": 3}
+    finally:
+        _cleanup_coaching_test_rows(db_conn, match_ids)
+
+
+def test_get_coaching_signals_omits_trend_when_side_below_minimum_rounds(db_conn):
+    match_ids = [f"coach-trend-gap-{i}" for i in range(10)]
+    try:
+        # Attacker: 9 rounds, all 10.0 -> average 10.0, trend "stable" (>= per-side minimum).
+        for i in range(9):
+            _insert_replay_match(db_conn, match_ids[i], f"2026-03-{i + 1:02d}", "Bank")
+            _insert_round_stat(db_conn, match_ids[i], "GapUser", "Attacker", 10.0)
+        # Defender: 1 round -> below the per-side minimum, average present, trend None.
+        _insert_replay_match(db_conn, match_ids[9], "2026-03-10", "Bank")
+        _insert_round_stat(db_conn, match_ids[9], "GapUser", "Defender", 99.0)
+
+        result = replay_ingest.get_coaching_signals("GapUser")
+
+        assert result["shot_accuracy"]["Defender"] == {"average": 99.0, "trend": None, "rounds": 1}
+    finally:
+        _cleanup_coaching_test_rows(db_conn, match_ids)
+
+
+def test_get_coaching_signals_first_shooter_win_rate_none_below_minimum_engagements(db_conn):
+    match_ids = [f"coach-fewduels-{i}" for i in range(10)]
+    try:
+        for i in range(10):
+            _insert_replay_match(db_conn, match_ids[i], f"2026-04-{i + 1:02d}", "Bank")
+            _insert_round_stat(db_conn, match_ids[i], "FewDuelsUser", "Attacker", 25.0)
+        # Only 3 engagements where FewDuelsUser fired first -- below the minimum.
+        _insert_engagement(db_conn, match_ids[0], "FewDuelsUser", "Bot1", "FewDuelsUser", "FewDuelsUser")
+        _insert_engagement(db_conn, match_ids[0], "FewDuelsUser", "Bot2", "FewDuelsUser", "FewDuelsUser")
+        _insert_engagement(db_conn, match_ids[0], "FewDuelsUser", "Bot3", "FewDuelsUser", "FewDuelsUser")
+
+        result = replay_ingest.get_coaching_signals("FewDuelsUser")
+
+        assert result["first_shooter_win_rate"] is None
+    finally:
+        _cleanup_coaching_test_rows(db_conn, match_ids)
+
+
+def test_get_coaching_signals_weakest_map_none_when_no_map_meets_minimum_rounds(db_conn):
+    match_ids = [f"coach-scattered-{i}" for i in range(10)]
+    maps = ["Bank", "Bank", "Clubhouse", "Clubhouse", "Oregon", "Oregon",
+            "Chalet", "Chalet", "Kafe", "Kafe"]
+    try:
+        for i in range(10):
+            _insert_replay_match(db_conn, match_ids[i], f"2026-05-{i + 1:02d}", maps[i])
+            _insert_round_stat(db_conn, match_ids[i], "ScatteredUser", "Attacker", 25.0)
+
+        result = replay_ingest.get_coaching_signals("ScatteredUser")
+
+        assert result["weakest_map"] is None
+    finally:
+        _cleanup_coaching_test_rows(db_conn, match_ids)
+
+
+def test_get_coaching_signals_matches_username_case_insensitively(db_conn):
+    match_ids = [f"coach-case-{i}" for i in range(10)]
+    try:
+        for i in range(10):
+            _insert_replay_match(db_conn, match_ids[i], f"2026-06-{i + 1:02d}", "Bank")
+            _insert_round_stat(db_conn, match_ids[i], "MixedCaseUser", "Attacker", 25.0)
+
+        result = replay_ingest.get_coaching_signals("mixedcaseuser")
+
+        assert result is not None
+        assert result["total_rounds"] == 10
+    finally:
+        _cleanup_coaching_test_rows(db_conn, match_ids)
+
+
+def test_get_coaching_signals_returns_none_on_db_error(monkeypatch):
+    def raise_db_error():
+        raise Exception("DB down")
+    monkeypatch.setattr(replay_ingest, "get_conn", raise_db_error)
+
+    assert replay_ingest.get_coaching_signals("AnyUser") is None

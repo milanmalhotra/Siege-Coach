@@ -3,19 +3,29 @@ Match replay ingestion (Phase 3.5.5). derive_operator_round_stats()/derive_engag
 pure functions (no DB/API/LLM calls, mirrors evaluation.py's pattern) that turn one round's raw
 r6data replay analysis into the specific metrics Siege Coach tracks over time (shot accuracy,
 engagement first-shooter/winner). scan_match_folders()/plan_ingestion() are also pure. Everything
-else in this file (get_conn, _ingest_one_folder, sync_replays) does real DB/filesystem/API work.
+else in this file (get_conn, _ingest_one_folder, sync_replays, get_coaching_signals)
+does real DB/filesystem/API work.
 """
 
 import os
 from collections import Counter
 from pathlib import Path
-from typing import List, Optional, Set
+from typing import Dict, List, Optional, Set
 
 import psycopg2
 
 import live_client
 
 ENGAGEMENT_WINDOW_SECS = 5.0
+
+# Phase 3.5.2: replay-derived coaching signals, an additive enrichment of the existing
+# evaluation/coaching explanation step in agent.py. Thresholds are a starting point, not
+# empirically tuned yet -- easy to adjust once real replay volume is known.
+MIN_COACHING_ROUNDS = 10
+MIN_TREND_ROUNDS_PER_SIDE = 4
+MIN_ENGAGEMENTS_FOR_WIN_RATE = 5
+MIN_ROUNDS_PER_MAP = 3
+TREND_STABLE_THRESHOLD_PCT = 3.0
 
 
 def derive_operator_round_stats(round_data: dict) -> List[dict]:
@@ -262,3 +272,143 @@ def sync_replays(replay_dir_str: Optional[str]) -> None:
             conn.close()
     except Exception as e:
         print(f"[replay ingestion skipped: {e}]")
+
+
+def _accuracy_trend(values: List[float]) -> Optional[str]:
+    """
+    values must be in chronological order. Compares the average of the first half of rounds to
+    the second half; a difference smaller than TREND_STABLE_THRESHOLD_PCT is reported as
+    "stable" rather than a false-positive trend on a noisy small sample. Returns None if there
+    aren't enough rounds (MIN_TREND_ROUNDS_PER_SIDE) to say anything about direction at all.
+    """
+    if len(values) < MIN_TREND_ROUNDS_PER_SIDE:
+        return None
+    midpoint = len(values) // 2
+    first_half_avg = sum(values[:midpoint]) / midpoint
+    second_half_avg = sum(values[midpoint:]) / (len(values) - midpoint)
+    diff = second_half_avg - first_half_avg
+    if abs(diff) < TREND_STABLE_THRESHOLD_PCT:
+        return "stable"
+    return "improving" if diff > 0 else "declining"
+
+
+def get_coaching_signals(username: str) -> Optional[dict]:
+    """
+    Computes replay-derived coaching signals for `username` (Phase 3.5.2). Returns None if
+    there isn't at least MIN_COACHING_ROUNDS of replay data for this username yet -- the caller
+    should treat that as "no enrichment available", not an error. Never raises: any DB error
+    also folds into None, matching every other live-data function's contract in this codebase.
+
+    Otherwise returns:
+    {"total_rounds": int,
+     "shot_accuracy": {side: {"average": float, "trend": "improving"|"declining"|"stable"|None,
+                               "rounds": int}, ...} -- only sides with >=1 round present,
+     "first_shooter_win_rate": {"first_shooter": {"win_rate": float, "engagements": int},
+                                 "not_first_shooter": {"win_rate": float, "engagements": int}}
+                                | None if either bucket has fewer than
+                                MIN_ENGAGEMENTS_FOR_WIN_RATE engagements,
+     "weakest_map": {"map": str, "accuracy": float, "rounds": int} | None if no map has at
+                     least MIN_ROUNDS_PER_MAP rounds}
+    """
+    try:
+        conn = get_conn()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT COUNT(*) FROM replay_operator_round_stats WHERE LOWER(username) = LOWER(%s)",
+                (username,),
+            )
+            total_rounds = cur.fetchone()[0]
+            if total_rounds < MIN_COACHING_ROUNDS:
+                return None
+
+            cur.execute(
+                """
+                SELECT ror.side, ror.shot_accuracy_pct
+                FROM replay_operator_round_stats ror
+                JOIN replay_matches rm ON rm.match_id = ror.match_id
+                WHERE LOWER(ror.username) = LOWER(%s) AND ror.shot_accuracy_pct IS NOT NULL
+                ORDER BY rm.played_at NULLS LAST, ror.round_number
+                """,
+                (username,),
+            )
+            by_side: Dict[str, List[float]] = {}
+            for side, accuracy in cur.fetchall():
+                if side:
+                    by_side.setdefault(side, []).append(float(accuracy))
+
+            shot_accuracy = {
+                side: {
+                    "average": round(sum(values) / len(values), 2),
+                    "trend": _accuracy_trend(values),
+                    "rounds": len(values),
+                }
+                for side, values in by_side.items()
+            }
+
+            cur.execute(
+                """
+                SELECT player_a, player_b, first_shooter, winner
+                FROM replay_engagements
+                WHERE LOWER(player_a) = LOWER(%s) OR LOWER(player_b) = LOWER(%s)
+                """,
+                (username, username),
+            )
+            first_shooter_wins = first_shooter_total = 0
+            not_first_shooter_wins = not_first_shooter_total = 0
+            for player_a, player_b, first_shooter, winner in cur.fetchall():
+                won = winner is not None and winner.lower() == username.lower()
+                was_first = first_shooter is not None and first_shooter.lower() == username.lower()
+                if was_first:
+                    first_shooter_total += 1
+                    if won:
+                        first_shooter_wins += 1
+                else:
+                    not_first_shooter_total += 1
+                    if won:
+                        not_first_shooter_wins += 1
+
+            first_shooter_win_rate = None
+            if (first_shooter_total >= MIN_ENGAGEMENTS_FOR_WIN_RATE
+                    and not_first_shooter_total >= MIN_ENGAGEMENTS_FOR_WIN_RATE):
+                first_shooter_win_rate = {
+                    "first_shooter": {
+                        "win_rate": round(first_shooter_wins / first_shooter_total * 100, 2),
+                        "engagements": first_shooter_total,
+                    },
+                    "not_first_shooter": {
+                        "win_rate": round(not_first_shooter_wins / not_first_shooter_total * 100, 2),
+                        "engagements": not_first_shooter_total,
+                    },
+                }
+
+            cur.execute(
+                """
+                SELECT rm.map, AVG(ror.shot_accuracy_pct), COUNT(*)
+                FROM replay_operator_round_stats ror
+                JOIN replay_matches rm ON rm.match_id = ror.match_id
+                WHERE LOWER(ror.username) = LOWER(%s)
+                    AND ror.shot_accuracy_pct IS NOT NULL AND rm.map IS NOT NULL
+                GROUP BY rm.map
+                HAVING COUNT(*) >= %s
+                ORDER BY AVG(ror.shot_accuracy_pct) ASC
+                LIMIT 1
+                """,
+                (username, MIN_ROUNDS_PER_MAP),
+            )
+            map_row = cur.fetchone()
+            weakest_map = (
+                {"map": map_row[0], "accuracy": round(float(map_row[1]), 2), "rounds": map_row[2]}
+                if map_row else None
+            )
+
+            return {
+                "total_rounds": total_rounds,
+                "shot_accuracy": shot_accuracy,
+                "first_shooter_win_rate": first_shooter_win_rate,
+                "weakest_map": weakest_map,
+            }
+        finally:
+            conn.close()
+    except Exception:
+        return None
