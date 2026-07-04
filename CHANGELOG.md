@@ -79,8 +79,7 @@ mid-branch regression of 20/22 caught and fixed before merge — see below.**
 Flagged as known-open item (2) in the v3.16 changelog entry: 15 of a real player's 18 seasons
 had 2-5 segments spanning different playlists, all indistinguishable to a "did I improve?"
 question — any answer could silently blend ranked and casual numbers. Evidence and design:
-`docs/superpowers/specs/2026-07-04-season-playlist-split-design.md`. Implementation plan:
-`docs/superpowers/plans/2026-07-04-season-playlist-split-plan.md`.
+`docs/superpowers/specs/2026-07-04-season-playlist-split-design.md`.
 
 ### Status
 Implemented via `superpowers:subagent-driven-development` on branch `season-playlist-split`
@@ -181,7 +180,8 @@ explanation prose gets richer. Full design record:
 ### Status
 Closes Phase 3.5.2. Implemented via `superpowers:subagent-driven-development` on branch
 `replay-coaching-signals` (2 tasks, both task-level reviews and the final whole-branch review
-clean, no Critical/Important findings). Plan: `docs/superpowers/plans/2026-07-03-replay-coaching-signals-plan.md`.
+clean, no Critical/Important findings). Spec:
+`docs/superpowers/specs/2026-07-03-replay-coaching-signals-design.md`.
 Minor items carried from review, not yet acted on: threshold constants
 (`MIN_COACHING_ROUNDS` and friends) are an untuned starting point, to revisit once real replay
 volume is known; the `not_first_shooter` win-rate bucket currently absorbs engagements where the
