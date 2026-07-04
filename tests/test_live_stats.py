@@ -72,3 +72,46 @@ def test_season_history_missing_session_type_labels_none():
     rows = live_stats.normalize_live_rows("season_history", raw)
     assert len(rows) == 1
     assert rows[0]["playlist"] is None
+
+
+def test_season_history_falls_back_to_mmr_when_rank_points_absent():
+    raw = {"data": {"segments": [{
+        "attributes": {"season": 6, "sessionType": "ranked"},
+        "metadata": {"seasonName": "Y1S1"},
+        "stats": {
+            "mmr": {"value": 2489},
+            "maxMmr": {"value": 2600},
+            "kdRatio": {"value": 1.0},
+        },
+    }]}}
+    rows = live_stats.normalize_live_rows("season_history", raw)
+    assert rows[0]["rank_points"] == 2489
+    assert rows[0]["max_rank_points"] == 2600
+
+
+def test_season_history_prefers_rank_points_over_mmr_when_both_present():
+    raw = {"data": {"segments": [{
+        "attributes": {"season": 42, "sessionType": "ranked"},
+        "metadata": {"seasonName": "Y9S2"},
+        "stats": {
+            "rankPoints": {"value": 3117},
+            "maxRankPoints": {"value": 3175},
+            "mmr": {"value": 9999},  # must NOT be used when rankPoints is present
+            "maxMmr": {"value": 9999},
+        },
+    }]}}
+    rows = live_stats.normalize_live_rows("season_history", raw)
+    assert rows[0]["rank_points"] == 3117
+    assert rows[0]["max_rank_points"] == 3175
+
+
+def test_season_history_real_fixture_no_ranked_row_has_null_rank_points():
+    # This is the regression this fix closes: previously 10 of 17 ranked segments in the real
+    # fixture had rank_points=None (older seasons use "mmr" instead of "rankPoints"), which the
+    # season-playlist-split branch's ranked-only default filter exposed as a live smoke eval
+    # failure (field 'rank_points' = None is not a valid 'number').
+    raw = json.loads(open(SEASON_HISTORY_FIXTURE_PATH).read())
+    rows = live_stats.normalize_live_rows("season_history", raw)
+    ranked_rows = [r for r in rows if r["playlist"] == "ranked"]
+    assert len(ranked_rows) == 17
+    assert all(r["rank_points"] is not None for r in ranked_rows)
