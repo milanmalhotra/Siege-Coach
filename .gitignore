@@ -17,7 +17,6 @@ venv/
 .claude/
 CLAUDE.md
 siege-coach-plan.md
-requirements.txt
 
 .idea/
 
