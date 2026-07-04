@@ -1,0 +1,33 @@
+@import '@fontsource/rajdhani/600.css';
+@import '@fontsource/rajdhani/700.css';
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/700.css';
+@import '@fontsource/jetbrains-mono/400.css';
+
+:root[data-theme='dark'] {
+  --bg: #121417; --panel: #1b1f24; --inset: #14171b; --border: #2a3038;
+  --text: #e8eaed; --text-dim: #9aa3ad;
+  --accent: #f2a33c; --accent-contrast: #121417;
+  --error: #e5484d; --chart-2: #5b8db8;
+  --bubble-user: #2e2517; --bubble-user-border: #4d3d21;
+}
+
+:root[data-theme='light'] {
+  --bg: #ffffff; --panel: #f7f8fa; --inset: #ffffff; --border: #e3e6ea;
+  --text: #1a1d21; --text-dim: #5c6672;
+  --accent: #d97e06; --accent-contrast: #121417;
+  --error: #c93438; --chart-2: #3f6e99;
+  --bubble-user: #fbf3e6; --bubble-user-border: #ebd9bc;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Inter', sans-serif;
+  font-size: 14px;
+}
+.rajdhani { font-family: 'Rajdhani', sans-serif; text-transform: uppercase; }
+.mono { font-family: 'JetBrains Mono', monospace; }
+input, button { font: inherit; color: inherit; }
