@@ -151,6 +151,11 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
                 continue
             meta = seg.get("metadata", {})
             stats = seg.get("stats", {})
+            # Older seasons (pre-rename) use "mmr"/"maxMmr" instead of "rankPoints"/
+            # "maxRankPoints" -- prefer the new names, fall back to the old ones so old-season
+            # rows aren't silently left with a null rank_points.
+            rank_points_field = stats.get("rankPoints") or stats.get("mmr") or {}
+            max_rank_points_field = stats.get("maxRankPoints") or stats.get("maxMmr") or {}
             rows.append({
                 "season": season,
                 "season_name": meta.get("seasonName"),
@@ -162,8 +167,8 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
                 "matches_won": stats.get("matchesWon", {}).get("value"),
                 "matches_lost": stats.get("matchesLost", {}).get("value"),
                 "kd_ratio": stats.get("kdRatio", {}).get("value"),
-                "rank_points": stats.get("rankPoints", {}).get("value"),
-                "max_rank_points": stats.get("maxRankPoints", {}).get("value"),
+                "rank_points": rank_points_field.get("value"),
+                "max_rank_points": max_rank_points_field.get("value"),
             })
         return rows
 
