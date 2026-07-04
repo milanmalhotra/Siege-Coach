@@ -598,3 +598,147 @@ def test_get_match_history_negative_n_applies_no_limit(match_history_fixture):
 def test_get_match_history_non_int_n_applies_no_limit(match_history_fixture):
     rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME, "2", None)
     assert [r["match_id"] for r in rows] == ["test-mh-3", "test-mh-2", "test-mh-1"]
+
+
+# The tests below exercise sync_replays_with_progress()'s progress-reporting contract. Unlike
+# _ingest_one_folder's tests above (which hit the real local Postgres to exercise a genuine
+# schema round-trip), these fake out get_conn() entirely -- the two SELECTs sync_replays_with_
+# progress() issues (row count + already-seen folder names) are the only DB interaction on this
+# path, and faking them keeps these tests fast and independent of DB state.
+
+class _FakeCursor:
+    """Answers the two SELECTs sync_replays_with_progress() issues against ingested_replays;
+    everything else (INSERT/commit) is a no-op, matching the skip_backlog branch's needs."""
+
+    def __init__(self, count_result, already_seen_folders):
+        self._count_result = count_result
+        self._already_seen_folders = already_seen_folders
+        self._last_query_kind = None
+
+    def execute(self, query, params=None):
+        normalized = " ".join(query.split())
+        if "SELECT COUNT(*) FROM ingested_replays" in normalized:
+            self._last_query_kind = "count"
+        elif "SELECT folder_name FROM ingested_replays" in normalized:
+            self._last_query_kind = "already_seen"
+        else:
+            self._last_query_kind = "other"
+
+    def fetchone(self):
+        if self._last_query_kind == "count":
+            return (self._count_result,)
+        return None
+
+    def fetchall(self):
+        if self._last_query_kind == "already_seen":
+            return [(name,) for name in self._already_seen_folders]
+        return []
+
+
+class _FakeConn:
+    def __init__(self, count_result=1, already_seen_folders=()):
+        self._cursor = _FakeCursor(count_result, already_seen_folders)
+
+    def cursor(self):
+        return self._cursor
+
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def _make_match_folder(base, name):
+    folder = base / name
+    folder.mkdir()
+    (folder / f"{name}-R01.rec").write_bytes(b"fake")
+    return folder
+
+
+def test_sync_with_progress_reports_planning_then_per_folder(tmp_path, monkeypatch):
+    _make_match_folder(tmp_path, "Match-A")
+    _make_match_folder(tmp_path, "Match-B")
+
+    calls = []
+    monkeypatch.setattr(replay_ingest, "_ingest_one_folder", lambda conn, folder: 7)
+    # count_result=1 (non-zero) -> is_first_run=False; already_seen_folders=() -> both folders
+    # are new, so both get the "ingest" action (not "skip_backlog").
+    monkeypatch.setattr(
+        replay_ingest, "get_conn", lambda: _FakeConn(count_result=1, already_seen_folders=())
+    )
+
+    replay_ingest.sync_replays_with_progress(str(tmp_path), calls.append)
+
+    assert calls[0] == {"matches_done": 0, "matches_total": 2, "rounds_ingested": 0}
+    assert calls[1] == {"matches_done": 1, "matches_total": 2, "rounds_ingested": 7}
+    assert calls[2] == {"matches_done": 2, "matches_total": 2, "rounds_ingested": 14}
+
+
+def test_sync_with_progress_never_raises_even_if_callback_raises(tmp_path):
+    def bad_cb(p):
+        raise RuntimeError("boom")
+
+    # tmp_path has no Match-* subfolders, so scan_match_folders() returns [] and the function
+    # takes the empty-folders early-return path -- no DB access needed to exercise this.
+    replay_ingest.sync_replays_with_progress(str(tmp_path), bad_cb)  # must not raise
+
+
+def test_ingest_one_folder_returns_round_stat_count(tmp_path, monkeypatch, db_conn):
+    folder = tmp_path / "Match-test-fixture-count"
+    folder.mkdir()
+    (folder / "Match-test-fixture-count-R01.rec").write_bytes(b"fake")
+
+    round0 = _load_round0()
+    fake_response = {
+        "matchID": TEST_MATCH_ID,
+        "match": {"started_at_utc": "2026-01-01T00:00:00.000Z", "map": "Theme Park",
+                   "mode": "QuickMatchBomb", "rounds_count": 1},
+        "rounds": [round0],
+    }
+    monkeypatch.setattr(replay_ingest.live_client, "upload_replay", lambda paths: fake_response)
+
+    expected_count = len(replay_ingest.derive_operator_round_stats(round0))
+
+    _cleanup_test_rows(db_conn, folder.name)
+    try:
+        result = replay_ingest._ingest_one_folder(db_conn, folder)
+        assert result == expected_count
+    finally:
+        _cleanup_test_rows(db_conn, folder.name)
+
+
+def test_ingest_one_folder_returns_zero_on_empty_folder(tmp_path, db_conn):
+    folder = tmp_path / "Match-test-fixture-empty"
+    folder.mkdir()  # no .rec files
+
+    _cleanup_test_rows(db_conn, folder.name)
+    try:
+        result = replay_ingest._ingest_one_folder(db_conn, folder)
+        assert result == 0
+    finally:
+        _cleanup_test_rows(db_conn, folder.name)
+
+
+def test_ingest_one_folder_returns_zero_on_exception_path(tmp_path, monkeypatch, db_conn):
+    folder = tmp_path / "Match-test-fixture-bad-count"
+    folder.mkdir()
+    (folder / "Match-test-fixture-bad-count-R01.rec").write_bytes(b"fake")
+
+    monkeypatch.setattr(
+        replay_ingest.live_client, "upload_replay", lambda paths: {"match": {}, "rounds": []}
+    )
+
+    _cleanup_test_rows(db_conn, folder.name)
+    try:
+        result = replay_ingest._ingest_one_folder(db_conn, folder)
+        assert result == 0
+    finally:
+        _cleanup_test_rows(db_conn, folder.name)
+
+
+def test_sync_replays_still_never_raises(tmp_path):
+    replay_ingest.sync_replays(str(tmp_path / "nonexistent"))  # unchanged contract
