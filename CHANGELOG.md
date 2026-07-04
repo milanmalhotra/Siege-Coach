@@ -1,5 +1,61 @@
 # Changelog
 
+## v3.16 — Rows Narration: Coach-Voice Prose for Rows Answers
+**Full test suite: 80/80. Eval scoring untouched; eval runners explicitly opt out of the new LLM call.**
+
+### What changed
+- New `narrate_rows(question, rows)` in `agent/agent.py` — one `ask_model()` call that turns a
+  rows answer (live season history, comparisons, historical SQL results) into 1–3 sentences of
+  coach-voice prose. Same house contract as every other LLM helper: never raises, returns `None`
+  on any failure (empty output, output over `NARRATION_MAX_CHARS = 600`, any exception), caps
+  input at `NARRATION_MAX_ROWS = 30` rows with the true total stated in the prompt.
+- `answer()` attaches it additively as `result["narration"]` via `_attach_narration()`, only for
+  `sql`/`live` results with non-empty rows and no error — evaluation (has its own `explanation`)
+  and out-of-scope answers are excluded and pay no extra LLM call.
+- Consumers: the chat UI's `renderAnswer()` now shows prose instead of raw
+  `JSON.stringify(rows)` (which becomes the rare narration-failed fallback); the CLI prints the
+  prose above its existing rows printout.
+- `answer()` gained `narrate: bool = True`; `eval/run_eval.py` and `eval/run_live_smoke.py` pass
+  `narrate=False` so scored runs don't pay for discarded narrations (found by the final
+  whole-branch review — the spec's "no eval changes" was correctness-true but cost-silent).
+
+### Why
+Found during 3.5.3a's browser smoke test: rows answers rendered as raw JSON arrays in the chat.
+Root cause wasn't a frontend bug — the pipeline had no step anywhere turning rows into a human
+answer. Design record: `docs/superpowers/specs/2026-07-04-rows-narration-design.md`. In the
+mockups' future UI the preserved `rows` feed the viz panel's data-table card, so nothing here is
+throwaway.
+
+### Status
+Implemented via `superpowers:subagent-driven-development` on branch `rows-narration` (3 tasks +
+final review + one fix cycle, all reviews clean). Known upstream issues surfaced by readable
+answers, deliberately NOT this feature's scope (next up): (1) "last N matches" questions route to
+live `season_history` instead of the local replay tables — match-level questions have no data
+route yet; (2) season data isn't split by playlist (ranked/unranked/quickmatch).
+
+## v3.15 — Personal Local Chat UI (Phase 3.5.3a)
+**Full test suite: 67/67 at merge. Additive — the CLI continues to work unchanged.**
+
+### What changed
+- New `agent/server.py`: FastAPI backend with one endpoint, `POST /api/ask`, wrapping the
+  existing `answer()` pipeline unchanged. Stateless per-request, CORS locked to localhost
+  origins, all exceptions folded into the existing `{"error": ...}` convention.
+- New `frontend/`: React + Vite single-page chat UI — scrolling message list + input box,
+  conversation history held in React state only and resent each turn.
+- New `resolve_followup(history, question)` in `agent/agent.py`: rewrites follow-ups into
+  self-contained standalone questions before classification (skipped with zero LLM calls on the
+  first turn). Hardened post-review: output that doesn't look like a question (model answering
+  instead of rewriting) falls back to the original question — caught via manual browser testing,
+  where the bug initially looked unfixed due to a stale uvicorn process.
+- `requirements.txt` un-ignored and committed for the first time ever (had been gitignored since
+  the repo's start, same category as the earlier `.env.example` gap).
+
+### Status
+Closes Phase 3.5.3a. Spec: `docs/superpowers/specs/2026-07-03-chat-ui-design.md`. 3.5.3b (public
+portfolio demo) remains deferred. Frontend mockups for the next UI iteration (welcome screen,
+split chat + visualization panel, dark/light themes) were designed in Figma the same day: spec
+`docs/superpowers/specs/2026-07-04-frontend-mockups-design.md`.
+
 ## v3.14 — Replay-Derived Coaching Signals (Phase 3.5.2)
 **Full test suite: 57/57. No changes to historical/live eval paths (purely additive).**
 
