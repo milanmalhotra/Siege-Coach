@@ -411,3 +411,185 @@
   overflow-y: auto;
   padding: 20px 24px;
 }
+
+.viz-empty {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.viz-header {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+  color: var(--text-dim);
+  margin: 0 0 16px;
+}
+
+.viz-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.viz-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 16px 20px;
+}
+
+.viz-card-wide {
+  grid-column: 1 / -1;
+}
+
+.card-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 1.2px;
+  color: var(--text-dim);
+  margin: 0 0 12px;
+}
+
+/* Radar */
+
+.radar-chart {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.radar-total {
+  font-weight: 700;
+  font-size: 44px;
+  color: var(--accent);
+  margin: 0 0 8px;
+  text-transform: none;
+}
+
+.radar-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  fill: var(--text-dim);
+  text-transform: uppercase;
+}
+
+/* Gauges */
+
+.gauge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 16px;
+}
+
+.gauge-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gauge-label {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin: 0;
+}
+
+.gauge-value {
+  font-weight: 700;
+  font-size: 34px;
+  color: var(--accent);
+  margin: 0;
+  text-transform: none;
+}
+
+.gauge-track {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--inset);
+  overflow: hidden;
+}
+
+.gauge-fill {
+  height: 100%;
+  background: var(--accent);
+}
+
+/* Bars */
+
+.bar-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bar-label {
+  font-weight: 600;
+  font-size: 13px;
+  min-width: 64px;
+  margin: 0;
+}
+
+.bar-track {
+  flex: 1;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--inset);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+}
+
+.bar-fill-primary {
+  background: var(--accent);
+}
+
+.bar-fill-secondary {
+  background: var(--chart-2);
+}
+
+.bar-value {
+  font-size: 12px;
+  min-width: 38px;
+  text-align: right;
+  color: var(--text-dim);
+  margin: 0;
+}
+
+.bar-value-primary {
+  color: var(--accent);
+}
+
+/* Table */
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.data-table th {
+  text-align: left;
+  color: var(--text-dim);
+  font-weight: 500;
+  padding: 8px 8px 8px 0;
+}
+
+.data-table td {
+  color: var(--text);
+  padding: 8px 8px 8px 0;
+  border-top: 1px solid var(--border);
+}

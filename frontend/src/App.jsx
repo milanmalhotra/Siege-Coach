@@ -5,6 +5,8 @@ import WelcomeCard from './components/WelcomeCard.jsx'
 import TopBar from './components/TopBar.jsx'
 import CenteredPrompt from './components/CenteredPrompt.jsx'
 import ChatColumn from './components/ChatColumn.jsx'
+import VizPanel from './components/VizPanel.jsx'
+import { answerToVizSpec } from './vizspec.js'
 import './app.css'
 
 function loadProfile() {
@@ -73,6 +75,11 @@ export default function App() {
     return <WelcomeCard defaults={loadProfile()} onStarted={handleStarted} />
   }
 
+  const spec = [...messages]
+    .reverse()
+    .map((m) => (m.result ? answerToVizSpec(m.question, m.result) : null))
+    .find(Boolean) ?? null
+
   return (
     <div className="app-shell">
       <TopBar theme={theme} onToggleTheme={toggleTheme} onBrandClick={handleBrandClick} />
@@ -81,7 +88,7 @@ export default function App() {
       ) : (
         <div className="split-body">
           <ChatColumn messages={messages} loading={loading} onSubmit={submitQuestion} />
-          <aside className="viz-panel">{/* Task 11 */}</aside>
+          <aside className="viz-panel"><VizPanel spec={spec} /></aside>
         </div>
       )}
     </div>
