@@ -10,8 +10,12 @@ export default function WelcomeCard({ defaults, onStarted }) {
   const [phase, setPhase] = useState('idle') // 'idle' | 'submitting' | 'scanning'
   const [scan, setScan] = useState(null)
   const pollRef = useRef(null)
+  const finishedRef = useRef(false)
 
-  useEffect(() => () => clearInterval(pollRef.current), [])
+  useEffect(() => () => {
+    finishedRef.current = true
+    clearInterval(pollRef.current)
+  }, [])
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -27,11 +31,17 @@ export default function WelcomeCard({ defaults, onStarted }) {
       setErrors({ gamertag: null, replay_dir: null })
       setPhase('scanning')
       pollRef.current = setInterval(async () => {
-        const status = await getIngestStatus()
-        setScan(status)
-        if (status.state === 'done' || status.state === 'error') {
-          clearInterval(pollRef.current)
-          onStarted({ gamertag: gamertag.trim(), replayDir: replayDir.trim() })
+        try {
+          const status = await getIngestStatus()
+          if (finishedRef.current) return
+          setScan(status)
+          if (status.state === 'done' || status.state === 'error') {
+            finishedRef.current = true
+            clearInterval(pollRef.current)
+            onStarted({ gamertag: gamertag.trim(), replayDir: replayDir.trim() })
+          }
+        } catch {
+          return
         }
       }, POLL_MS)
     } catch {
