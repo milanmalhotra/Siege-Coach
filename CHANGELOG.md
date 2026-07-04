@@ -1,5 +1,44 @@
 # Changelog
 
+## v3.17 — Season History Playlist Split
+**Full test suite: 91/91 (80 at v3.16 + 11 new). Live smoke eval: 22/22 (100%), up from a
+mid-branch regression of 20/22 caught and fixed before merge — see below.**
+
+### What changed
+- `normalize_live_rows("season_history", ...)` in `agent/live_stats.py` now stamps every row
+  with `"playlist"` (the API's `sessionType`: `ranked`, `quick-match`, `standard`, `event`,
+  `arcade`, `dual-front`). Pure labeling — the normalizer still doesn't filter anything itself.
+- `router.py`'s `classify_intent()` gained a `"playlist"` field, extracted only when a question
+  names one ("quick match"/"quick play"/"casual" all normalize to `quick-match`); `null` for any
+  other question, including `historical`/`out_of_scope` intents.
+- `answer_live()` in `agent/agent.py` now filters `season_history` rows to one playlist —
+  the classification's `playlist`, or `DEFAULT_SEASON_PLAYLIST = "ranked"` when none was named.
+  Zero rows after filtering returns an honest error (`"No {playlist} season data for
+  {usernames}."`), never a silent fallback to mixed-playlist rows.
+- Bug found by this branch's own verification step, fixed on the same branch:
+  `normalize_live_rows` only ever read `rankPoints`/`maxRankPoints`, but 10 of the real
+  fixture's 17 ranked segments are older seasons that use `mmr`/`maxMmr` instead — those rows
+  got `rank_points: None`. Previously masked because season questions drew from a mixed
+  53-row pool and the LLM row-selection step tended to land on well-populated recent rows; this
+  branch's new ranked-only default filter exposed it far more often (confirmed via smoke-eval
+  regression: 22/22 on master, 20/22 on this branch before the fix). Fixed with a fallback that
+  prefers `rankPoints`/`maxRankPoints` and only falls back to `mmr`/`maxMmr` when the preferred
+  key is genuinely absent (not merely a falsy `0` value).
+
+### Why
+Flagged as known-open item (2) in the v3.16 changelog entry: 15 of a real player's 18 seasons
+had 2-5 segments spanning different playlists, all indistinguishable to a "did I improve?"
+question — any answer could silently blend ranked and casual numbers. Evidence and design:
+`docs/superpowers/specs/2026-07-04-season-playlist-split-design.md`. Implementation plan:
+`docs/superpowers/plans/2026-07-04-season-playlist-split-plan.md`.
+
+### Status
+Implemented via `superpowers:subagent-driven-development` on branch `season-playlist-split`
+(3 plan tasks + 1 ad-hoc regression fix, all reviews clean). Deliberately out of scope: the
+`stats` stat_type has a cousin of this problem (keeps a `board` label but never filters by it);
+"last N matches" routing (known-open item (1) from v3.16) is a separate spec, next up, with SQL
+views over the replay tables as a candidate architecture.
+
 ## v3.16 — Rows Narration: Coach-Voice Prose for Rows Answers
 **Full test suite: 80/80. Eval scoring untouched; eval runners explicitly opt out of the new LLM call.**
 
