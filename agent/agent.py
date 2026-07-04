@@ -17,6 +17,7 @@ from model import ask_model
 from schema_context import get_schema_context
 from router import classify_intent
 from live_stats import get_live_stats
+from replay_ingest import get_coaching_signals
 import evaluation
 import replay_ingest
 
@@ -47,7 +48,8 @@ DEFAULT_LIVE_PLATFORM = "uplay"  # PC; assumed when a live-player question doesn
 EVALUATION_EXPLANATION_SYSTEM_PROMPT = """You are explaining a Rainbow Six Siege player's
 "Siege Coach Impact Score" -- a weighted 0-100 score computed from real performance data on one
 operator. You will be given the operator's role/side and a JSON breakdown of score components
-(each with a value, weight, and tier label where available).
+(each with a value, weight, and tier label where available). You may also be given a
+"coaching_signals" section derived from the player's real replay data.
 
 Rules:
 - Never rely on K/D alone -- weigh it alongside the other components.
@@ -60,6 +62,12 @@ Rules:
   be treated as provisional.
 - Do not mention KOST, Trade Rate, Utility Efficiency, or Objective Contribution -- these are
   not part of this score.
+- If a "coaching_signals" section is present, you may reference specific patterns from it
+  (shot accuracy trends by side, engagement win rate when shooting first vs. not, weakest map)
+  to make the explanation more concrete -- but never let it override or contradict the numeric
+  score breakdown above. If no "coaching_signals" section is present, don't mention shot
+  accuracy, engagement timing, or map-specific patterns at all -- there isn't enough replay
+  data yet to say anything reliable about them.
 - Keep the explanation to 2-4 sentences.
 
 Respond with ONLY the explanation text, no markdown, no preamble."""
@@ -67,7 +75,8 @@ Respond with ONLY the explanation text, no markdown, no preamble."""
 ROSTER_EVALUATION_EXPLANATION_SYSTEM_PROMPT = """You are explaining a Rainbow Six Siege player's
 "Siege Coach Impact Score" results across their roster. You will be given up to two entries --
 their best (or weakest) Attacker and their best (or weakest) Defender operator by Impact Score --
-each with the operator's role/side and a JSON breakdown of score components.
+each with the operator's role/side and a JSON breakdown of score components. You may also be
+given a "coaching_signals" section derived from the player's real replay data.
 
 Rules:
 - If both an Attacker and a Defender entry are given, mention both operators by name and note
@@ -81,6 +90,12 @@ Rules:
 - Highlight whichever components most influenced each operator's total score.
 - Do not mention KOST, Trade Rate, Utility Efficiency, or Objective Contribution -- these are
   not part of this score.
+- If a "coaching_signals" section is present, you may reference specific patterns from it
+  (shot accuracy trends by side, engagement win rate when shooting first vs. not, weakest map)
+  to make the explanation more concrete -- but never let it override or contradict the numeric
+  score breakdown above. If no "coaching_signals" section is present, don't mention shot
+  accuracy, engagement timing, or map-specific patterns at all -- there isn't enough replay
+  data yet to say anything reliable about them.
 - Keep the explanation to 2-5 sentences total.
 
 Respond with ONLY the explanation text, no markdown, no preamble."""
@@ -141,7 +156,9 @@ def _run_explanation_model(prompt: str, system: str) -> Optional[str]:
     return explanation
 
 
-def _explain_evaluation(question: str, scores: dict, role_info: dict) -> Optional[str]:
+def _explain_evaluation(
+    question: str, scores: dict, role_info: dict, coaching_signals: Optional[dict] = None
+) -> Optional[str]:
     prompt = (
         f"Question: {question}\n\n"
         f"Operator: {scores['operator']} "
@@ -153,6 +170,8 @@ def _explain_evaluation(question: str, scores: dict, role_info: dict) -> Optiona
             "low_sample": scores.get("low_sample", False),
         }, indent=2)
     )
+    if coaching_signals:
+        prompt += "\n\nReplay-derived coaching signals:\n" + json.dumps(coaching_signals, indent=2)
     return _run_explanation_model(prompt, EVALUATION_EXPLANATION_SYSTEM_PROMPT)
 
 
@@ -168,7 +187,10 @@ def _pick_payload(pick: dict, roles_by_operator: Dict[str, dict]) -> dict:
     }
 
 
-def _explain_roster_evaluation(question: str, scores: dict, roles_by_operator: Dict[str, dict]) -> Optional[str]:
+def _explain_roster_evaluation(
+    question: str, scores: dict, roles_by_operator: Dict[str, dict],
+    coaching_signals: Optional[dict] = None,
+) -> Optional[str]:
     sides_payload = {}
     for side_key in ("attacker", "defender"):
         pick = scores.get(side_key)
@@ -176,11 +198,16 @@ def _explain_roster_evaluation(question: str, scores: dict, roles_by_operator: D
             sides_payload[side_key] = _pick_payload(pick, roles_by_operator)
 
     prompt = f"Question: {question}\n\nResults:\n" + json.dumps(sides_payload, indent=2)
+    if coaching_signals:
+        prompt += "\n\nReplay-derived coaching signals:\n" + json.dumps(coaching_signals, indent=2)
     return _run_explanation_model(prompt, ROSTER_EVALUATION_EXPLANATION_SYSTEM_PROMPT)
 
 
-def _single_operator_response(scores: dict, role_info: dict, question: str, fetch: dict, live_meta: dict) -> dict:
-    explanation = _explain_evaluation(question, scores, role_info)
+def _single_operator_response(
+    scores: dict, role_info: dict, question: str, fetch: dict, live_meta: dict,
+    coaching_signals: Optional[dict] = None,
+) -> dict:
+    explanation = _explain_evaluation(question, scores, role_info, coaching_signals)
     return {"scores": scores, "explanation": explanation, "error": fetch["error"],
             "retries": 0, "source": "live", "live_meta": live_meta}
 
@@ -229,6 +256,7 @@ def answer_evaluation(question: str, classification: dict) -> dict:
                 "retries": 0, "source": "live", "live_meta": live_meta}
 
     roles_by_operator = _fetch_operator_roles([r["operator"] for r in fetch["rows"]])
+    coaching_signals = get_coaching_signals(username)
 
     if operator_name:
         matched = next(
@@ -244,7 +272,7 @@ def answer_evaluation(question: str, classification: dict) -> dict:
         scores["side"] = matched["side"]
         scores["low_sample"] = matched["rounds_played"] < evaluation.MIN_ROUNDS_PLAYED
         role_info = roles_by_operator.get(scores["operator"].strip(), {"roles": [], "side": scores.get("side")})
-        return _single_operator_response(scores, role_info, question, fetch, live_meta)
+        return _single_operator_response(scores, role_info, question, fetch, live_meta, coaching_signals)
 
     weakest = _wants_weakest_operator(question)
     requested_side = _wants_specific_side(question)
@@ -259,7 +287,7 @@ def answer_evaluation(question: str, classification: dict) -> dict:
         scores = roster[-1] if weakest else roster[0]
         scores["low_sample"] = False
         role_info = roles_by_operator.get(scores["operator"].strip(), {"roles": [], "side": scores.get("side")})
-        return _single_operator_response(scores, role_info, question, fetch, live_meta)
+        return _single_operator_response(scores, role_info, question, fetch, live_meta, coaching_signals)
 
     attacker_rows = [r for r in fetch["rows"] if r["side"] == "Attacker"]
     defender_rows = [r for r in fetch["rows"] if r["side"] == "Defender"]
@@ -278,7 +306,7 @@ def answer_evaluation(question: str, classification: dict) -> dict:
             pick["low_sample"] = False
 
     scores = {"attacker": attacker_pick, "defender": defender_pick}
-    explanation = _explain_roster_evaluation(question, scores, roles_by_operator)
+    explanation = _explain_roster_evaluation(question, scores, roles_by_operator, coaching_signals)
 
     return {"scores": scores, "explanation": explanation, "error": fetch["error"],
             "retries": 0, "source": "live", "live_meta": live_meta}
