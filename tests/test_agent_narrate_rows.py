@@ -62,3 +62,70 @@ def test_narrate_rows_caps_prompt_at_30_rows_and_mentions_total():
     assert "op29" in prompt_arg      # 30th row (0-indexed) is included
     assert "op30" not in prompt_arg  # 31st row is not
     assert "50" in prompt_arg        # true total is stated for the model to mention
+
+
+def _live_classification():
+    return {"intent": "live_player", "usernames": ["greasyjam"],
+            "platform": "uplay", "stat_type": "season_history"}
+
+
+def test_answer_attaches_narration_for_live_rows_result():
+    live_result = {"sql": None, "rows": ROWS, "error": None, "retries": 0,
+                   "source": "live", "live_meta": {}}
+    with patch.object(agent, "classify_intent", return_value=_live_classification()), \
+         patch.object(agent, "answer_live", return_value=live_result), \
+         patch.object(agent, "narrate_rows", return_value="Coach prose.") as mock_narrate:
+        result = agent.answer("how did i perform?")
+
+    assert result["narration"] == "Coach prose."
+    mock_narrate.assert_called_once_with("how did i perform?", ROWS)
+
+
+def test_answer_attaches_narration_for_sql_rows_result():
+    sql_rows = [{"operator": "ash", "rounds": 120}]
+    with patch.object(agent, "classify_intent",
+                      return_value={"intent": "historical", "usernames": [],
+                                    "platform": None, "stat_type": None}), \
+         patch.object(agent, "ask_model", return_value="SELECT 1;"), \
+         patch.object(agent, "run_query", return_value=sql_rows), \
+         patch.object(agent, "narrate_rows", return_value="Ash prose.") as mock_narrate:
+        result = agent.answer("most played operator?")
+
+    assert result["source"] == "sql"
+    assert result["narration"] == "Ash prose."
+    mock_narrate.assert_called_once_with("most played operator?", sql_rows)
+
+
+def test_answer_skips_narration_for_out_of_scope():
+    with patch.object(agent, "classify_intent",
+                      return_value={"intent": "out_of_scope"}), \
+         patch.object(agent, "narrate_rows") as mock_narrate:
+        result = agent.answer("what's the weather?")
+
+    assert "narration" not in result
+    mock_narrate.assert_not_called()
+
+
+def test_answer_skips_narration_for_evaluation():
+    eval_result = {"scores": {"operator": "Ace", "total": 61.0}, "explanation": "…",
+                   "error": None, "retries": 0, "source": "live", "live_meta": {}}
+    classification = {**_live_classification(), "stat_type": "evaluation"}
+    with patch.object(agent, "classify_intent", return_value=classification), \
+         patch.object(agent, "answer_evaluation", return_value=eval_result), \
+         patch.object(agent, "narrate_rows") as mock_narrate:
+        result = agent.answer("evaluate me")
+
+    assert "narration" not in result
+    mock_narrate.assert_not_called()
+
+
+def test_answer_skips_narration_for_errored_live_result():
+    errored = {"sql": None, "rows": [], "error": "No data returned.", "retries": 0,
+               "source": "live", "live_meta": {}}
+    with patch.object(agent, "classify_intent", return_value=_live_classification()), \
+         patch.object(agent, "answer_live", return_value=errored), \
+         patch.object(agent, "narrate_rows") as mock_narrate:
+        result = agent.answer("how did i perform?")
+
+    assert "narration" not in result
+    mock_narrate.assert_not_called()
