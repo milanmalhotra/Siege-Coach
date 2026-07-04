@@ -68,3 +68,41 @@ def test_ask_endpoint_rejects_malformed_request_body():
     response = client.post("/api/ask", json={"history": []})  # missing required "question"
 
     assert response.status_code == 422
+
+
+def test_setup_rejects_bad_folder_and_bad_gamertag(monkeypatch, tmp_path):
+    monkeypatch.setattr(server.live_stats, "get_live_stats",
+                        lambda u, p, s: {"rows": [], "error": "player not found"})
+    resp = client.post("/api/setup", json={
+        "gamertag": "nosuchplayer", "replay_dir": str(tmp_path / "missing")})
+    body = resp.json()
+    assert body["ok"] is False
+    assert body["errors"]["gamertag"] == "Gamertag not found on Ubisoft servers"
+    assert body["errors"]["replay_dir"] == "Folder not found or contains no .rec files"
+
+
+def test_setup_accepts_valid_inputs(monkeypatch, tmp_path):
+    (tmp_path / "Match-2026-01-01").mkdir()
+    monkeypatch.setattr(server.live_stats, "get_live_stats",
+                        lambda u, p, s: {"rows": [{"kd": 1.0}], "error": None})
+    resp = client.post("/api/setup", json={
+        "gamertag": "greasyjam", "replay_dir": str(tmp_path)})
+    body = resp.json()
+    assert body == {"ok": True, "errors": {"gamertag": None, "replay_dir": None}}
+
+
+def test_setup_folder_with_no_match_subfolders_is_invalid(monkeypatch, tmp_path):
+    monkeypatch.setattr(server.live_stats, "get_live_stats",
+                        lambda u, p, s: {"rows": [{"kd": 1.0}], "error": None})
+    resp = client.post("/api/setup", json={
+        "gamertag": "greasyjam", "replay_dir": str(tmp_path)})
+    assert resp.json()["errors"]["replay_dir"] == "Folder not found or contains no .rec files"
+
+
+def test_setup_never_raises(monkeypatch):
+    def boom(u, p, s):
+        raise RuntimeError("api down")
+    monkeypatch.setattr(server.live_stats, "get_live_stats", boom)
+    resp = client.post("/api/setup", json={"gamertag": "x", "replay_dir": ""})
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is False
