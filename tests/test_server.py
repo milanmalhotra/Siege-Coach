@@ -180,3 +180,18 @@ def test_second_setup_while_running_does_not_start_second_thread(monkeypatch, tm
     release.set()
     time.sleep(0.2)
     assert len(started) == 1
+
+
+def test_ask_endpoint_passes_gamertag_as_default_username():
+    captured = {}
+
+    def fake_answer(question, **kwargs):
+        captured.update(kwargs)
+        return {"error": None, "rows": [], "sql": None, "retries": 0, "source": "sql"}
+
+    with patch.object(server.agent, "resolve_followup", return_value="how am I doing?"), \
+         patch.object(server.agent, "answer", side_effect=fake_answer):
+        client.post("/api/ask", json={"question": "how am I doing?", "history": [],
+                                      "gamertag": "greasyjam"})
+
+    assert captured["default_username"] == "greasyjam"
