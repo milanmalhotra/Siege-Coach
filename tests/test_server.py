@@ -140,6 +140,28 @@ def test_setup_success_runs_ingestion_and_reaches_done(monkeypatch, tmp_path):
                     "matches_total": 2, "rounds_ingested": 9}
 
 
+def test_setup_success_ingestion_failure_reaches_error_state(monkeypatch, tmp_path):
+    server._reset_ingest_state_for_tests()
+    (tmp_path / "Match-2026-01-01").mkdir()
+    monkeypatch.setattr(server.live_stats, "get_live_stats",
+                        lambda u, p, s: {"rows": [{"kd": 1.0}], "error": None})
+
+    def fake_sync(replay_dir, cb):
+        raise RuntimeError("ingestion blew up")
+    monkeypatch.setattr(server.replay_ingest, "sync_replays_with_progress", fake_sync)
+
+    assert client.post("/api/setup", json={
+        "gamertag": "greasyjam", "replay_dir": str(tmp_path)}).json()["ok"] is True
+
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        body = client.get("/api/ingest-status").json()
+        if body["state"] == "error":
+            break
+        time.sleep(0.05)
+    assert body["state"] == "error"
+
+
 def test_second_setup_while_running_does_not_start_second_thread(monkeypatch, tmp_path):
     server._reset_ingest_state_for_tests()
     (tmp_path / "Match-2026-01-01").mkdir()
