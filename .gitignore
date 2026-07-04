@@ -23,6 +23,8 @@ requirements.txt
 
 .superpowers/
 
+docs/
+
 eval/results/
 
 # Eval results (optional — commit these if you want history in git)
