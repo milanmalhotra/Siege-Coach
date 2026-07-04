@@ -57,6 +57,7 @@ When a query produces a decimal aggregation (AVG, ratios, percentages, etc.), wr
 ROUND(..., 2) rather than returning the raw unrounded value."""
 
 DEFAULT_LIVE_PLATFORM = "uplay"  # PC; assumed when a live-player question doesn't state one
+DEFAULT_SEASON_PLAYLIST = "ranked"  # "am I improving" in Siege almost always means ranked
 
 EVALUATION_EXPLANATION_SYSTEM_PROMPT = """You are explaining a Rainbow Six Siege player's
 "Siege Coach Impact Score" -- a weighted 0-100 score computed from real performance data on one
@@ -438,6 +439,9 @@ def answer_live(question: str, classification: dict) -> dict:
     Handles 1 or 2 usernames (2 = a comparison question); each returned row is tagged with a
     "player" field so a comparison's rows can be told apart. Never lets an exception escape --
     all failure modes fold into "error".
+    For stat_type "season_history", rows are filtered to one playlist (the classification's
+    "playlist" or DEFAULT_SEASON_PLAYLIST); zero matching rows is an error, never a
+    mixed-playlist fallback.
     """
     usernames = classification.get("usernames") or []
     stat_type = classification.get("stat_type") or "stats"
@@ -473,6 +477,23 @@ def answer_live(question: str, classification: dict) -> dict:
                           "cache_hit": False, "stale": False, "fetched_at": None,
                           "platform_assumed": platform_assumed},
         }
+
+    if stat_type == "season_history":
+        playlist = classification.get("playlist") or DEFAULT_SEASON_PLAYLIST
+        filtered = [r for r in combined_rows if r.get("playlist") == playlist]
+        if not filtered:
+            return {
+                "sql": None, "rows": [], "retries": 0, "source": "live",
+                "error": f"No {playlist} season data for {', '.join(usernames)}.",
+                "live_meta": {
+                    "usernames": usernames, "platform": platform, "stat_type": stat_type,
+                    "cache_hit": any(r["cache_hit"] for r in per_user.values()),
+                    "stale": any(r["stale"] for r in per_user.values()),
+                    "fetched_at": next((r["fetched_at"] for r in per_user.values() if r["fetched_at"]), None),
+                    "platform_assumed": platform_assumed,
+                },
+            }
+        combined_rows = filtered
 
     rows = shape_live_rows(question, combined_rows)
     error = "; ".join(errors) if errors else None
