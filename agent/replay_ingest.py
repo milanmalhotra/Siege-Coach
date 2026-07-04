@@ -149,13 +149,15 @@ def get_conn():
     return psycopg2.connect(url)
 
 
-def _ingest_one_folder(conn, folder: Path) -> None:
+def _ingest_one_folder(conn, folder: Path) -> int:
     """
     Uploads, derives, and persists one match folder. The entire body after the empty-folder
     check is wrapped in one try/except -- not just the upload call -- so a malformed API
     response (unexpected key) or a DB error partway through inserting rows also gets caught,
     rolled back, and recorded as 'failed' (so it's retried next launch), rather than
     propagating out and silently aborting every other folder still queued in this run.
+    Returns the number of replay_operator_round_stats rows inserted (0 on the empty-folder
+    and exception paths), so callers can report cumulative "rounds ingested" progress.
     """
     cur = conn.cursor()
     round_files = sorted(folder.glob("*.rec"))
@@ -170,8 +172,9 @@ def _ingest_one_folder(conn, folder: Path) -> None:
             (folder.name,),
         )
         conn.commit()
-        return
+        return 0
 
+    inserted = 0
     try:
         response = live_client.upload_replay(round_files)
 
@@ -202,6 +205,7 @@ def _ingest_one_folder(conn, folder: Path) -> None:
                      row["shots_fired"], row["shots_hit"], row["shot_accuracy_pct"],
                      row["kills"], row["deaths"]),
                 )
+                inserted += 1
             for eng in derive_engagements(round_data):
                 cur.execute(
                     """
@@ -223,6 +227,7 @@ def _ingest_one_folder(conn, folder: Path) -> None:
             (folder.name, match_id),
         )
         conn.commit()
+        return inserted
     except Exception:
         conn.rollback()
         cur.execute(
@@ -235,18 +240,32 @@ def _ingest_one_folder(conn, folder: Path) -> None:
             (folder.name,),
         )
         conn.commit()
+        return 0
 
 
-def sync_replays(replay_dir_str: Optional[str]) -> None:
+def sync_replays_with_progress(replay_dir_str: Optional[str], progress_cb) -> None:
     """
-    Runs on every CLI launch before answer(). Never raises -- any failure is logged and does
-    not prevent the caller from proceeding to answer the user's question.
+    Same behavior as sync_replays() but reports cumulative progress through progress_cb,
+    which receives {"matches_done", "matches_total", "rounds_ingested"} once after planning
+    and once per ingested folder. matches_total counts only "ingest" actions -- first-run
+    backlog skips are invisible to progress (they're instant bookkeeping, not work).
+    Never raises: ingestion failures AND callback failures are both swallowed, so a broken
+    progress consumer can't abort ingestion.
     """
     if not replay_dir_str:
         return
+
+    def _report(done, total, rounds):
+        try:
+            progress_cb({"matches_done": done, "matches_total": total,
+                         "rounds_ingested": rounds})
+        except Exception:
+            pass
+
     try:
         folders = scan_match_folders(Path(replay_dir_str))
         if not folders:
+            _report(0, 0, 0)
             return
 
         conn = get_conn()
@@ -261,7 +280,13 @@ def sync_replays(replay_dir_str: Optional[str]) -> None:
             cur.execute("SELECT folder_name FROM ingested_replays WHERE status != 'failed'")
             already_seen = {row[0] for row in cur.fetchall()}
 
-            for item in plan_ingestion(folders, already_seen, is_first_run):
+            plan = plan_ingestion(folders, already_seen, is_first_run)
+            total = sum(1 for item in plan if item["action"] == "ingest")
+            done = 0
+            rounds = 0
+            _report(done, total, rounds)
+
+            for item in plan:
                 if item["action"] == "skip_backlog":
                     cur.execute(
                         "INSERT INTO ingested_replays (folder_name, status) VALUES (%s, 'skipped_backlog')",
@@ -269,11 +294,21 @@ def sync_replays(replay_dir_str: Optional[str]) -> None:
                     )
                     conn.commit()
                 else:
-                    _ingest_one_folder(conn, item["folder"])
+                    rounds += _ingest_one_folder(conn, item["folder"])
+                    done += 1
+                    _report(done, total, rounds)
         finally:
             conn.close()
     except Exception as e:
         print(f"[replay ingestion skipped: {e}]")
+
+
+def sync_replays(replay_dir_str: Optional[str]) -> None:
+    """
+    Runs on every CLI launch before answer(). Never raises -- any failure is logged and does
+    not prevent the caller from proceeding to answer the user's question.
+    """
+    sync_replays_with_progress(replay_dir_str, lambda p: None)
 
 
 def _accuracy_trend(values: List[float]) -> Optional[str]:
