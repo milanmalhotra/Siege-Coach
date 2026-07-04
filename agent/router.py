@@ -20,9 +20,11 @@ Respond with ONLY a JSON object, no markdown fences, no explanation:
 {"intent": "historical" or "live_player" or "out_of_scope",
  "usernames": [string, ...] or [],
  "platform": "uplay" or "psn" or "xbl" or "steam" or null,
- "stat_type": "account_info" or "stats" or "operator_stats" or "evaluation" or "ban_status" or "season_history" or "playtime" or null,
+ "stat_type": "account_info" or "stats" or "operator_stats" or "evaluation" or "ban_status" or "season_history" or "playtime" or "match_history" or null,
  "operator": string or null,
- "playlist": "ranked" or "quick-match" or "standard" or "event" or "arcade" or "dual-front" or null}
+ "playlist": "ranked" or "quick-match" or "standard" or "event" or "arcade" or "dual-front" or null,
+ "match_count": integer or null,
+ "mode": "ranked" or "quick-match" or "standard" or "event" or "arcade" or "dual-front" or null}
 
 Rules:
 - Set intent to "live_player" if the question asks about a specific player's current/live
@@ -48,6 +50,12 @@ Rules:
   exact spellings: "ranked"; "quick-match" (for "quick match", "quick play", or "casual");
   "standard"; "event"; "arcade"; "dual-front". Set it to null when no playlist is named (a
   default will be applied later) or when intent is "historical" or "out_of_scope".
+- Set "match_count" only when the question names a specific number of matches (e.g. "last 3
+  matches" -> 3). Set it to null when no number is named (the caller returns all ingested
+  matches for that player) or when stat_type is not "match_history".
+- Set "mode" only when the question explicitly names a mode/playlist for a match_history
+  question, using the same normalized spellings as "playlist" above. Set it to null when no mode
+  is named (the caller applies no filter) or when stat_type is not "match_history".
 - Choose stat_type based on what's being asked:
   - "evaluation" for single-player questions framed around overall skill/impact/rating --
     "what's my Impact Score", "how good am I", "rate my skill", "what's my weakness", "who's my
@@ -63,6 +71,13 @@ Rules:
   - "account_info" for level, XP, or general profile questions
   - "ban_status" for whether a player has been banned, reported, or is suspected of cheating
   - "season_history" for questions about improvement, trends, or stats over time/across seasons
+  - "match_history" for questions about specific recent games/matches/sessions -- "how did I do
+    in my last N matches", "recent games", "how'd I do last night/this week/yesterday" -- as
+    opposed to "season_history", which is for season-level or long-run trend questions ("this
+    season", "over the seasons", "am I improving"). If the question is ambiguous between the
+    two, prefer "season_history" only when it explicitly says "season" or names a season;
+    otherwise prefer "match_history" for anything framed around a count of games or a recent
+    time window.
   - "playtime" for questions about how much or how long a player has played overall
   - null if intent is "historical" or "out_of_scope"
 - Set "operator" to the specific operator named in the question (e.g. "Ash", "Rook"), only when
@@ -82,7 +97,7 @@ def classify_intent(question: str) -> dict:
     """
     Returns {"intent": "historical"|"live_player"|"out_of_scope", "usernames": [str, ...],
              "platform": str|None, "stat_type": str|None, "operator": str|None,
-             "playlist": str|None}.
+             "playlist": str|None, "match_count": int|None, "mode": str|None}.
     Falls back to "historical" if the model's response can't be parsed, so a classification
     glitch degrades to the existing, well-tested SQL path rather than crashing.
     """
@@ -91,7 +106,7 @@ def classify_intent(question: str) -> dict:
         result = _extract_json(raw)
     except (json.JSONDecodeError, ValueError):
         return {"intent": "historical", "usernames": [], "platform": None, "stat_type": None,
-                "operator": None, "playlist": None}
+                "operator": None, "playlist": None, "match_count": None, "mode": None}
 
     if result.get("intent") not in ("historical", "live_player", "out_of_scope"):
         result["intent"] = "historical"
@@ -107,4 +122,6 @@ def classify_intent(question: str) -> dict:
         "stat_type": result.get("stat_type"),
         "operator": result.get("operator"),
         "playlist": result.get("playlist"),
+        "match_count": result.get("match_count"),
+        "mode": result.get("mode"),
     }

@@ -52,6 +52,8 @@ def test_classify_intent_parse_failure_falls_back_with_operator_none():
         "stat_type": None,
         "operator": None,
         "playlist": None,
+        "match_count": None,
+        "mode": None,
     }
 
 
@@ -83,3 +85,39 @@ def test_classify_intent_playlist_missing_defaults_to_none():
         result = router.classify_intent("Is GreasyJam improving?")
 
     assert result["playlist"] is None
+
+
+def test_classify_intent_passes_through_match_history_fields():
+    mocked_response = json.dumps({
+        "intent": "live_player",
+        "usernames": ["GreasyJam"],
+        "platform": None,
+        "stat_type": "match_history",
+        "operator": None,
+        "playlist": None,
+        "match_count": 3,
+        "mode": "ranked",
+    })
+    with patch.object(router, "ask_model", return_value=mocked_response):
+        result = router.classify_intent("How did GreasyJam do in his last 3 ranked matches?")
+
+    assert result["stat_type"] == "match_history"
+    assert result["match_count"] == 3
+    assert result["mode"] == "ranked"
+
+
+def test_classify_intent_match_history_fields_missing_default_to_none():
+    mocked_response = json.dumps({
+        "intent": "live_player",
+        "usernames": ["GreasyJam"],
+        "platform": None,
+        "stat_type": "match_history",
+        "operator": None,
+        "playlist": None,
+        # no "match_count" or "mode" keys at all -- simulates an unqualified question
+    })
+    with patch.object(router, "ask_model", return_value=mocked_response):
+        result = router.classify_intent("How's GreasyJam been doing in his recent matches?")
+
+    assert result["match_count"] is None
+    assert result["mode"] is None
