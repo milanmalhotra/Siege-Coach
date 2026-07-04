@@ -17,7 +17,7 @@ from model import ask_model
 from schema_context import get_schema_context
 from router import classify_intent
 from live_stats import get_live_stats
-from replay_ingest import get_coaching_signals
+from replay_ingest import get_coaching_signals, get_match_history
 import evaluation
 import replay_ingest
 
@@ -510,12 +510,48 @@ def answer_live(question: str, classification: dict) -> dict:
     }
 
 
+def answer_match_history(question: str, classification: dict) -> dict:
+    """
+    Returns {"sql": None, "rows": [...], "error": str|None, "retries": 0,
+             "source": "replay_match_history"}.
+    Answers "last N matches" style questions from locally ingested replay data -- 100% local
+    Postgres, never calls the external r6data API. Single-player only: if classification
+    contains anything other than exactly one username, returns an error rather than guessing
+    which player to answer for (mirrors answer_evaluation()'s single-player-only scoping).
+    Never raises -- matches every other live-data function's contract in this codebase.
+    """
+    usernames = classification.get("usernames") or []
+
+    if len(usernames) != 1:
+        return {
+            "sql": None, "rows": [], "retries": 0, "source": "replay_match_history",
+            "error": "Match history is only supported for one player at a time.",
+        }
+
+    username = usernames[0]
+    match_count = classification.get("match_count")
+    n = match_count if isinstance(match_count, int) and match_count > 0 else None
+    mode = classification.get("mode")
+
+    rows = get_match_history(username, n, mode)
+
+    if not rows:
+        mode_note = f" in {mode}" if mode else ""
+        return {
+            "sql": None, "rows": [], "retries": 0, "source": "replay_match_history",
+            "error": f"No ingested match history found for {username}{mode_note}.",
+        }
+
+    return {"sql": None, "rows": rows, "error": None, "retries": 0,
+            "source": "replay_match_history"}
+
+
 def _attach_narration(question: str, result: dict) -> dict:
     """Additively attach coach-voice prose to rows-type results. Evaluation results carry
     "scores" (their prose is the existing "explanation") and are skipped; so are errored,
     empty-rows, and out_of_scope results. Mutates and returns `result` for return-site use."""
     if (
-        result.get("source") in ("sql", "live")
+        result.get("source") in ("sql", "live", "replay_match_history")
         and "scores" not in result
         and result.get("rows")
         and result.get("error") is None
@@ -529,7 +565,8 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
     Returns {sql, rows, error, retries, source, live_meta, narration}.
     error is None on success, a string on failure after all retries are exhausted.
     retries is the number of retry attempts used (0 = succeeded on the first try).
-    source is "sql" (default, historical dataset), "live" (a specific player's live stats), or "out_of_scope".
+    source is "sql" (default, historical dataset), "live" (a specific player's live stats),
+    "replay_match_history" (locally ingested replay data), or "out_of_scope".
     live_meta is only present when source == "live".
     narration is only present on sql/live results that returned rows without an error:
     a 1-3 sentence coach-voice prose answer, or None when narration failed (consumers
@@ -553,6 +590,9 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
             print(f"\n[routed to LIVE player lookup] {classification}\n")
         if classification.get("stat_type") == "evaluation":
             return answer_evaluation(question, classification)
+        if classification.get("stat_type") == "match_history":
+            match_result = answer_match_history(question, classification)
+            return _attach_narration(question, match_result) if narrate else match_result
         live_result = answer_live(question, classification)
         return _attach_narration(question, live_result) if narrate else live_result
 
