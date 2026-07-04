@@ -8,6 +8,7 @@ localhost origins, no auth, no multi-tenant concerns (see Phase 3.5.3b for that,
 Run from within this directory: uvicorn server:app --reload --port 8000
 """
 
+import threading
 from pathlib import Path
 from typing import List
 
@@ -24,7 +25,7 @@ app = FastAPI()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_methods=["POST"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
@@ -59,13 +60,42 @@ class SetupRequest(BaseModel):
     platform: str = "uplay"
 
 
+_INGEST_LOCK = threading.Lock()
+_INGEST_STATE = {"state": "idle", "matches_done": 0, "matches_total": 0,
+                 "rounds_ingested": 0}
+
+
+def _reset_ingest_state_for_tests() -> None:
+    with _INGEST_LOCK:
+        _INGEST_STATE.update(state="idle", matches_done=0, matches_total=0,
+                             rounds_ingested=0)
+
+
+def _run_ingestion(replay_dir: str) -> None:
+    def cb(progress: dict) -> None:
+        with _INGEST_LOCK:
+            _INGEST_STATE.update(progress)
+
+    replay_ingest.sync_replays_with_progress(replay_dir, cb)  # never raises
+    with _INGEST_LOCK:
+        _INGEST_STATE["state"] = "done"
+
+
+@app.get("/api/ingest-status")
+def ingest_status() -> dict:
+    with _INGEST_LOCK:
+        return dict(_INGEST_STATE)
+
+
 @app.post("/api/setup")
 def setup(request: SetupRequest) -> dict:
     """Validates both welcome-screen inputs and reports field-level errors together
     (the UI shows them independently). Never raises -- any unexpected failure is
     reported as that field's validation error. Known simplification: a transient
     r6data outage also renders as "not found" -- acceptable for a personal local
-    tool, the user just retries."""
+    tool, the user just retries. On success, starts a single background daemon
+    thread that runs replay ingestion and reports progress via /api/ingest-status
+    -- a second setup call while one is already running does not start another."""
     errors = {"gamertag": None, "replay_dir": None}
 
     try:
@@ -80,5 +110,15 @@ def setup(request: SetupRequest) -> dict:
             errors["gamertag"] = GAMERTAG_ERROR
     except Exception:
         errors["gamertag"] = GAMERTAG_ERROR
+
+    if not any(errors.values()):
+        with _INGEST_LOCK:
+            already_running = _INGEST_STATE["state"] == "running"
+            if not already_running:
+                _INGEST_STATE.update(state="running", matches_done=0,
+                                     matches_total=0, rounds_ingested=0)
+        if not already_running:
+            threading.Thread(target=_run_ingestion, args=(request.replay_dir,),
+                             daemon=True).start()
 
     return {"ok": not any(errors.values()), "errors": errors}

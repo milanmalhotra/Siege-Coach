@@ -1,3 +1,5 @@
+import threading
+import time
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -106,3 +108,53 @@ def test_setup_never_raises(monkeypatch):
     resp = client.post("/api/setup", json={"gamertag": "x", "replay_dir": ""})
     assert resp.status_code == 200
     assert resp.json()["ok"] is False
+
+
+def test_ingest_status_starts_idle():
+    server._reset_ingest_state_for_tests()
+    assert client.get("/api/ingest-status").json() == {
+        "state": "idle", "matches_done": 0, "matches_total": 0, "rounds_ingested": 0}
+
+
+def test_setup_success_runs_ingestion_and_reaches_done(monkeypatch, tmp_path):
+    server._reset_ingest_state_for_tests()
+    (tmp_path / "Match-2026-01-01").mkdir()
+    monkeypatch.setattr(server.live_stats, "get_live_stats",
+                        lambda u, p, s: {"rows": [{"kd": 1.0}], "error": None})
+
+    def fake_sync(replay_dir, cb):
+        cb({"matches_done": 0, "matches_total": 2, "rounds_ingested": 0})
+        cb({"matches_done": 2, "matches_total": 2, "rounds_ingested": 9})
+    monkeypatch.setattr(server.replay_ingest, "sync_replays_with_progress", fake_sync)
+
+    assert client.post("/api/setup", json={
+        "gamertag": "greasyjam", "replay_dir": str(tmp_path)}).json()["ok"] is True
+
+    deadline = time.time() + 5
+    while time.time() < deadline:
+        body = client.get("/api/ingest-status").json()
+        if body["state"] == "done":
+            break
+        time.sleep(0.05)
+    assert body == {"state": "done", "matches_done": 2,
+                    "matches_total": 2, "rounds_ingested": 9}
+
+
+def test_second_setup_while_running_does_not_start_second_thread(monkeypatch, tmp_path):
+    server._reset_ingest_state_for_tests()
+    (tmp_path / "Match-2026-01-01").mkdir()
+    monkeypatch.setattr(server.live_stats, "get_live_stats",
+                        lambda u, p, s: {"rows": [{"kd": 1.0}], "error": None})
+    started = []
+    release = threading.Event()
+
+    def slow_sync(replay_dir, cb):
+        started.append(1)
+        release.wait(timeout=5)
+    monkeypatch.setattr(server.replay_ingest, "sync_replays_with_progress", slow_sync)
+
+    client.post("/api/setup", json={"gamertag": "g", "replay_dir": str(tmp_path)})
+    client.post("/api/setup", json={"gamertag": "g", "replay_dir": str(tmp_path)})
+    release.set()
+    time.sleep(0.2)
+    assert len(started) == 1
