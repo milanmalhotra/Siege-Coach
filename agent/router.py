@@ -21,7 +21,8 @@ Respond with ONLY a JSON object, no markdown fences, no explanation:
  "usernames": [string, ...] or [],
  "platform": "uplay" or "psn" or "xbl" or "steam" or null,
  "stat_type": "account_info" or "stats" or "operator_stats" or "evaluation" or "ban_status" or "season_history" or "playtime" or null,
- "operator": string or null}
+ "operator": string or null,
+ "playlist": "ranked" or "quick-match" or "standard" or "event" or "arcade" or "dual-front" or null}
 
 Rules:
 - Set intent to "live_player" if the question asks about a specific player's current/live
@@ -43,6 +44,10 @@ Rules:
   ranked dataset, operator/weapon/map encyclopedia data, or any question that doesn't name or
   refer to a specific live player).
 - If platform isn't stated in the question, set it to null (a default will be applied later).
+- Set "playlist" only when the question explicitly names a playlist/mode, normalized to these
+  exact spellings: "ranked"; "quick-match" (for "quick match", "quick play", or "casual");
+  "standard"; "event"; "arcade"; "dual-front". Set it to null when no playlist is named (a
+  default will be applied later) or when intent is "historical" or "out_of_scope".
 - Choose stat_type based on what's being asked:
   - "evaluation" for single-player questions framed around overall skill/impact/rating --
     "what's my Impact Score", "how good am I", "rate my skill", "what's my weakness", "who's my
@@ -76,7 +81,8 @@ def _extract_json(text: str) -> dict:
 def classify_intent(question: str) -> dict:
     """
     Returns {"intent": "historical"|"live_player"|"out_of_scope", "usernames": [str, ...],
-             "platform": str|None, "stat_type": str|None, "operator": str|None}.
+             "platform": str|None, "stat_type": str|None, "operator": str|None,
+             "playlist": str|None}.
     Falls back to "historical" if the model's response can't be parsed, so a classification
     glitch degrades to the existing, well-tested SQL path rather than crashing.
     """
@@ -84,7 +90,8 @@ def classify_intent(question: str) -> dict:
     try:
         result = _extract_json(raw)
     except (json.JSONDecodeError, ValueError):
-        return {"intent": "historical", "usernames": [], "platform": None, "stat_type": None, "operator": None}
+        return {"intent": "historical", "usernames": [], "platform": None, "stat_type": None,
+                "operator": None, "playlist": None}
 
     if result.get("intent") not in ("historical", "live_player", "out_of_scope"):
         result["intent"] = "historical"
@@ -99,4 +106,5 @@ def classify_intent(question: str) -> dict:
         "platform": result.get("platform"),
         "stat_type": result.get("stat_type"),
         "operator": result.get("operator"),
+        "playlist": result.get("playlist"),
     }
