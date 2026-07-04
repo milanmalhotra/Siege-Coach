@@ -17,7 +17,6 @@ venv/
 .claude/
 CLAUDE.md
 siege-coach-plan.md
-requirements.txt
 
 .idea/
 
@@ -29,3 +28,7 @@ eval/results/
 
 # Eval results (optional — commit these if you want history in git)
 # eval/results/
+
+# Frontend (Node.js)
+frontend/node_modules/
+frontend/dist/

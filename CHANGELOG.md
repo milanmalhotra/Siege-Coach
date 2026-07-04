@@ -1,5 +1,122 @@
 # Changelog
 
+## v3.14 — Replay-Derived Coaching Signals (Phase 3.5.2)
+**Full test suite: 57/57. No changes to historical/live eval paths (purely additive).**
+
+### What changed
+- New `get_coaching_signals(username)` in `agent/replay_ingest.py` — computes three signals from
+  the replay tables shipped in v3.13: shot accuracy trend by side (improving/declining/stable,
+  comparing the first half of ingested rounds to the second), first-shooter engagement win rate
+  (win rate when the player fired first in a duel vs. when they didn't), and weakest map by
+  average shot accuracy. Gated by a minimum-rounds threshold (`MIN_COACHING_ROUNDS = 10`, plus
+  smaller per-signal minimums) below which it returns `None` rather than reporting a noisy signal
+  — expected to be the common case for a while, since replay ingestion only just started and local
+  `.rec` retention is tight. Never raises, matching every other live-data function's contract.
+- Wired into the existing "evaluation" stat_type path in `agent/agent.py`: `answer_evaluation()`
+  calls it once and threads the result into both `_explain_evaluation()` (named-operator answers)
+  and `_explain_roster_evaluation()` (roster-wide "what's my weakness"/"how can I improve"
+  answers) as optional extra prompt context. Both system prompts gained a rule to reference the
+  signals additively when present and say nothing about them when absent.
+- Deliberately did NOT touch: the 0-100 Impact Score computation (`agent/evaluation.py`),
+  `router.py` (the `"evaluation"` stat_type already routed these questions correctly), or
+  `eval/cases.json`/`eval/live_cases.json` (replay data is still too sparse for a reliable
+  exact-value eval case).
+
+### Why this shape, not vector embeddings
+Brainstormed as a reframe of "Phase 3.5.2 — live-data retrieval architecture," which had been an
+open question since v3.11. The underlying goal ("let the LLM reference my growing match history to
+spot patterns") turned out not to be a retrieval problem: replay data is fully structured, numeric
+data, better served by computing exact SQL aggregates (as the project already does for the
+historical dataset) than by embedding rows for similarity search or fine-tuning a model. This also
+resolved the "additive overlay vs. rubric upgrade vs. new dedicated stat_type" design fork in favor
+of the overlay: the Impact Score stays a stable, comparable-over-time number, and only the
+explanation prose gets richer. Full design record:
+`docs/superpowers/specs/2026-07-03-replay-coaching-signals-design.md`.
+
+### Status
+Closes Phase 3.5.2. Implemented via `superpowers:subagent-driven-development` on branch
+`replay-coaching-signals` (2 tasks, both task-level reviews and the final whole-branch review
+clean, no Critical/Important findings). Plan: `docs/superpowers/plans/2026-07-03-replay-coaching-signals-plan.md`.
+Minor items carried from review, not yet acted on: threshold constants
+(`MIN_COACHING_ROUNDS` and friends) are an untuned starting point, to revisit once real replay
+volume is known; the `not_first_shooter` win-rate bucket currently absorbs engagements where the
+`first_shooter` heuristic returned `NULL` (undetermined), slightly diluting that bucket.
+Phase 3.5.3 (chat UI) was brainstormed in the same session and split into 3.5.3a (personal local
+chat UI — FastAPI + React, spec written, not yet planned/implemented) and 3.5.3b (public portfolio
+demo — deferred). See `docs/superpowers/specs/2026-07-03-chat-ui-design.md`.
+
+## v3.13 — Match Replay Ingestion Pipeline (Phase 3.5.5)
+**Full test suite: 47/47. No changes to historical/live eval paths (purely additive).**
+
+### What changed
+- New on-demand replay scan: every CLI launch (`agent/agent.py`'s `main()`) calls
+  `replay_ingest.sync_replays()` before answering the user's question. Scans the local
+  `MatchReplay` folder (path via new `.env` var `R6_REPLAY_DIR`; skipped silently if unset),
+  uploads any new match folders to r6data's replay endpoint, derives specific metrics, and
+  persists only those — never the raw parsed response — to Postgres. Wrapped in its own
+  try/except so any failure in the whole pipeline can never block question-answering.
+- **Derive-and-discard, not store-raw**: a real 3-round match's raw replay response is 11.4MB
+  (measured, not the plan's original ~250KB/round estimate), and r6data's free-tier replay storage
+  cap is a hard 10 stored matches (confirmed empirically against the real account, not the docs'
+  example of 20). Storing raw JSON indefinitely was never viable at this size/quota, so only
+  derived metrics are kept, in new relational tables (`ingested_replays`, `replay_matches`,
+  `replay_operator_round_stats`, `replay_engagements`) — same pattern as the historical
+  `round_performance` table.
+- New `agent/replay_ingest.py`: `scan_match_folders()`/`plan_ingestion()` (pure, folder-name-keyed
+  tracking — matchID isn't derivable until after upload, so folder identity is the tracking key),
+  `derive_operator_round_stats()`/`derive_engagements()` (pure metric derivation — shot accuracy,
+  and a derived first-shooter/winner heuristic from comparing shot timestamps around each kill,
+  explicitly labeled as approximate), `_ingest_one_folder()`/`sync_replays()` (real DB/API/
+  filesystem orchestration).
+- New `upload_replay()` in `agent/live_client.py` — first write-path (not read-only) call to
+  r6data's API in this codebase.
+
+### What was found
+- r6data's replay endpoints live under the bare `r6data.com` domain, not `api.r6data.com` (used by
+  every other endpoint in this codebase) — confirmed empirically after two failed guesses,
+  including one blocked by a security classifier for calling an unverified domain with a
+  credential, correctly surfacing a real risk rather than a false alarm.
+- The real free-tier replay storage limit is 10, not 20 as the docs' example response showed.
+- A file-handle leak in `upload_replay()` on partial-open failure — fixed during task review.
+- **Final whole-branch review caught one Critical bug**: all 3 `ingested_replays` write sites used
+  a plain `INSERT` with no `ON CONFLICT`, but `folder_name` is the primary key and `sync_replays()`
+  deliberately retries `'failed'` folders on a later launch — any retry collided with the row the
+  first attempt wrote, raising `UniqueViolation`. A retry-that-fails-again silently aborted the
+  rest of that run's queued folders; a retry-that-finally-succeeds rolled back its own just-
+  inserted match data and got stuck `'failed'` forever — exactly the quota-exhaustion scenario the
+  whole feature exists to handle gracefully. Fixed with `ON CONFLICT (folder_name) DO UPDATE` at
+  all 3 sites, plus 2 new regression tests (against the real local DB) confirmed to reproduce the
+  original bug before verifying the fix.
+
+### Explicit scope note
+No background/always-running watcher process (on-demand-scan-on-launch was chosen specifically to
+avoid forcing Phase 3.5.3's web-vs-installed-app decision — see v3.14/3.5.3a above, brainstormed
+later in the same overall arc). No auto-detection of the `MatchReplay` folder across different
+Steam/Ubisoft Connect installs (one explicit `.env` value instead). No retry-suppression logic for
+quota-exceeded errors (exact error shape still unobserved).
+
+### Status
+Closes Phase 3.5.5. Design: `docs/superpowers/specs/2026-07-03-replay-ingestion-design.md`.
+
+## v3.12 — Router Fix: Two-Player Comparisons + Season-History Eval Flakiness
+**Historical eval: 49/49 (100%). Live smoke: 22/22 (100%).**
+
+### What changed
+- Fixed a router bug (flagged as a known open item since v3.11) where a two-player comparison
+  question ("Who's better, GreasyJam or XQuiset?") using "better"/"best"/"weakness" framing could
+  get misclassified into the `"evaluation"` stat_type — which doesn't support two-player
+  comparisons at all. `router.py`'s classification prompt now explicitly forbids this: two-player
+  comparisons always stay on the raw-stat comparison path (`stat_type: "operator_stats"` if a
+  specific operator is named, else `"stats"`), regardless of comparison-framing language.
+- Fixed a season-history eval flakiness source: `normalize_live_rows()` in `agent/live_stats.py`
+  now filters out non-season-scoped rollup segments (`season` attribute is `None` — e.g. an
+  all-time "ranked" aggregate) deterministically in code, rather than relying on the LLM selection
+  step in `shape_live_rows()` to consistently exclude them from a "how have my seasons changed"
+  answer.
+
+### Status
+Historical and live eval both at 100% after this fix.
+
 ## v3.11 — Player Evaluation: Siege Coach Impact Score (Phase 3.5.4)
 **Historical eval: 49/49 (100%). Live smoke: 21/22 (95%), 22/24 (91%) with `--live`. Unit tests: 32/32.**
 
