@@ -100,6 +100,13 @@ Rules:
 
 Respond with ONLY the explanation text, no markdown, no preamble."""
 
+FOLLOWUP_RESOLUTION_SYSTEM_PROMPT = """You rewrite a follow-up question into a fully
+self-contained standalone question, using the given conversation history for context. If the
+follow-up is already self-contained and doesn't depend on the history, return it unchanged.
+
+Respond with ONLY the rewritten (or unchanged) question text -- no explanation, no markdown,
+no preamble."""
+
 _WEAKNESS_KEYWORDS = ("weak", "worst", "struggl")
 _ATTACKER_KEYWORDS = ("attack",)
 _DEFENDER_KEYWORDS = ("defender", "defense", "defence")
@@ -475,6 +482,31 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2) -> dict:
                 return {"sql": generated_sql, "rows": [], "error": error, "retries": attempt, "source": "sql"}
             retry_prompt = build_retry_prompt(question, schema, generated_sql, error)
             generated_sql = extract_sql(ask_model(retry_prompt, system=SYSTEM_PROMPT))
+
+
+def resolve_followup(history: List[Dict[str, str]], question: str) -> str:
+    """
+    Rewrites `question` into a fully self-contained standalone question using `history` (a
+    list of {"question": str, "answer": str} pairs from earlier turns in this conversation),
+    so downstream classify_intent()/answer() never need conversation context of their own.
+    Returns `question` unchanged -- with zero ask_model() calls -- when `history` is empty,
+    which is the common case for a conversation's first turn. Never raises: any failure folds
+    into returning the original, unmodified question, matching every other LLM-calling
+    function's contract in this codebase.
+    """
+    if not history:
+        return question
+
+    transcript = "\n\n".join(
+        f"Q: {turn['question']}\nA: {turn['answer']}" for turn in history
+    )
+    prompt = f"Conversation so far:\n{transcript}\n\nFollow-up question: {question}"
+
+    try:
+        resolved = ask_model(prompt, system=FOLLOWUP_RESOLUTION_SYSTEM_PROMPT).strip()
+        return resolved if resolved else question
+    except Exception:
+        return question
 
 
 def main():
