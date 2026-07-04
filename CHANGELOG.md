@@ -1,5 +1,55 @@
 # Changelog
 
+## v3.18 — Match History Routing
+**Full test suite: 108/108 (91 at v3.17 + 17 new: 1 schema + 6+3 query function + 2 router +
+5 agent wiring). Historical eval: 49/49 (100%). Live smoke eval: 22/22 (100%). No regressions.**
+
+### What changed
+- New live-player `stat_type`: `"match_history"`, alongside two new `router.classify_intent()`
+  fields — `match_count` (int or null, "last 3 matches" → `3`) and `mode` (string or null,
+  reusing `season_history`'s `playlist` spellings). Clearly distinguished in the classification
+  prompt from `season_history`: specific recent games ("last N matches", "recent games", "how'd
+  I do last night") route here; season-level/long-run trends stay on `season_history`.
+- `db/schema.sql` gained two nullable `INTEGER` columns on `replay_matches` —
+  `blue_score`/`orange_score` — populated for future ingestions only (the raw r6data replay
+  response already contains these; `_ingest_one_folder()` simply never read them before). The
+  10 already-ingested matches are not backfilled. Also a new view,
+  `replay_match_player_summary`, joining match metadata with a per-player round aggregate — the
+  first `CREATE VIEW`/`ALTER TABLE` this project has ever used, both applied to the real local
+  database via psycopg2 directly (no `psql` CLI available in this environment; the file is
+  designed to be safely re-run in full).
+- New `get_match_history(username, n, mode)` in `agent/replay_ingest.py`: a deterministic,
+  parameterized query against that view — never exposed to LLM-generated SQL. `mode` filters via
+  a small `MODE_PATTERNS` map (an unrecognized mode value applies no filter, never a
+  zero-result query); no default mode filter at all when none is named, unlike `season_history`'s
+  ranked default — 100% of currently-ingested replays are `QuickMatchBomb`, so defaulting to
+  ranked would zero-match every real question today. `n` limits to the most recent N matches
+  only when a positive int; otherwise returns every ingested match for that player.
+- New `answer_match_history()` in `agent/agent.py`, dispatched from `answer()` when
+  `stat_type == "match_history"` — bypasses the external r6data API entirely (100% local
+  Postgres). Single-player only (mirrors `evaluation`'s existing scoping). New `source:
+  "replay_match_history"` value; `_attach_narration()` extended so these answers get the same
+  coach-voice prose as `sql`/`live` results.
+
+### Why
+Closes known-open item (1) from the v3.16 changelog entry (item (2), season playlist splitting,
+closed in v3.17): "how did I do in my last N matches" previously misrouted to `season_history`,
+which has no concept of an individual match — the data that could actually answer it
+(`replay_matches`/`replay_operator_round_stats` from Phase 3.5.5) had no route to it at all.
+Design record: `docs/superpowers/specs/2026-07-04-match-history-routing-design.md`. Investigated
+during brainstorming (via R6Data's public API docs, not a live API call) whether per-player
+win/loss could be added too — confirmed `blue_score`/`orange_score` exist and are now persisted,
+but per-player team identity isn't confirmed available without further API investigation, so
+per-player win/loss is deliberately out of scope.
+
+### Status
+Implemented via `superpowers:subagent-driven-development` on branch `match-history-routing`
+(4 plan tasks + 1 fix cycle for a test-coverage gap, all reviews clean). Deliberately out of
+scope, per the design spec: per-player win/loss; backfilling `blue_score`/`orange_score` for the
+10 existing matches; comparing two players' match histories in one question; round-by-round
+detail within a match. New eval cases for `match_history` are a natural follow-up, not included
+here — no existing historical or live-smoke case exercises this stat_type yet.
+
 ## v3.17 — Season History Playlist Split
 **Full test suite: 91/91 (80 at v3.16 + 11 new). Live smoke eval: 22/22 (100%), up from a
 mid-branch regression of 20/22 caught and fixed before merge — see below.**
