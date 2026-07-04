@@ -154,6 +154,10 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
             rows.append({
                 "season": season,
                 "season_name": meta.get("seasonName"),
+                # sessionType is the API's playlist label (ranked / quick-match / standard /
+                # event / arcade / dual-front) -- without it, same-season segments from
+                # different playlists are indistinguishable downstream.
+                "playlist": attrs.get("sessionType"),
                 "matches_played": stats.get("matchesPlayed", {}).get("value"),
                 "matches_won": stats.get("matchesWon", {}).get("value"),
                 "matches_lost": stats.get("matchesLost", {}).get("value"),
