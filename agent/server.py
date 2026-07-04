@@ -76,7 +76,12 @@ def _run_ingestion(replay_dir: str) -> None:
         with _INGEST_LOCK:
             _INGEST_STATE.update(progress)
 
-    replay_ingest.sync_replays_with_progress(replay_dir, cb)  # never raises
+    try:
+        replay_ingest.sync_replays_with_progress(replay_dir, cb)  # documented never-raise
+    except Exception:
+        with _INGEST_LOCK:
+            _INGEST_STATE["state"] = "error"
+        return
     with _INGEST_LOCK:
         _INGEST_STATE["state"] = "done"
 
