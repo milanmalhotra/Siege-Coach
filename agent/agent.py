@@ -36,6 +36,19 @@ explanation. Copy each selected row EXACTLY as given -- do not add, remove, or m
 field or value. If no row(s) clearly answer the question, return the full original list
 unchanged."""
 
+NARRATION_MAX_ROWS = 30
+NARRATION_MAX_CHARS = 600
+
+NARRATION_SYSTEM_PROMPT = """You are a Rainbow Six Siege coach answering a player's question
+from a list of data rows (JSON). Answer the question directly in 1-3 plain sentences, in a
+friendly coach voice.
+
+Rules:
+- Use ONLY numbers and values present in the rows. Never invent, estimate, or compute new
+  statistics beyond plainly restating what is there (long decimals may be rounded to 2 places).
+- If a note says the rows shown are a subset of a larger total, mention the total row count.
+- No markdown, no bullet points, no preamble -- respond with ONLY the answer sentences."""
+
 SYSTEM_PROMPT = """You are a SQL expert helping answer questions about Rainbow Six Siege match data.
 You will be given a database schema and a natural-language question.
 Respond with ONLY a single valid PostgreSQL SELECT query — no explanation, no markdown fences.
@@ -387,6 +400,34 @@ def shape_live_rows(question: str, rows: List[Dict]) -> List[Dict]:
         return shaped
     except (json.JSONDecodeError, ValueError, TypeError):
         return rows
+
+
+def narrate_rows(question: str, rows: List[Dict]) -> Optional[str]:
+    """
+    Turns already-fetched rows into a 1-3 sentence coach-voice prose answer to the question,
+    using ask_model() as a phrasing step -- never a computation step. Additive: callers attach
+    the result as an extra field and every consumer falls back to rendering the raw rows when
+    this returns None. Never raises: empty model output, output over NARRATION_MAX_CHARS
+    (a ramble or the rows dumped back), or any exception folds into returning None, matching
+    every other LLM-calling function's contract in this codebase. At most NARRATION_MAX_ROWS
+    rows are sent to the model; the prompt states the true total so the model can mention it.
+    """
+    if not rows:
+        return None
+
+    shown = rows[:NARRATION_MAX_ROWS]
+    note = ""
+    if len(rows) > NARRATION_MAX_ROWS:
+        note = f"\n\nNote: these are the first {NARRATION_MAX_ROWS} of {len(rows)} total rows."
+    prompt = f"Question: {question}\n\nRows:\n{json.dumps(shown, default=str)}{note}"
+
+    try:
+        narration = ask_model(prompt, system=NARRATION_SYSTEM_PROMPT).strip()
+        if not narration or len(narration) > NARRATION_MAX_CHARS:
+            return None
+        return narration
+    except Exception:
+        return None
 
 
 def answer_live(question: str, classification: dict) -> dict:
