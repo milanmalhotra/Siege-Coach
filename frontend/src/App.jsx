@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { applyTheme, getInitialTheme } from './theme.js'
+import { postAsk } from './api.js'
 import WelcomeCard from './components/WelcomeCard.jsx'
 import TopBar from './components/TopBar.jsx'
 import CenteredPrompt from './components/CenteredPrompt.jsx'
+import ChatColumn from './components/ChatColumn.jsx'
 import './app.css'
 
 function loadProfile() {
@@ -13,10 +15,18 @@ function loadProfile() {
   }
 }
 
+function renderAnswer(result) {
+  if (result.error) return result.error
+  if ('scores' in result) return result.explanation || 'No explanation available.'
+  if (result.narration) return result.narration
+  return JSON.stringify(result.rows)
+}
+
 export default function App() {
   const [profile, setProfile] = useState(loadProfile)
   const [theme, setTheme] = useState(getInitialTheme(localStorage.getItem('sc-theme')))
   const [messages, setMessages] = useState([])
+  const [loading, setLoading] = useState(false)
 
   function handleStarted(p) {
     localStorage.setItem('sc-profile', JSON.stringify(p))
@@ -29,8 +39,27 @@ export default function App() {
     setTheme(next)
   }
 
-  function submitQuestion(question) {
-    console.log('TODO Task 10:', question)
+  async function submitQuestion(question) {
+    if (loading) return
+    setLoading(true)
+    setMessages((prev) => [...prev, { question, answer: null, result: null }])
+    const history = messages
+      .filter((m) => m.answer !== null)
+      .map((m) => ({ question: m.question, answer: m.answer }))
+    let answer, result
+    try {
+      result = await postAsk(question, history, profile.gamertag)
+      answer = renderAnswer(result)
+    } catch (err) {
+      result = null
+      answer = `Request failed: ${err.message}`
+    }
+    setMessages((prev) => {
+      const next = [...prev]
+      next[next.length - 1] = { question, answer, result }
+      return next
+    })
+    setLoading(false)
   }
 
   function handleBrandClick() {
@@ -50,7 +79,10 @@ export default function App() {
       {messages.length === 0 ? (
         <CenteredPrompt gamertag={profile.gamertag} onSubmit={submitQuestion} />
       ) : (
-        <main>split view goes here</main>
+        <div className="split-body">
+          <ChatColumn messages={messages} loading={loading} onSubmit={submitQuestion} />
+          <aside className="viz-panel">{/* Task 11 */}</aside>
+        </div>
       )}
     </div>
   )

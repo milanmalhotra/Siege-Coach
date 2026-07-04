@@ -329,3 +329,85 @@
 .chip:hover {
   border-color: var(--accent);
 }
+
+.split-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.chat-column {
+  width: 620px;
+  flex: 0 0 auto;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.messages {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+}
+
+.msg {
+  display: flex;
+}
+
+.msg-user {
+  justify-content: flex-end;
+}
+
+.msg-coach {
+  justify-content: flex-start;
+}
+
+.turn {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bubble {
+  max-width: 452px;
+  border-radius: 6px;
+  padding: 16px 12px;
+  font-family: 'Inter', sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.bubble-user {
+  background: var(--bubble-user);
+  border: 1px solid var(--bubble-user-border);
+}
+
+.bubble-coach {
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+
+.bubble-coach.thinking {
+  color: var(--text-dim);
+}
+
+.input-wrap {
+  flex: 0 0 auto;
+  height: 52px;
+  margin: 12px 24px 20px;
+}
+
+.send-btn-sm {
+  width: 36px;
+  height: 36px;
+}
+
+.viz-panel {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 24px;
+}
