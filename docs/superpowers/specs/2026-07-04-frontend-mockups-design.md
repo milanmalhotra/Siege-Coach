@@ -1,6 +1,21 @@
 # Frontend Mockups — Figma Design Brief (Phase 3.5.3 UI iteration)
 
-**Status:** Approved in brainstorming; visual language provisional pending review of actual frames
+**Status:** DONE — mockups generated and user-approved on 2026-07-04.
+
+**Deliverable:** https://www.figma.com/design/nyO35qpp4AfdisYThGwH2U
+("Siege Coach — Chat UI Mockups": 6 dark frames, 6 light frames, Foundations reference page.)
+
+## Outcome notes (recorded after generation)
+
+- The provisional visual language below survived review unchanged; final palette values are on
+  the file's Foundations page. Fonts as specced: Rajdhani (headings/labels), Inter (body),
+  JetBrains Mono (data/paths). Light accent deepened to `#D97E06` for contrast on white.
+- The Clean Light frames are **derived**: cloned from the dark frames with every solid color
+  remapped through an exact dark→light palette map. Future edits to the dark frames don't
+  propagate — change both themes together (easiest via the same scripted remap) or they drift.
+- Generation hit Figma's Starter-plan MCP limit (6 tool calls/month) two frames in; the user
+  upgraded to Figma Pro mid-session to continue. Worth knowing before any future Figma MCP work
+  on this project: rate limits are per-plan, and `generate_figma_design` is exempt.
 
 **Context:** Phase 3.5.3a shipped a deliberately barebones React chat UI (`frontend/src/App.jsx`)
 — unstyled, single view, no welcome screen — and its spec explicitly deferred visualization to a
