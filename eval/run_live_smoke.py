@@ -201,7 +201,7 @@ def run_snapshot_cases(cases: List[dict], answer) -> List[dict]:
 def _run_one(case: dict, answer) -> dict:
     cid = case["id"]
     print(f"  [{cid}] {case['question'][:60]}...", end=" ", flush=True)
-    result = answer(case["question"])
+    result = answer(case["question"], narrate=False)
     ok, detail = check_case(case, result)
     status = "PASS" if ok else f"FAIL: {detail}"
     print(status)

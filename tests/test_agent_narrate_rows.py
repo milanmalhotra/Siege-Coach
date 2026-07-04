@@ -1,4 +1,3 @@
-import json
 from unittest.mock import patch
 
 import agent
@@ -43,6 +42,14 @@ def test_narrate_rows_returns_none_when_model_output_too_long():
         result = agent.narrate_rows("any question", ROWS)
 
     assert result is None
+
+
+def test_narrate_rows_accepts_output_at_exactly_600_chars():
+    prose = "x" * 600
+    with patch.object(agent, "ask_model", return_value=prose):
+        result = agent.narrate_rows("any question", ROWS)
+
+    assert result == prose
 
 
 def test_narrate_rows_returns_none_when_model_raises():
@@ -126,6 +133,18 @@ def test_answer_skips_narration_for_errored_live_result():
          patch.object(agent, "answer_live", return_value=errored), \
          patch.object(agent, "narrate_rows") as mock_narrate:
         result = agent.answer("how did i perform?")
+
+    assert "narration" not in result
+    mock_narrate.assert_not_called()
+
+
+def test_answer_narrate_false_skips_narration_for_live_rows_result():
+    live_result = {"sql": None, "rows": ROWS, "error": None, "retries": 0,
+                   "source": "live", "live_meta": {}}
+    with patch.object(agent, "classify_intent", return_value=_live_classification()), \
+         patch.object(agent, "answer_live", return_value=live_result), \
+         patch.object(agent, "narrate_rows") as mock_narrate:
+        result = agent.answer("how did i perform?", narrate=False)
 
     assert "narration" not in result
     mock_narrate.assert_not_called()
