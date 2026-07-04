@@ -627,6 +627,8 @@ def main():
         if result.get("explanation"):
             print(f"\n{result['explanation']}")
     else:
+        if result.get("narration"):
+            print(f"{result['narration']}\n")
         rows = result["rows"]
         print(f"{len(rows)} row(s) returned:")
         for row in rows[:20]:

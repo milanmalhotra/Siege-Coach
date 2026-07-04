@@ -9,6 +9,9 @@ function renderAnswer(result) {
   if ('scores' in result) {
     return result.explanation || 'No explanation available.'
   }
+  if (result.narration) {
+    return result.narration
+  }
   return JSON.stringify(result.rows)
 }
 
