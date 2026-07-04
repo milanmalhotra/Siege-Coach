@@ -47,3 +47,28 @@ def test_season_history_excludes_null_season_segments():
     rows = live_stats.normalize_live_rows("season_history", raw)
     assert len(rows) == 53
     assert all(r["season"] is not None for r in rows)
+
+
+def test_season_history_rows_carry_playlist_label():
+    # The real fixture's 53 kept segments split as: ranked x17, quick-match x18,
+    # standard x8, event x7, arcade x2, dual-front x1. Without this label the answer
+    # path can't tell four same-season segments apart (the v3.16 known-open item (2)).
+    raw = json.loads(open(SEASON_HISTORY_FIXTURE_PATH).read())
+    rows = live_stats.normalize_live_rows("season_history", raw)
+    assert len(rows) == 53  # labeling must not add/remove rows
+    assert all("playlist" in r for r in rows)
+    assert sum(1 for r in rows if r["playlist"] == "ranked") == 17
+    assert sum(1 for r in rows if r["playlist"] == "quick-match") == 18
+
+
+def test_season_history_missing_session_type_labels_none():
+    # A segment with a valid season but no sessionType must be labeled None (so the
+    # downstream default-ranked filter excludes it) rather than crashing or blending.
+    raw = {"data": {"segments": [{
+        "attributes": {"season": 42},
+        "metadata": {"seasonName": "Y9S2"},
+        "stats": {"kdRatio": {"value": 1.0}},
+    }]}}
+    rows = live_stats.normalize_live_rows("season_history", raw)
+    assert len(rows) == 1
+    assert rows[0]["playlist"] is None
