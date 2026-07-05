@@ -1,5 +1,104 @@
 # Changelog
 
+## v3.20 — Eval Expansion (Third Suite + v3.17/v3.18/v3.19 Coverage)
+**Full test suite: 144/144 backend (126 at v3.19 + 18 new). Historical eval: 49/49 (100%). Live
+smoke eval: 33/33 (100%), up from 22/22 — 11 new cases. NEW third suite: API eval 7/7 (100%).**
+
+### What changed
+- **`eval/run_live_smoke.py` gained runner extensions**, all additive: `expected_source` (a case
+  field overriding the default intent→source inference, needed once a `live_player` question can
+  legitimately resolve to `replay_match_history` instead of `live`); `expected_row_count` (an
+  exact row-count gate, independent of the existing subset-match `expected_answer` semantics);
+  `default_username` (forwarded straight into `answer()`, exercising the v3.19 gamertag-backfill
+  contract from the eval harness); and a new `local_db` case mode that runs unmocked against the
+  real local replay tables with all five `live_client` fetchers patched to raise — turning "match
+  history never touches the external API" from a docstring into a hard eval assertion. `--seed`
+  now also fills `expected_answer`/`expected_row_count` for `local_db` cases from a hand-written
+  `seed_sql` per case (independent ground truth, never derived from `get_match_history()` itself).
+- **11 new live-smoke cases**, closing the coverage gap flagged in both the v3.17 and v3.18
+  entries: 3 for v3.17 season-playlist filtering (`casual`→quick-match, the ranked default with no
+  playlist named, and a rare `dual-front` extraction), 5 for v3.18 match history (last-N, a
+  quick-match mode filter, "all matches", the two-player refusal guard, and a season-vs-match
+  routing discriminator), and 3 for v3.19's gamertag backfill (blank-identity fill, backfill
+  composed with match-history routing, and confirming a named player always beats the signed-in
+  gamertag).
+- **New third suite: `eval/run_api_eval.py` + `eval/api_cases.json`**, driving `agent/server.py`
+  in-process via FastAPI's `TestClient` (no uvicorn, no port) — the first suite to exercise the
+  HTTP layer itself rather than `answer()` directly. Three scenario families: `setup_validation`
+  (field-level error copy for bad gamertag/folder, singly and combined — the mockups' exact
+  strings), `setup_flow` + `setup_error` (the happy-path running→done progression with a
+  double-start guard so two overlapping `/api/setup` calls never start two ingestions, and the
+  v3.19 fix-cycle's "error" state reached by a dying ingestion thread, both driven by a gated fake
+  `sync_replays_with_progress` so no real background thread or upload ever runs), and `ask` (real
+  router/LLM calls through `POST /api/ask` against frozen fixtures — gamertag backfill and
+  named-player precedence, both proven at the HTTP layer, not just at `answer()`).
+
+### Two real product bugs found by the new cases, fixed on this branch
+This is the eval-first payoff this version exists to produce — both were live, silent bugs that
+predate this branch and were only surfaced by writing cases against real behavior:
+1. **Router intermittently dropped the "casual"→quick-match playlist extraction.** The new
+   `live_season_playlist_quickmatch` case exposed that `classify_intent()`'s LLM step would
+   sometimes fail to extract `playlist: "quick-match"` from informal phrasing, silently falling
+   through to `answer_live()`'s ranked default (`DEFAULT_SEASON_PLAYLIST`) — a user asking about
+   their casual stats could silently receive ranked numbers instead. Fixed with a deterministic
+   keyword backfill in `router.py` (a new `_playlist_from_text` helper, applied only when the
+   LLM's own `playlist` field is null and the intent is `live_player`), 5 new tests.
+2. **Roster-evaluation explanations intermittently omitted a computed operator name.** A
+   pre-existing flake in `live_weakness_greasyjam` (not a new case — an existing one, now caught
+   because this branch's tightened running discipline surfaced it) traced to the explanation LLM
+   step occasionally dropping a named operator that the deterministic scoring had actually
+   computed. Fixed with a bounded deterministic guard (`_ensure_all_operators_named`: 1 retry,
+   then a deterministic addendum echoing the computed scores if the retry still omits a name), 4
+   new tests. Reproduced 1/10 pre-fix, 0/10 post-fix across a 10-run repro loop.
+
+### Deviations from the plan (all in `docs/superpowers/plans/2026-07-05-eval-expansion.md`'s own
+"Deviations" section, verified during planning, not improvised)
+1. The spec's planned playlist zero-row error case was replaced with a `dual-front` extraction
+   case — inspection showed every router-normalizable playlist has fixture segments, so the
+   zero-row error path is unreachable with this fixture (it stays covered by
+   `tests/test_agent_season_playlist.py`).
+2. The match-history mode-filter case uses **quick-match** phrasing, not "ranked" — the local
+   replay DB only contains `Bomb`/`QuickMatchBomb` modes, so a ranked filter would seed empty
+   ground truth.
+3. The named-player-beats-backfill case asks for **rank**, not K/D — normalized live-stats rows
+   carry `kills`/`deaths`, not a combined `kd` field, and rank questions have a reliable exact-pin
+   track record in this suite.
+
+One additional in-flight phrasing adjustment beyond the plan's three: the dual-front case's
+question gained "over the past few seasons" (matching the other season-history cases' phrasing)
+during Task 3's verification pass.
+
+### Why
+Three consecutive versions (v3.17, v3.18, v3.19) shipped real user-facing surface — season
+playlist filtering, match-history routing, and the chat UI's endpoints/gamertag backfill — with
+each version's own CHANGELOG entry explicitly flagging that no eval case exercised it yet. This
+version closes that debt in one pass rather than letting it compound further, and adds a genuinely
+new capability (the API-layer suite) rather than only backfilling the two existing ones. Design
+record: `docs/superpowers/specs/2026-07-05-eval-expansion-design.md`; plan:
+`docs/superpowers/plans/2026-07-05-eval-expansion.md`.
+
+### Status
+Implemented via `superpowers:subagent-driven-development` on branch `eval-expansion` (8 plan tasks
++ 2 ad-hoc fix cycles — the playlist-backfill and roster-explanation-guard product bugs above,
+plus one implementer-side fix for a fake ingestion thread leaking on an API-eval error path — all
+reviews clean). Full verification re-run at the close of this version: pytest 144/144, historical
+eval 49/49 (100%), live smoke 33/33 (100%), API eval 7/7 (100%) — all four recorded verbatim, no
+regressions. **Known/flagged items for follow-up, not fixed here:**
+- The `--seed` round-trip for `local_db` cases writes ground truth via `json.dumps(..., default=str)`,
+  which would silently stringify `Decimal`/`date` values (producing false FAILs) if a future case
+  ever seeds a float or date aggregate instead of the current map/kills/deaths-only cases — an
+  existing behavior inherited unchanged from `run_eval.py`'s own `--seed`, not new to this branch.
+- The same LLM-drop risk fixed for `playlist` above still exists, un-backfilled, for
+  match-history's `mode` extraction — latent, and unlike the playlist bug it fails loudly (a wrong
+  row count) rather than silently serving wrong data, so it's lower priority but not zero.
+- `snapshot`- and `ask`-mode eval runs still perform real upserts into `live_stats_cache` and
+  `live_api_usage` (the cache-layer boundary sits below where these suites patch `live_client`) —
+  a pre-existing pattern inherited from the live-smoke suite's original design, not introduced
+  here, but worth closing eventually so eval runs leave zero trace in real tables.
+- A ground-truth audit across all three suites' `expected_answer`/`expected_response` values is
+  queued as a follow-up, matching the user's stated priority on eval accuracy over further
+  coverage expansion for now.
+
 ## v3.19 — Figma-Designed Chat UI Implementation
 **Full test suite: 126/126 backend (108 at v3.18 + 18 new) + 13/13 frontend vitest. Historical
 eval: 49/49 (100%). Live smoke eval: 22/22 (100%). No regressions.**
