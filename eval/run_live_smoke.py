@@ -142,7 +142,8 @@ def _check_explanation(case: dict, result: dict) -> Tuple[bool, str]:
 
 
 def check_case(case: dict, result: dict) -> Tuple[bool, str]:
-    expected_source = "live" if case["expected_intent"] == "live_player" else "sql"
+    expected_source = case.get("expected_source") or (
+        "live" if case["expected_intent"] == "live_player" else "sql")
     actual_source = result.get("source")
     if actual_source != expected_source:
         return False, f"expected source '{expected_source}', got '{actual_source}'"
@@ -165,6 +166,10 @@ def check_case(case: dict, result: dict) -> Tuple[bool, str]:
     rows = result.get("rows") or []
     if not rows:
         return False, "expected at least one row, got none"
+
+    expected_count = case.get("expected_row_count")
+    if expected_count is not None and len(rows) != expected_count:
+        return False, f"expected exactly {expected_count} rows, got {len(rows)}"
 
     if case.get("expected_answer") is not None:
         return check_expected_answer(rows, case["expected_answer"])
@@ -201,7 +206,8 @@ def run_snapshot_cases(cases: List[dict], answer) -> List[dict]:
 def _run_one(case: dict, answer) -> dict:
     cid = case["id"]
     print(f"  [{cid}] {case['question'][:60]}...", end=" ", flush=True)
-    result = answer(case["question"], narrate=False)
+    result = answer(case["question"], narrate=False,
+                    default_username=case.get("default_username"))
     ok, detail = check_case(case, result)
     status = "PASS" if ok else f"FAIL: {detail}"
     print(status)
