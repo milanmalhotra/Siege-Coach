@@ -74,3 +74,57 @@ def test_run_one_passes_none_when_no_default_username():
             "expect_error": False}
     rls._run_one(case, fake_answer)
     assert captured["default_username"] is None
+
+
+def test_local_db_cases_patch_fetchers_to_raise(tmp_path):
+    """Inside run_local_db_cases, any live_client fetcher call must raise -- the
+    'match history never touches the external API' contract as a hard assertion."""
+    import sys
+    sys.path.insert(0, str(_PATH.parent.parent / "agent"))
+    import live_client
+
+    seen = {}
+
+    def fake_answer(question, narrate=True, default_username=None):
+        try:
+            live_client.fetch_stats("GreasyJam", "uplay")
+            seen["raised"] = False
+        except AssertionError:
+            seen["raised"] = True
+        return {"source": "replay_match_history", "error": None, "rows": [{"kills": 1}]}
+
+    case = {"id": "x", "question": "q", "mode": "local_db",
+            "expected_intent": "live_player", "expected_source": "replay_match_history",
+            "expect_error": False, "expected_answer": [{"kills": 1}]}
+    rls.run_local_db_cases([case], fake_answer)
+    assert seen["raised"] is True
+
+
+def test_local_db_unseeded_case_is_skipped():
+    def fake_answer(question, narrate=True, default_username=None):
+        raise AssertionError("answer() must not run for an unseeded case")
+
+    case = {"id": "x", "question": "q", "mode": "local_db",
+            "expected_intent": "live_player", "expect_error": False,
+            "seed_sql": "SELECT 1"}
+    results = rls.run_local_db_cases([case], fake_answer)
+    assert results[0]["status"] == "skipped"
+
+
+def test_seed_local_db_cases_writes_expected_answer_and_count(tmp_path, monkeypatch):
+    cases = [
+        {"id": "a", "mode": "local_db", "seed_sql": "SELECT x", "expect_error": False},
+        {"id": "b", "mode": "snapshot", "expected_answer": [{"y": 1}]},
+    ]
+    cases_path = tmp_path / "cases.json"
+    import json
+    cases_path.write_text(json.dumps(cases))
+    monkeypatch.setattr(rls, "CASES_PATH", cases_path)
+    monkeypatch.setattr(rls, "run_sql", lambda sql: [{"map": "Chalet", "kills": 11}])
+
+    rls.seed_local_db_cases()
+
+    reread = json.loads(cases_path.read_text())
+    assert reread[0]["expected_answer"] == [{"map": "Chalet", "kills": 11}]
+    assert reread[0]["expected_row_count"] == 1
+    assert "expected_answer" not in reread[1] or reread[1]["expected_answer"] == [{"y": 1}]
