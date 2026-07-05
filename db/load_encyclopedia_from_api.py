@@ -261,3 +261,35 @@ def load_ranks(cur):
         rows,
     )
     print(f"  ranks: {len(rows)} rows")
+
+
+def _map_season_row(api_row):
+    start = api_row.get("start_date") or None
+    if start in ("null", "None", ""):
+        start = None
+    return (
+        api_row["name"],
+        api_row.get("map") or None,
+        api_row.get("description") or None,
+        api_row.get("code") or None,
+        start,
+    )
+
+
+def load_seasons(cur):
+    api_rows = _r6_get("seasons")
+    rows = [_map_season_row(r) for r in api_rows]
+    psycopg2.extras.execute_values(
+        cur,
+        """
+        INSERT INTO seasons (name, map, description, code, start_date)
+        VALUES %s
+        ON CONFLICT (code) DO UPDATE SET
+            name = EXCLUDED.name,
+            map = EXCLUDED.map,
+            description = EXCLUDED.description,
+            start_date = EXCLUDED.start_date
+        """,
+        rows,
+    )
+    print(f"  seasons: {len(rows)} rows")
