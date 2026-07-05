@@ -45,7 +45,12 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "expected_answer": [{"level": 287, "xp": 0}]
+    "expected_answer": [
+      {
+        "level": 287,
+        "xp": 0
+      }
+    ]
   },
   {
     "id": "live_operator_stats_greasyjam",
@@ -53,7 +58,12 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "expected_answer": [{"operator": "Ace", "kd": 1.15}]
+    "expected_answer": [
+      {
+        "operator": "Ace",
+        "kd": 1.15
+      }
+    ]
   },
   {
     "id": "live_playtime_greasyjam",
@@ -61,7 +71,12 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "expected_answer": [{"total_hours_played": 1921.8, "operator_count": 76}]
+    "expected_answer": [
+      {
+        "total_hours_played": 1921.8,
+        "operator_count": 76
+      }
+    ]
   },
   {
     "id": "live_ban_status_greasyjam",
@@ -69,7 +84,12 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "expected_answer": [{"is_banned": false, "ban_count": 0}]
+    "expected_answer": [
+      {
+        "is_banned": false,
+        "ban_count": 0
+      }
+    ]
   },
   {
     "id": "live_ban_status_cheating_phrasing",
@@ -77,7 +97,11 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "expected_answer": [{"is_banned": false}]
+    "expected_answer": [
+      {
+        "is_banned": false
+      }
+    ]
   },
   {
     "id": "live_phrasing_platform_stated",
@@ -85,7 +109,12 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "expected_answer": [{"rank": 22, "rank_points": 3117}]
+    "expected_answer": [
+      {
+        "rank": 22,
+        "rank_points": 3117
+      }
+    ]
   },
   {
     "id": "live_phrasing_case_insensitive_username",
@@ -93,7 +122,12 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "expected_answer": [{"rank": 22, "rank_points": 3117}]
+    "expected_answer": [
+      {
+        "rank": 22,
+        "rank_points": 3117
+      }
+    ]
   },
   {
     "id": "live_compare_greasyjam_xquiset_rank",
@@ -101,7 +135,14 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "expected_answer": [{"rank_points": 3117}, {"rank_points": 2418}]
+    "expected_answer": [
+      {
+        "rank_points": 3117
+      },
+      {
+        "rank_points": 2418
+      }
+    ]
   },
   {
     "id": "live_compare_greasyjam_xquiset_operator",
@@ -109,7 +150,14 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "expected_answer": [{"kd": 1.15}, {"kd": 1.03}]
+    "expected_answer": [
+      {
+        "kd": 1.15
+      },
+      {
+        "kd": 1.03
+      }
+    ]
   },
   {
     "id": "live_phrasing_casual_record",
@@ -117,7 +165,10 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "required_fields": {"wins": "number", "losses": "number"},
+    "required_fields": {
+      "wins": "number",
+      "losses": "number"
+    },
     "notes": "Ambiguous between ranked/casual board -- kept structural rather than exact, since either is a defensible interpretation"
   },
   {
@@ -128,10 +179,19 @@
     "expect_error": false,
     "check_evaluation": true,
     "expected_scores": {
-      "attacker": {"operator": "Ram", "total": 57.55},
-      "defender": {"operator": "Thorn", "total": 61.26}
+      "attacker": {
+        "operator": "Ram",
+        "total": 57.55
+      },
+      "defender": {
+        "operator": "Thorn",
+        "total": 61.26
+      }
     },
-    "explanation_must_mention": ["Ram", "Thorn"],
+    "explanation_must_mention": [
+      "Ram",
+      "Thorn"
+    ],
     "notes": "Resolved via the Siege Coach Impact Score, split by side since Attacker and Defender operators play fundamentally different roles. 'Best' means the highest-scoring operator among the player's 10 most-played operators on each side. Entry Success Rate is excluded from the Defender formula (it's an attacker-framed metric). Expected values hand-verified against the frozen GreasyJam fixture and agent/evaluation.py's formula."
   },
   {
@@ -142,10 +202,19 @@
     "expect_error": false,
     "check_evaluation": true,
     "expected_scores": {
-      "attacker": {"operator": "Deimos", "total": 36.89},
-      "defender": {"operator": "Caveira", "total": 51.44}
+      "attacker": {
+        "operator": "Deimos",
+        "total": 36.89
+      },
+      "defender": {
+        "operator": "Caveira",
+        "total": 51.44
+      }
     },
-    "explanation_must_mention": ["Deimos", "Caveira"],
+    "explanation_must_mention": [
+      "Deimos",
+      "Caveira"
+    ],
     "notes": "Resolved via Impact Score, split by side -- 'weakness' means the lowest-scoring operator among the player's 10 most-played operators on each side (see live_best_operator_greasyjam's notes for the side-split rationale)."
   },
   {
@@ -156,10 +225,19 @@
     "expect_error": false,
     "check_evaluation": true,
     "expected_scores": {
-      "attacker": {"operator": "Ram", "total": 57.55},
-      "defender": {"operator": "Thorn", "total": 61.26}
+      "attacker": {
+        "operator": "Ram",
+        "total": 57.55
+      },
+      "defender": {
+        "operator": "Thorn",
+        "total": 61.26
+      }
     },
-    "explanation_must_mention": ["Ram", "Thorn"],
+    "explanation_must_mention": [
+      "Ram",
+      "Thorn"
+    ],
     "notes": "'Main' is interpreted as recommending the player's strongest-performing operator on each side by Impact Score (same resolution as 'best' -- see live_best_operator_greasyjam's notes)."
   },
   {
@@ -169,9 +247,17 @@
     "expected_intent": "live_player",
     "expect_error": false,
     "check_evaluation": true,
-    "expected_scores": {"operator": "Ace", "total": 54.43, "low_sample": false},
-    "required_score_fields": {"components": "object"},
-    "explanation_must_mention": ["Ace"],
+    "expected_scores": {
+      "operator": "Ace",
+      "total": 54.43,
+      "low_sample": false
+    },
+    "required_score_fields": {
+      "components": "object"
+    },
+    "explanation_must_mention": [
+      "Ace"
+    ],
     "notes": "Direct single-operator score request. Expected total hand-verified against the real fixture and agent/evaluation.py's formula (see tests/test_evaluation.py's ACE_ROW case)."
   },
   {
@@ -181,7 +267,11 @@
     "expected_intent": "live_player",
     "expect_error": false,
     "check_evaluation": true,
-    "expected_scores": {"operator": "Maverick", "total": 26.49, "low_sample": true},
+    "expected_scores": {
+      "operator": "Maverick",
+      "total": 26.49,
+      "low_sample": true
+    },
     "required_score_fields": {},
     "notes": "Maverick has 19 rounds played (< the 20-round sample-size gate), so low_sample must be true and the explanation should caveat the small sample size rather than presenting the score with full confidence."
   },
@@ -192,9 +282,17 @@
     "expected_intent": "live_player",
     "expect_error": false,
     "check_evaluation": true,
-    "expected_scores": {"operator": "Ram", "total": 57.55},
-    "required_score_fields": {"total": "number", "operator": "string"},
-    "explanation_must_mention": ["Ram"],
+    "expected_scores": {
+      "operator": "Ram",
+      "total": 57.55
+    },
+    "required_score_fields": {
+      "total": "number",
+      "operator": "string"
+    },
+    "explanation_must_mention": [
+      "Ram"
+    ],
     "notes": "A question naming a specific side gets a single flat answer (same shape as a named-operator question), not the both-sides shape."
   },
   {
@@ -204,9 +302,17 @@
     "expected_intent": "live_player",
     "expect_error": false,
     "check_evaluation": true,
-    "expected_scores": {"operator": "Thorn", "total": 61.26, "low_sample": false},
-    "required_score_fields": {"components": "object"},
-    "explanation_must_mention": ["Thorn"],
+    "expected_scores": {
+      "operator": "Thorn",
+      "total": 61.26,
+      "low_sample": false
+    },
+    "required_score_fields": {
+      "components": "object"
+    },
+    "explanation_must_mention": [
+      "Thorn"
+    ],
     "notes": "Confirms Entry Success Rate is excluded for a named Defender operator end-to-end, not just in unit tests."
   },
   {
@@ -215,7 +321,11 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "required_fields": {"season": "number", "kd_ratio": "number", "rank_points": "number"},
+    "required_fields": {
+      "season": "number",
+      "kd_ratio": "number",
+      "rank_points": "number"
+    },
     "notes": "Real season_history data is messy (60+ segments per player, mixed gamemodes/session types, some null season fields) -- kept structural rather than pinning an exact full-list answer"
   },
   {
@@ -224,7 +334,10 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "required_fields": {"season": "number", "rank_points": "number"}
+    "required_fields": {
+      "season": "number",
+      "rank_points": "number"
+    }
   },
   {
     "id": "live_season_playlist_quickmatch",
@@ -232,7 +345,13 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "expected_answer": [{"season": 42, "kd_ratio": 1.16793893129771, "matches_played": 168}],
+    "expected_answer": [
+      {
+        "season": 42,
+        "kd_ratio": 1.16793893129771,
+        "matches_played": 168
+      }
+    ],
     "notes": "v3.17 playlist filtering: 'casual' must normalize to quick-match and filter to those rows. The pinned row is the fixture's newest quick-match segment; its kd_ratio/matches_played values exist in NO ranked row, so a broken filter (ranked default leaking through) fails this case. rank_points is deliberately not pinned -- quick-match rows carry null there."
   },
   {
@@ -241,7 +360,13 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "expected_answer": [{"season": 42, "kd_ratio": 1.0483870967741935, "rank_points": 3117}],
+    "expected_answer": [
+      {
+        "season": 42,
+        "kd_ratio": 1.0483870967741935,
+        "rank_points": 3117
+      }
+    ],
     "notes": "v3.17 ranked default: no playlist named, so DEFAULT_SEASON_PLAYLIST must apply. Same question as the structural live_season_history_greasyjam case, but pinning the newest ranked segment's exact values -- the structural case never checked WHICH playlist came back."
   },
   {
@@ -250,7 +375,203 @@
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
-    "expected_answer": [{"season": 38, "kd_ratio": 1.3333333333333333}],
+    "expected_answer": [
+      {
+        "season": 38,
+        "kd_ratio": 1.3333333333333333
+      }
+    ],
     "notes": "v3.17 rare-playlist extraction: 'dual front' must normalize to dual-front. Replaces the spec's zero-row error case -- planning verified every normalizable playlist has fixture segments, so the honest-error path is unreachable here (it stays covered by tests/test_agent_season_playlist.py). The fixture has exactly 2 dual-front segments; S38's kd_ratio appears in no other playlist's rows."
+  },
+  {
+    "id": "live_match_history_last3",
+    "question": "How did GreasyJam do in their last 3 matches?",
+    "mode": "local_db",
+    "expected_intent": "live_player",
+    "expected_source": "replay_match_history",
+    "expect_error": false,
+    "seed_sql": "SELECT map, kills, deaths FROM replay_match_player_summary WHERE LOWER(username) = LOWER('GreasyJam') ORDER BY played_at DESC LIMIT 3",
+    "notes": "v3.18: 'last N matches' must route to local replay data (source assertion), return exactly 3 rows (--seed writes expected_row_count), and match the view's ground truth. Rows come straight from get_match_history() with no LLM shaping, so exact matching is safe.",
+    "expected_answer": [
+      {
+        "map": "Club House (Y10)",
+        "kills": 2,
+        "deaths": 2
+      },
+      {
+        "map": "Oregon",
+        "kills": 0,
+        "deaths": 1
+      },
+      {
+        "map": "Unknown(409325881472)",
+        "kills": 2,
+        "deaths": 3
+      }
+    ],
+    "expected_row_count": 3
+  },
+  {
+    "id": "live_match_history_quickmatch_filter",
+    "question": "How did GreasyJam's quick match games go?",
+    "mode": "local_db",
+    "expected_intent": "live_player",
+    "expected_source": "replay_match_history",
+    "expect_error": false,
+    "seed_sql": "SELECT map, kills, deaths FROM replay_match_player_summary WHERE LOWER(username) = LOWER('GreasyJam') AND mode ILIKE '%quick%' ORDER BY played_at DESC",
+    "notes": "v3.18 mode filter. Uses quick-match (matches the DB's 'QuickMatchBomb' mode label via MODE_PATTERNS['quick-match'] = '%quick%') instead of the spec's 'ranked' example -- the local DB has no ranked-mode replays, which would seed empty ground truth. If the router extracts a spurious match_count from this phrasing, the row-count check fails; adjust phrasing once if needed and note it.",
+    "expected_answer": [
+      {
+        "map": "Oregon",
+        "kills": 0,
+        "deaths": 1
+      },
+      {
+        "map": "Unknown(409325881472)",
+        "kills": 2,
+        "deaths": 3
+      },
+      {
+        "map": "Chalet",
+        "kills": 0,
+        "deaths": 2
+      },
+      {
+        "map": "Tower",
+        "kills": 0,
+        "deaths": 2
+      },
+      {
+        "map": "Border (Y10)",
+        "kills": 0,
+        "deaths": 1
+      },
+      {
+        "map": "Oregon",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "Border (Y10)",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "Coastline",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "Unknown(408127340483)",
+        "kills": 2,
+        "deaths": 0
+      },
+      {
+        "map": "Bank (Y10)",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "Favela",
+        "kills": 0,
+        "deaths": 1
+      }
+    ],
+    "expected_row_count": 11
+  },
+  {
+    "id": "live_match_history_all",
+    "question": "Show me all of GreasyJam's ingested matches.",
+    "mode": "local_db",
+    "expected_intent": "live_player",
+    "expected_source": "replay_match_history",
+    "expect_error": false,
+    "seed_sql": "SELECT map, kills, deaths FROM replay_match_player_summary WHERE LOWER(username) = LOWER('GreasyJam') ORDER BY played_at DESC",
+    "notes": "v3.18: no N named -> all ingested matches for the player (12 at seeding time; --seed keeps the count current).",
+    "expected_answer": [
+      {
+        "map": "Club House (Y10)",
+        "kills": 2,
+        "deaths": 2
+      },
+      {
+        "map": "Oregon",
+        "kills": 0,
+        "deaths": 1
+      },
+      {
+        "map": "Unknown(409325881472)",
+        "kills": 2,
+        "deaths": 3
+      },
+      {
+        "map": "Chalet",
+        "kills": 0,
+        "deaths": 2
+      },
+      {
+        "map": "Tower",
+        "kills": 0,
+        "deaths": 2
+      },
+      {
+        "map": "Border (Y10)",
+        "kills": 0,
+        "deaths": 1
+      },
+      {
+        "map": "Oregon",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "Border (Y10)",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "Coastline",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "Unknown(408127340483)",
+        "kills": 2,
+        "deaths": 0
+      },
+      {
+        "map": "Bank (Y10)",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "Favela",
+        "kills": 0,
+        "deaths": 1
+      }
+    ],
+    "expected_row_count": 12
+  },
+  {
+    "id": "live_match_history_two_players_error",
+    "question": "Compare GreasyJam's and Xquiset's last 3 matches.",
+    "mode": "local_db",
+    "expected_intent": "live_player",
+    "expected_source": "replay_match_history",
+    "expect_error": true,
+    "error_contains": "one player at a time",
+    "notes": "v3.18 single-player guard: answer_match_history refuses multi-player questions rather than guessing. No seed_sql -- error cases have no ground-truth rows."
+  },
+  {
+    "id": "live_match_history_vs_season_routing",
+    "question": "Is GreasyJam improving this season?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "required_fields": {
+      "season": "number",
+      "rank_points": "number"
+    },
+    "notes": "v3.18 routing discrimination: a season-trend phrasing must stay on season_history (source 'live', season-shaped rows), not misfire into match_history -- the exact boundary the v3.18 classification prompt draws. Snapshot mode: a misroute to match_history would also fail loudly because no fixtures are mocked for it."
   }
 ]
