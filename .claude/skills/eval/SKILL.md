@@ -1,0 +1,43 @@
+---
+name: eval
+description: Use when running the Siege Coach eval suite, checking the current eval score, or diagnosing failing/erroring eval cases in eval/cases.json or eval/live_cases.json.
+---
+
+# Eval
+
+## Overview
+
+Siege Coach has three eval suites, all run from the project venv at `venv/` (the system Python's `psycopg2` fails with a DLL load error — it's missing the native Postgres client libs the venv has):
+
+| Suite | Command | Covers |
+|---|---|---|
+| SQL eval | `source venv/Scripts/activate && python eval/run_eval.py` | Text-to-SQL cases in `eval/cases.json` |
+| Live smoke | `source venv/Scripts/activate && python eval/run_live_smoke.py` | Live-player path (`router.py` / `live_stats.py` / `live_client.py`) in `eval/live_cases.json` |
+| API eval | `source venv/Scripts/activate && python eval/run_api_eval.py` | FastAPI endpoints (`agent/server.py`) in `eval/api_cases.json` -- TestClient in-process, all external boundaries mocked |
+
+All three print a `PASS`/`FAIL: <reason>` line per case, a final score line, and save a timestamped JSON to `eval/results/`.
+
+## When to run which
+
+- Changed SQL generation, `agent/agent.py`, or `eval/cases.json` → run the SQL eval.
+- Changed `agent/router.py`, `agent/live_stats.py`, `agent/live_client.py`, or `eval/live_cases.json` → run live smoke.
+- Changed `agent/server.py` or `eval/api_cases.json` → run the API eval.
+- Unsure, or wrapping up a phase → run all three.
+- Only pass `--live` (real API canary cases) if the user explicitly asks — it spends real r6data quota.
+- `--seed` on `run_eval.py` recomputes ground-truth `expected_answer` from `expected_sql` — safe to rerun, but only needed when a case's SQL or the underlying data changed.
+- `--seed` on `run_live_smoke.py` re-seeds `local_db` (match-history) cases from the local replay tables — re-run it after ingesting new replays, then re-run the suite.
+
+## Procedure
+
+1. Run the relevant command(s) above.
+2. Report the score line verbatim.
+3. For every `FAIL` or `ERROR` case: state the case id, question, and the specific mismatch (expected vs. `agent_rows`/`agent_scores`/`agent_error`/`agent_explanation` from the printed output or the saved results JSON) with a one-line root-cause hypothesis.
+4. Stop there. Per this project's "explain before doing" rule, propose the fix and let the user confirm before editing code — this skill diagnoses, it doesn't auto-fix.
+5. Only touch `CHANGELOG.md` if this run is closing out a phase/version (per CLAUDE.md), not after every ad hoc run.
+
+## Common mistakes
+
+- Running `--live` by default — burns real API quota for canary cases that exist to catch API drift, not everyday regressions.
+- Treating a `SKIP` (no `expected_answer` yet) as a failure — it means `--seed` hasn't been run for that case.
+- Fixing code immediately on a FAIL instead of reporting root cause first and waiting for confirmation.
+- Running with the system Python instead of the venv — `import psycopg2` fails with `ImportError: DLL load failed while importing _psycopg` before any case runs.
