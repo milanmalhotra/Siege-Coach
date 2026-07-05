@@ -1,0 +1,26 @@
+[
+  {
+    "id": "api_setup_bad_gamertag",
+    "scenario": "setup_validation",
+    "gamertag": "nosuchplayer12345", "gamertag_valid": false,
+    "replay_dir": "C:/fake/replays", "folder_valid": true,
+    "expected_response": {"ok": false, "errors": {"gamertag": "Gamertag not found on Ubisoft servers", "replay_dir": null}},
+    "notes": "Field-level error with the mockups' exact copy; the valid folder must NOT be flagged."
+  },
+  {
+    "id": "api_setup_bad_folder",
+    "scenario": "setup_validation",
+    "gamertag": "GreasyJam", "gamertag_valid": true,
+    "replay_dir": "C:/does/not/exist", "folder_valid": false,
+    "expected_response": {"ok": false, "errors": {"gamertag": null, "replay_dir": "Folder not found or contains no .rec files"}},
+    "notes": "Folder error alone; the valid gamertag must NOT be flagged."
+  },
+  {
+    "id": "api_setup_both_bad",
+    "scenario": "setup_validation",
+    "gamertag": "nosuchplayer12345", "gamertag_valid": false,
+    "replay_dir": "C:/does/not/exist", "folder_valid": false,
+    "expected_response": {"ok": false, "errors": {"gamertag": "Gamertag not found on Ubisoft servers", "replay_dir": "Folder not found or contains no .rec files"}},
+    "notes": "Both errors reported together in one response -- the UI shows them independently."
+  }
+]
