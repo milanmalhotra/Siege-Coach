@@ -22,16 +22,39 @@ Usage:
 
 import argparse
 import json
+import os
 import sys
+from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
 from typing import List, Dict, Tuple
 from unittest.mock import patch
 
+import psycopg2
+import psycopg2.extras
+from dotenv import load_dotenv
+
+load_dotenv()
+
 ROOT = Path(__file__).parent.parent
 CASES_PATH = ROOT / "eval" / "live_cases.json"
 RESULTS_DIR = ROOT / "eval" / "results"
 FIXTURES_DIR = ROOT / "eval" / "live_fixtures"
+
+
+def get_conn():
+    url = os.getenv("DATABASE_URL", "postgresql://localhost/siege_coach")
+    return psycopg2.connect(url)
+
+
+def run_sql(sql: str) -> List[Dict]:
+    conn = get_conn()
+    try:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute(sql)
+        return [dict(r) for r in cur.fetchall()]
+    finally:
+        conn.close()
 
 TYPE_CHECKS = {
     "string": lambda v: isinstance(v, str),
@@ -203,6 +226,56 @@ def run_snapshot_cases(cases: List[dict], answer) -> List[dict]:
         return [_run_one(case, answer) for case in cases]
 
 
+def _raise_no_api(*args, **kwargs):
+    raise AssertionError(
+        "local_db case attempted a live API call -- these cases must be 100% local Postgres")
+
+
+def run_local_db_cases(cases: List[dict], answer) -> List[dict]:
+    """Runs cases against the real local replay tables. No fixtures are involved, but every
+    live_client fetcher is patched to raise, turning 'match history never touches the external
+    API' from a docstring into a hard eval assertion. Cases whose ground truth hasn't been
+    seeded yet (seed_sql present, expected_answer absent) are reported as skipped, mirroring
+    run_eval.py's SKIP semantics."""
+    sys.path.insert(0, str(ROOT / "agent"))
+    import live_client
+
+    fetcher_names = ["fetch_stats", "fetch_operator_stats", "fetch_account_info",
+                     "fetch_is_banned", "fetch_seasons_stats"]
+    results = []
+    with ExitStack() as stack:
+        for name in fetcher_names:
+            stack.enter_context(patch.object(live_client, name, _raise_no_api))
+        for case in cases:
+            if case.get("seed_sql") and case.get("expected_answer") is None:
+                print(f"  [{case['id']}] SKIP -- no expected_answer (run --seed first)")
+                results.append({**case, "status": "skipped"})
+                continue
+            results.append(_run_one(case, answer))
+    return results
+
+
+def seed_local_db_cases():
+    """Fills expected_answer/expected_row_count for every local_db case by running its
+    hand-written seed_sql (independent ground truth -- never derived from
+    get_match_history() itself). Re-run after ingesting new replays."""
+    cases = json.loads(CASES_PATH.read_text())
+    updated = 0
+    for case in cases:
+        if case.get("mode") != "local_db" or not case.get("seed_sql"):
+            continue
+        try:
+            rows = run_sql(case["seed_sql"])
+            case["expected_answer"] = rows
+            case["expected_row_count"] = len(rows)
+            updated += 1
+            print(f"  [{case['id']}] -> {len(rows)} row(s)")
+        except Exception as e:
+            print(f"  [{case['id']}] ERROR: {e}")
+    CASES_PATH.write_text(json.dumps(cases, indent=2, default=str))
+    print(f"\nSeeded {updated} local_db case(s) into {CASES_PATH}")
+
+
 def _run_one(case: dict, answer) -> dict:
     cid = case["id"]
     print(f"  [{cid}] {case['question'][:60]}...", end=" ", flush=True)
@@ -234,19 +307,22 @@ def run_live_smoke(include_canary: bool):
     all_cases = json.loads(CASES_PATH.read_text())
     no_api_cases = [c for c in all_cases if c.get("mode") is None]
     snapshot_cases = [c for c in all_cases if c.get("mode") == "snapshot"]
+    local_db_cases = [c for c in all_cases if c.get("mode") == "local_db"]
     canary_cases = [c for c in all_cases if c.get("mode") == "canary"]
 
     results = []
     results.extend(_run_one(c, answer) for c in no_api_cases)
     results.extend(run_snapshot_cases(snapshot_cases, answer))
+    results.extend(run_local_db_cases(local_db_cases, answer))
 
     if include_canary:
         results.extend(_run_one(c, answer) for c in canary_cases)
     else:
         print(f"  (skipping {len(canary_cases)} canary case(s) -- pass --live to include them)")
 
-    passed = sum(1 for r in results if r["status"] == "PASS")
-    total = len(results)
+    scored = [r for r in results if r["status"] != "skipped"]
+    passed = sum(1 for r in scored if r["status"] == "PASS")
+    total = len(scored)
     score = f"{passed}/{total} ({100*passed//total if total else 0}%)"
     print(f"\nLive smoke score: {score}")
 
@@ -261,7 +337,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--live", action="store_true",
                          help="Also run the real-API canary cases (costs r6data quota)")
+    parser.add_argument("--seed", action="store_true",
+                        help="Populate expected_answer for local_db cases from their seed_sql")
     args = parser.parse_args()
+    if args.seed:
+        print("Seeding local_db expected answers from database...")
+        seed_local_db_cases()
+        return
     run_live_smoke(include_canary=args.live)
 
 
