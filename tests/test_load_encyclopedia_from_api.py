@@ -86,3 +86,24 @@ def test_map_weapon_row():
         "Flash Hider; Compensator; Muzzle Brake; Suppressor",
         "Vertical Grip; Angled Grip; Horizontal Grip",
     )
+
+
+def test_map_map_row():
+    api_row = {
+        "name": "Favela",
+        "location": "Rio de Janeiro, Brazil",
+        "releaseDate": "2016-05-24",
+        "playlists": "Quick Match, Standard, Ranked",
+        "mapReworked": "June 2021",
+    }
+    row = enc_loader._map_map_row(api_row)
+    assert row == (
+        "Favela", "favela", "Rio de Janeiro, Brazil", "2016-05-24",
+        "Quick Match, Standard, Ranked", "June 2021",
+    )
+
+
+def test_bartlett_university_override_row():
+    row = enc_loader.BARTLETT_UNIVERSITY_ROW
+    assert row[0] == "Bartlett University"
+    assert row[1] == "bartlettuniversity"

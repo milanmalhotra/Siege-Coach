@@ -180,3 +180,52 @@ def load_weapons_and_junction(cur):
             junction_rows,
         )
     print(f"  operator_weapons: {len(junction_rows)} rows")
+
+
+def _map_map_row(api_row):
+    name = api_row["name"].strip()
+    return (
+        name,
+        normalize_name(name),
+        api_row.get("location") or None,
+        api_row.get("releaseDate") or None,
+        api_row.get("playlists") or None,
+        api_row.get("mapReworked") or None,
+    )
+
+
+# Bartlett University is retired -- absent from both the old Kaggle CSV and the live r6data
+# API, since no live source will ever return a map that isn't in the current game. It's real
+# 2017 ranked-dump data (252,247 rows in datadump_s5-000.csv tagged BARTLETT_U.) that would
+# otherwise be permanently excluded from every map-joined historical query. Values from public
+# R6 Siege wiki/Liquipedia knowledge, format matched to other launch maps already in the table
+# (see House/Bank/Clubhouse's release_date "Base game (December 2015)" convention).
+BARTLETT_UNIVERSITY_ROW = (
+    "Bartlett University",
+    "bartlettuniversity",
+    "Cambridge, Massachusetts",
+    "Base game (December 2015)",
+    "Quick Match, Standard, Ranked",
+    "December 2016",
+)
+
+
+def load_maps(cur):
+    api_rows = _r6_get("maps")
+    rows = [_map_map_row(r) for r in api_rows]
+    rows.append(BARTLETT_UNIVERSITY_ROW)
+    psycopg2.extras.execute_values(
+        cur,
+        """
+        INSERT INTO maps (name, safename, location, release_date, playlists, map_reworked)
+        VALUES %s
+        ON CONFLICT (safename) DO UPDATE SET
+            name = EXCLUDED.name,
+            location = EXCLUDED.location,
+            release_date = EXCLUDED.release_date,
+            playlists = EXCLUDED.playlists,
+            map_reworked = EXCLUDED.map_reworked
+        """,
+        rows,
+    )
+    print(f"  maps: {len(rows)} rows")
