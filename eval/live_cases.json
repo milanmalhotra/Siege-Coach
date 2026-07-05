@@ -573,5 +573,52 @@
       "rank_points": "number"
     },
     "notes": "v3.18 routing discrimination: a season-trend phrasing must stay on season_history (source 'live', season-shaped rows), not misfire into match_history -- the exact boundary the v3.18 classification prompt draws. Snapshot mode: a misroute to match_history would also fail loudly because no fixtures are mocked for it."
+  },
+  {
+    "id": "live_my_kd_with_default_username",
+    "question": "What's my K/D?",
+    "mode": "snapshot",
+    "default_username": "GreasyJam",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "required_fields": {
+      "kills": "number",
+      "deaths": "number"
+    },
+    "notes": "v3.19 backfill: the exact question that live_my_kd_no_identity expects to ERROR without an identity must SUCCEED when the chat UI's signed-in gamertag backfills the router's empty usernames. That error case stays untouched -- the pair documents the contract from both sides."
+  },
+  {
+    "id": "live_my_last_match_backfill",
+    "question": "How did I do in my last match?",
+    "mode": "local_db",
+    "default_username": "GreasyJam",
+    "expected_intent": "live_player",
+    "expected_source": "replay_match_history",
+    "expect_error": false,
+    "seed_sql": "SELECT map, kills, deaths FROM replay_match_player_summary WHERE LOWER(username) = LOWER('GreasyJam') ORDER BY played_at DESC LIMIT 1",
+    "notes": "v3.19's hand-verified end-to-end flow ('How did I do in my last match?' + signed-in gamertag -> replay_match_history), now scored: backfill and match-history routing composed.",
+    "expected_answer": [
+      {
+        "map": "Club House (Y10)",
+        "kills": 2,
+        "deaths": 2
+      }
+    ],
+    "expected_row_count": 1
+  },
+  {
+    "id": "live_named_player_beats_backfill",
+    "question": "What rank is Xquiset?",
+    "mode": "snapshot",
+    "default_username": "GreasyJam",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "expected_answer": [
+      {
+        "rank": 15,
+        "rank_points": 2418
+      }
+    ],
+    "notes": "v3.19 guard: a named player must never be overridden by the signed-in gamertag. rank 15 / 2418 RP is Xquiset's fixture; GreasyJam's is rank 22 / 3117 -- answering for the wrong player fails on exact values. (Rank phrasing, not K/D: normalized stats rows carry kills/deaths, not a kd field, and rank pins have a reliable track record in this suite.)"
   }
 ]
