@@ -33,5 +33,23 @@
     "id": "api_ingest_error_state",
     "scenario": "setup_error",
     "notes": "A dying ingestion thread must surface state 'error' via /api/ingest-status -- the genuinely-reachable error state from v3.19's fix cycle, now scored."
+  },
+  {
+    "id": "api_ask_gamertag_backfill",
+    "scenario": "ask",
+    "question": "What's my K/D?",
+    "gamertag": "GreasyJam",
+    "expected_source": "live",
+    "required_fields": {"kills": "number", "deaths": "number"},
+    "notes": "The v3.19 backfill through the real HTTP layer: AskRequest.gamertag -> answer(default_username=...) -> live stats rows. The live smoke suite pins this at the answer() level; this case proves the HTTP wiring."
+  },
+  {
+    "id": "api_ask_named_player_wins_http",
+    "scenario": "ask",
+    "question": "What rank is Xquiset?",
+    "gamertag": "GreasyJam",
+    "expected_source": "live",
+    "expected_answer": [{"rank": 15, "rank_points": 2418}],
+    "notes": "Named player must beat the signed-in gamertag through the endpoint too -- exact values are Xquiset's fixture (GreasyJam's would be 22/3117)."
   }
 ]

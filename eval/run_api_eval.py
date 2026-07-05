@@ -148,10 +148,43 @@ def run_setup_error(case: dict):
     return True, ""
 
 
+def run_ask(case: dict):
+    """POST /api/ask with the chat UI's signed-in gamertag. live_client is patched to the
+    frozen fixtures and the cache check is bypassed (exactly like run_live_smoke.py's
+    snapshot mode), but the router/backfill/shaping LLM steps all run for real -- through
+    the actual HTTP request path, resolve_followup included (empty history -> zero-LLM skip)."""
+    with patch.object(live_client, "fetch_stats",
+                      lambda u, p, platform_family="pc": _load_fixture(u, "stats")), \
+         patch.object(live_client, "fetch_operator_stats",
+                      lambda u, p: _load_fixture(u, "operator_stats")), \
+         patch.object(live_client, "fetch_account_info",
+                      lambda u, p: _load_fixture(u, "account_info")), \
+         patch.object(live_client, "fetch_is_banned",
+                      lambda u, p: _load_fixture(u, "ban_status")), \
+         patch.object(live_client, "fetch_seasons_stats",
+                      lambda u, p: _load_fixture(u, "season_history")), \
+         patch.object(live_stats, "_get_cached",
+                      lambda username, platform, stat_type: None):
+        resp = client.post("/api/ask", json={
+            "question": case["question"], "gamertag": case.get("gamertag")})
+    result = resp.json()
+    if result.get("source") != case["expected_source"]:
+        return False, f"expected source {case['expected_source']!r}, got {result.get('source')!r}"
+    if result.get("error"):
+        return False, f"unexpected error: {result['error']}"
+    rows = result.get("rows") or []
+    if not rows:
+        return False, "expected at least one row, got none"
+    if case.get("expected_answer") is not None:
+        return check_expected_answer(rows, case["expected_answer"])
+    return check_required_fields(rows, case.get("required_fields", {}))
+
+
 SCENARIOS = {
     "setup_validation": run_setup_validation,
     "setup_flow": run_setup_flow,
     "setup_error": run_setup_error,
+    "ask": run_ask,
 }
 
 
