@@ -10,6 +10,7 @@ Run manually whenever you want to refresh (e.g. after a game balance patch):
 """
 
 import os
+from datetime import datetime
 
 import psycopg2.extras
 import requests
@@ -267,6 +268,18 @@ def _map_season_row(api_row):
     start = api_row.get("start_date") or None
     if start in ("null", "None", ""):
         start = None
+    elif start is not None:
+        # r6data's start_date is already ISO (YYYY-MM-DD) and is passed through unchanged when
+        # valid -- no reformatting of an already-correct date. But live data has shown at least
+        # one malformed value (Y8S2's "2023-30-05", month 30 doesn't exist -- likely an upstream
+        # day/month transposition bug in r6data itself). Rather than let a bad date crash the
+        # whole main() transaction with psycopg2.errors.DatetimeFieldOverflow, null it out and
+        # warn, matching this codebase's convention of live-data paths never raising.
+        try:
+            datetime.strptime(start, "%Y-%m-%d")
+        except ValueError:
+            print(f"  WARNING: season {api_row.get('code')!r} has invalid start_date {start!r}, storing as NULL")
+            start = None
     return (
         api_row["name"],
         api_row.get("map") or None,
@@ -293,3 +306,28 @@ def load_seasons(cur):
         rows,
     )
     print(f"  seasons: {len(rows)} rows")
+
+
+def main():
+    conn = get_conn()
+    conn.autocommit = False
+    cur = conn.cursor()
+    try:
+        print("Refreshing encyclopedia tables from r6data API...")
+        load_operators(cur)
+        load_weapons_and_junction(cur)
+        load_maps(cur)
+        load_ranks(cur)
+        load_seasons(cur)
+        conn.commit()
+        print("Done.")
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cur.close()
+        conn.close()
+
+
+if __name__ == "__main__":
+    main()
