@@ -83,8 +83,65 @@ def run_setup_validation(case: dict):
     return True, ""
 
 
+def run_setup_flow(case: dict):
+    """Happy path + double-start guard in one flow: the fake ingestion blocks on an Event
+    so the 'running' window is deterministic, a second setup call lands inside it, then the
+    fake finishes and the final status must carry its exact counters."""
+    release = threading.Event()
+    sync_calls = []
+
+    def fake_sync(replay_dir, cb):
+        sync_calls.append(replay_dir)
+        cb({"matches_done": 0, "matches_total": 2, "rounds_ingested": 0})
+        release.wait(timeout=5)
+        cb({"matches_done": 2, "matches_total": 2, "rounds_ingested": 18})
+
+    payload = {"gamertag": "GreasyJam", "replay_dir": "C:/fake/replays"}
+    with patch.object(server.live_stats, "get_live_stats", lambda u, p, s: dict(GOOD_STATS)), \
+         patch.object(server.replay_ingest, "scan_match_folders", lambda path: ["fake"]), \
+         patch.object(server.replay_ingest, "sync_replays_with_progress", fake_sync):
+        first = client.post("/api/setup", json=payload).json()
+        if not first["ok"]:
+            return False, f"happy-path setup failed validation: {first}"
+        running = client.get("/api/ingest-status").json()
+        if running["state"] != "running":
+            return False, f"expected state 'running' right after setup, got {running}"
+        second = client.post("/api/setup", json=payload).json()
+        release.set()
+        done = _wait_for_state("done")
+    if len(sync_calls) != 1:
+        return False, f"expected exactly 1 ingestion run despite 2 setup calls, got {len(sync_calls)}"
+    if not second["ok"]:
+        return False, f"second setup call during 'running' reported failure: {second}"
+    if done != case["expected_final_status"]:
+        return False, f"expected final status {case['expected_final_status']}, got {done}"
+    return True, ""
+
+
+def run_setup_error(case: dict):
+    """A dying ingestion must surface state 'error' -- the UI polls this endpoint and must
+    never spin on 'running' forever (the reachable-error-state fix cycle from v3.19)."""
+    def dying_sync(replay_dir, cb):
+        cb({"matches_done": 0, "matches_total": 3, "rounds_ingested": 0})
+        raise RuntimeError("replay parser exploded")
+
+    with patch.object(server.live_stats, "get_live_stats", lambda u, p, s: dict(GOOD_STATS)), \
+         patch.object(server.replay_ingest, "scan_match_folders", lambda path: ["fake"]), \
+         patch.object(server.replay_ingest, "sync_replays_with_progress", dying_sync):
+        resp = client.post("/api/setup", json={
+            "gamertag": "GreasyJam", "replay_dir": "C:/fake/replays"}).json()
+        if not resp["ok"]:
+            return False, f"setup unexpectedly failed validation: {resp}"
+        status = _wait_for_state("error")
+    if status["state"] != "error":
+        return False, f"expected state 'error' after a dying ingestion, got {status}"
+    return True, ""
+
+
 SCENARIOS = {
     "setup_validation": run_setup_validation,
+    "setup_flow": run_setup_flow,
+    "setup_error": run_setup_error,
 }
 
 

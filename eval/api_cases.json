@@ -22,5 +22,16 @@
     "replay_dir": "C:/does/not/exist", "folder_valid": false,
     "expected_response": {"ok": false, "errors": {"gamertag": "Gamertag not found on Ubisoft servers", "replay_dir": "Folder not found or contains no .rec files"}},
     "notes": "Both errors reported together in one response -- the UI shows them independently."
+  },
+  {
+    "id": "api_setup_happy_and_double_start",
+    "scenario": "setup_flow",
+    "expected_final_status": {"state": "done", "matches_done": 2, "matches_total": 2, "rounds_ingested": 18},
+    "notes": "Happy path: running -> done with the fake's exact counters, and a second setup call inside the running window must not start a second ingestion (lock guard)."
+  },
+  {
+    "id": "api_ingest_error_state",
+    "scenario": "setup_error",
+    "notes": "A dying ingestion thread must surface state 'error' via /api/ingest-status -- the genuinely-reachable error state from v3.19's fix cycle, now scored."
   }
 ]
