@@ -52,3 +52,51 @@ def _r6_get(path, params=None):
         raise R6DataCatalogError(r.status_code, r.text)
 
     return r.json()
+
+
+def _map_operator_row(api_row):
+    return (
+        api_row["name"].strip(),
+        api_row["safename"].strip(),
+        api_row.get("realname") or None,
+        api_row.get("birthplace") or None,
+        _safe_int(api_row.get("age")),
+        api_row.get("date_of_birth") or None,
+        api_row.get("season_introduced") or None,
+        _safe_int(api_row.get("health")),
+        _safe_int(api_row.get("speed")),
+        api_row.get("unit") or None,
+        api_row.get("country_code") or None,
+        api_row.get("roles") or [],
+        api_row.get("side") or None,
+    )
+
+
+def load_operators(cur):
+    api_rows = _r6_get("operators")
+    rows = [_map_operator_row(r) for r in api_rows]
+    psycopg2.extras.execute_values(
+        cur,
+        """
+        INSERT INTO operators
+            (name, safename, realname, birthplace, age, date_of_birth,
+             season_introduced, health, speed, unit, country_code, roles, side)
+        VALUES %s
+        ON CONFLICT (safename) DO UPDATE SET
+            name = EXCLUDED.name,
+            realname = EXCLUDED.realname,
+            birthplace = EXCLUDED.birthplace,
+            age = EXCLUDED.age,
+            date_of_birth = EXCLUDED.date_of_birth,
+            season_introduced = EXCLUDED.season_introduced,
+            health = EXCLUDED.health,
+            speed = EXCLUDED.speed,
+            unit = EXCLUDED.unit,
+            country_code = EXCLUDED.country_code,
+            roles = EXCLUDED.roles,
+            side = EXCLUDED.side
+        """,
+        rows,
+        template="(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+    )
+    print(f"  operators: {len(rows)} rows")
