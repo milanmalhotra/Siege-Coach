@@ -100,3 +100,83 @@ def load_operators(cur):
         template="(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
     )
     print(f"  operators: {len(rows)} rows")
+
+
+def _map_weapon_row(api_row):
+    return (
+        api_row["name"].strip(),
+        api_row.get("type") or None,
+        _safe_int(api_row.get("stats_damage")),
+        _safe_int(api_row.get("stats_firerate")),
+        _safe_int(api_row.get("stats_ammo")),
+        _safe_int(api_row.get("stats_maxammo")),
+        _safe_int(api_row.get("stats_difficulty")),
+        api_row.get("scopes") or None,
+        api_row.get("barrels") or None,
+        api_row.get("grips") or None,
+    )
+
+
+def load_weapons_and_junction(cur):
+    api_rows = _r6_get("weapons")
+    weapon_rows = [_map_weapon_row(r) for r in api_rows]
+
+    psycopg2.extras.execute_values(
+        cur,
+        """
+        INSERT INTO weapons
+            (name, type, damage, fire_rate, ammo, max_ammo, difficulty, scopes, barrels, grips)
+        VALUES %s
+        ON CONFLICT (name) DO UPDATE SET
+            type = EXCLUDED.type,
+            damage = EXCLUDED.damage,
+            fire_rate = EXCLUDED.fire_rate,
+            ammo = EXCLUDED.ammo,
+            max_ammo = EXCLUDED.max_ammo,
+            difficulty = EXCLUDED.difficulty,
+            scopes = EXCLUDED.scopes,
+            barrels = EXCLUDED.barrels,
+            grips = EXCLUDED.grips
+        """,
+        weapon_rows,
+    )
+    print(f"  weapons: {len(weapon_rows)} rows")
+
+    op_weapon_pairs = []
+    for r in api_rows:
+        weapon_name = r["name"].strip()
+        for op_name in (r.get("operators") or "").split(";"):
+            op_name = op_name.strip()
+            if op_name:
+                op_weapon_pairs.append((op_name, weapon_name))
+
+    cur.execute("SELECT id, name FROM weapons")
+    weapon_id = {name: wid for wid, name in cur.fetchall()}
+
+    cur.execute("SELECT id, name, safename FROM operators")
+    op_by_name = {}
+    op_by_safe = {}
+    for oid, name, safe in cur.fetchall():
+        op_by_name[name.lower()] = oid
+        op_by_safe[safe.lower()] = oid
+
+    junction_rows = []
+    for op_name, weapon_name in op_weapon_pairs:
+        wid = weapon_id.get(weapon_name)
+        oid = op_by_name.get(op_name.lower()) or op_by_safe.get(op_name.lower())
+        if wid and oid:
+            junction_rows.append((oid, wid))
+
+    # Full resync, not additive: a stale pairing (an operator losing a weapon in a balance
+    # patch) would otherwise never be removed by an upsert, since junction rows have no
+    # non-key columns to update -- a pairing either exists or it doesn't. Safe because every
+    # refresh fetches the complete current weapon catalog, so this always rebuilds from a
+    # full picture, and it runs inside the same transaction as everything else in main().
+    cur.execute("DELETE FROM operator_weapons")
+    if junction_rows:
+        psycopg2.extras.execute_values(
+            cur,
+            "INSERT INTO operator_weapons (operator_id, weapon_id) VALUES %s ON CONFLICT DO NOTHING",
+            junction_rows,
+        )
+    print(f"  operator_weapons: {len(junction_rows)} rows")
