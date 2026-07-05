@@ -225,5 +225,32 @@
     "expected_intent": "live_player",
     "expect_error": false,
     "required_fields": {"season": "number", "rank_points": "number"}
+  },
+  {
+    "id": "live_season_playlist_quickmatch",
+    "question": "How has GreasyJam done in casual over the past few seasons?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "expected_answer": [{"season": 42, "kd_ratio": 1.16793893129771, "matches_played": 168}],
+    "notes": "v3.17 playlist filtering: 'casual' must normalize to quick-match and filter to those rows. The pinned row is the fixture's newest quick-match segment; its kd_ratio/matches_played values exist in NO ranked row, so a broken filter (ranked default leaking through) fails this case. rank_points is deliberately not pinned -- quick-match rows carry null there."
+  },
+  {
+    "id": "live_season_playlist_ranked_default",
+    "question": "How has GreasyJam's rank changed over the past few seasons?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "expected_answer": [{"season": 42, "kd_ratio": 1.0483870967741935, "rank_points": 3117}],
+    "notes": "v3.17 ranked default: no playlist named, so DEFAULT_SEASON_PLAYLIST must apply. Same question as the structural live_season_history_greasyjam case, but pinning the newest ranked segment's exact values -- the structural case never checked WHICH playlist came back."
+  },
+  {
+    "id": "live_season_playlist_dualfront",
+    "question": "How has GreasyJam done in dual front over the past few seasons?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "expected_answer": [{"season": 38, "kd_ratio": 1.3333333333333333}],
+    "notes": "v3.17 rare-playlist extraction: 'dual front' must normalize to dual-front. Replaces the spec's zero-row error case -- planning verified every normalizable playlist has fixture segments, so the honest-error path is unreachable here (it stays covered by tests/test_agent_season_playlist.py). The fixture has exactly 2 dual-front segments; S38's kd_ratio appears in no other playlist's rows."
   }
 ]
