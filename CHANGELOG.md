@@ -1,5 +1,73 @@
 # Changelog
 
+## v3.21 — Encyclopedia Live-API Migration + Ground-Truth Audit Resumption
+**Full test suite: 162/162 backend (144 at v3.20 + 18 new). Historical eval: 49/49 (100%), same
+pass count as v3.20 but now re-seeded against corrected data — see "Why" below for why this is a
+correction, not a regression. Live smoke (33/33) and API eval (7/7) untouched this version.**
+
+### What changed
+- **The five encyclopedia tables (`operators`, `weapons`, `maps`, `ranks`, `seasons`,
+  `operator_weapons`) now source from r6data's live API** (`db/load_encyclopedia_from_api.py`)
+  instead of the static, stale Kaggle CSVs in `r6 encyclopedia/`. `db/load.py` is unchanged and
+  still owns the ranked-dump CSV load — only the encyclopedia side moved. Upserts use
+  `ON CONFLICT (natural key) DO UPDATE`, so refreshing never changes existing row `id`s (the
+  `round_performance` foreign keys depend on that stability). `ranks` needed a new
+  `(name, version)` unique constraint to support this, since the CSV had all six rank-system
+  versions in one file but the API requires six separate calls.
+- **Fixed three map-name mismatches that were silently orphaning `round_performance` rows**,
+  found during this session's ground-truth audit and confirmed to persist even after the API
+  migration (the live API has the same naming as the old CSV for two of the three):
+  - `FAVELAS` (raw ranked-dump code) never matched encyclopedia safename **"Favela"** (singular)
+  - `PLANE` never matched **"Presidential Plane"** — normalize-and-strip doesn't bridge the words
+  - `BARTLETT_U.` has no encyclopedia match at all — Bartlett University is a retired map, absent
+    from both the old CSV and the live API. Fixed with a hand-maintained row inserted directly by
+    the loader, since no live source will ever return it.
+  `db/load.py`'s `resolve_map()` gained a small `MAP_ALIASES` dict keyed on the raw pre-normalized
+  code, checked before the existing `normalize_name()` lookup.
+- **Backfilled 752,714 previously-orphaned `round_performance` rows** (18.8% of the table's ~4M
+  rows) via a one-time migration script (`db/backfill_map_ids.py`) that fills `map_id` from the
+  already-stored `mapname_raw` column now that `maps` has correct entries for all three codes.
+  These rows previously had `map_id IS NULL` and were silently excluded from every map-joined
+  historical query — Favela, Presidential Plane, and Bartlett University rounds simply didn't
+  exist as far as any map-scoped SQL was concerned.
+- **Re-seeded `eval/cases.json`'s `expected_answer` values** (`eval/run_eval.py --seed`) against
+  the corrected database. Of 49 cases, 3 changed: `map_count` (27 → 29: the live API adds
+  "Calypso Casino", missing from the stale CSV, plus the hand-maintained Bartlett University row),
+  `season_total_count` (42 → 43, counting entries with nulled dates as still-present rows), and
+  `map_highest_attacker_winrate` (**Chalet 54.30% → Favela 54.65%** — Favela's ~247K previously-
+  invisible rows turned out to hold the actual highest attacker win rate in the dataset). The other
+  14 encyclopedia-only cases (of 16 total) and the remaining ranked-dump aggregation cases were
+  re-run and confirmed unchanged.
+
+### Why
+The ground-truth audit that opened this session (queued as a follow-up in v3.20's CHANGELOG
+entry) started by re-checking the historical eval's `expected_answer` values against the live
+data, and found the map-name bug above before this migration was even scoped — three whole maps'
+worth of round data (roughly 750K rows) had been silently invisible to every map-joined query
+since the ranked dump was first loaded. Fixing that required correcting the `maps` table itself,
+which made "the encyclopedia data is a stale one-time CSV snapshot" the actual root cause worth
+fixing rather than patching around, since the same staleness (27 vs. the live API's 28 maps, 42
+vs. 43 seasons) was already visible independent of the map-alias bug. Both fixes shipped together
+as one piece of work (design record:
+`docs/superpowers/specs/2026-07-05-encyclopedia-api-migration-design.md`).
+
+Per the house convention established in the season-playlist-split spec: a re-seed that changes
+previously-"passing" eval scores is a **correction surfacing previously-wrong ground truth, not a
+regression**. The historical eval's 49/49 at v3.20 was scoring against silently-wrong data —
+Favela's rows excluded, Bartlett University's ~250K rows invisible, stale map/season counts — so
+the *number* 49/49 is unchanged here, but what it verifies against is now actually correct. The
+one case whose expected answer flipped to a different map name (`map_highest_attacker_winrate`)
+is the clearest evidence this was a real correction, not a no-op re-seed: the old ground truth
+was confidently wrong in a way the eval couldn't have caught on its own.
+
+### Status
+Implemented via `superpowers:subagent-driven-development` on branch `ground-truth-audit` (11
+tasks: catalog HTTP helper, five per-table loaders, the map-alias fix, the Bartlett University
+override, the backfill migration, and this final re-seed/verify task). Full verification at close:
+pytest 162/162, historical eval 49/49 (100%) against corrected ground truth. Live smoke and API
+eval suites untouched — neither one depends on the encyclopedia tables or `round_performance`'s
+map join, so no re-seed was needed there.
+
 ## v3.20 — Eval Expansion (Third Suite + v3.17/v3.18/v3.19 Coverage)
 **Full test suite: 144/144 backend (126 at v3.19 + 18 new). Historical eval: 49/49 (100%). Live
 smoke eval: 33/33 (100%), up from 22/22 — 11 new cases. NEW third suite: API eval 7/7 (100%).**

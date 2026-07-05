@@ -117,7 +117,7 @@
     "expected_sql": "SELECT COUNT(*) AS count FROM maps",
     "expected_answer": [
       {
-        "count": 27
+        "count": 29
       }
     ],
     "notes": "Trivial single-table count"
@@ -267,8 +267,8 @@
     "expected_sql": "SELECT m.name, ROUND(100.0 * SUM(CASE WHEN rp.haswon THEN 1 ELSE 0 END) / COUNT(*), 2) AS win_rate FROM round_performance rp JOIN maps m ON rp.map_id = m.id WHERE rp.role = 'Attacker' GROUP BY m.name ORDER BY win_rate DESC LIMIT 1",
     "expected_answer": [
       {
-        "name": "Chalet",
-        "win_rate": "54.30"
+        "name": "Favela",
+        "win_rate": "54.65"
       }
     ],
     "notes": "Aggregation across all maps to find the extreme value"
@@ -316,7 +316,7 @@
     "expected_sql": "SELECT COUNT(*) AS count FROM seasons",
     "expected_answer": [
       {
-        "count": 42
+        "count": 43
       }
     ],
     "notes": "Trivial single-table count on seasons"
