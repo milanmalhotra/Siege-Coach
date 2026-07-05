@@ -57,6 +57,15 @@ CREATE TABLE IF NOT EXISTS ranks (
     version         TEXT
 );
 
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'ranks_name_version_key'
+    ) THEN
+        ALTER TABLE ranks ADD CONSTRAINT ranks_name_version_key UNIQUE (name, version);
+    END IF;
+END $$;
+
 CREATE TABLE IF NOT EXISTS seasons (
     id              SERIAL PRIMARY KEY,
     name            TEXT NOT NULL,
