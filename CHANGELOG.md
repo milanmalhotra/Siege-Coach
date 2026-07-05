@@ -59,7 +59,13 @@ is NOT built — `replay_engagements` has no positional columns, so it cannot be
 need replay-parser investigation first); browser-visual smoke test left to the project owner
 (Chrome extension unavailable in the implementing session); vitest pinned to `^2.1.9` because
 vitest@4 requires Node ≥20.19 (machine runs 20.10); no eval cases yet for the new endpoints
-(consistent with v3.17/v3.18's flagged follow-up).
+(consistent with v3.17/v3.18's flagged follow-up — three versions of new surface now lack eval
+coverage, worth a dedicated eval-expansion version soon); the UI is uplay/PC-only (`/api/setup`
+never sends a platform — coherent since `.rec` replays are PC-only, but console players can't
+validate). **Security note for 3.5.3b (public demo):** `/api/setup` accepts an arbitrary
+filesystem path and spawns an ingestion thread that can consume r6data upload quota; that is
+acceptable only under the current localhost + CORS posture and MUST be redesigned (plus Host
+validation against DNS rebinding) before any public deployment reuses it.
 
 ## v3.18 — Match History Routing
 **Full test suite: 108/108 (91 at v3.17 + 17 new: 1 schema + 6+3 query function + 2 router +
