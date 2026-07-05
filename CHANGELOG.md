@@ -1,5 +1,66 @@
 # Changelog
 
+## v3.19 — Figma-Designed Chat UI Implementation
+**Full test suite: 126/126 backend (108 at v3.18 + 18 new) + 13/13 frontend vitest. Historical
+eval: 49/49 (100%). Live smoke eval: 22/22 (100%). No regressions.**
+
+### What changed
+- **The frontend is no longer barebones.** `frontend/` now implements the approved Figma mockups
+  ("Siege Coach — Chat UI Mockups", spec: `docs/superpowers/specs/2026-07-04-frontend-mockups-design.md`):
+  welcome screen (gamertag + replay folder inputs with per-field validation errors) → scanning
+  progress state → centered empty-chat state (greeting + example-question chips) → split view
+  (chat column 620px left, visualization panel right) once the first question lands.
+- **Two themes via CSS custom properties** under `:root[data-theme="dark"|"light"]`, toggled from
+  the top bar and persisted to localStorage. Every token hex was extracted from the actual Figma
+  frames via the Figma MCP server; the light palette was derived from the spec's documented
+  dark→light mapping because the file's Clean Light/Foundations pages weren't reachable via MCP
+  at implementation time. Fonts (Rajdhani/Inter/JetBrains Mono) ship as `@fontsource` packages —
+  no CDN dependency.
+- **Deterministic viz panel, no chart library.** A pure mapper (`frontend/src/vizspec.js`, fully
+  unit-tested) turns `answer()` result dicts into card specs: evaluation scores → SVG radar
+  (hand-rolled trig in `radarGeometry.js`, unit-tested) + gauge tiles; row answers → data table
+  always, plus a horizontal bar card when a label column and a varying numeric column exist.
+  The panel shows the most recent answer with visuals; answers without visuals keep the previous
+  panel. This keeps the established "LLM never computes, deterministic code does" contract.
+- **Three backend additions serving the welcome flow:**
+  - `POST /api/setup` — validates the gamertag against r6data (`get_live_stats`) and the replay
+    folder via `scan_match_folders()`, returning field-level errors with the mockups' exact copy;
+    on success starts ONE daemon ingestion thread (lock-guarded against double-start).
+  - `GET /api/ingest-status` — polled progress: `{state: idle|running|done|error, matches_done,
+    matches_total, rounds_ingested}`. The "error" state is genuinely reachable (fix cycle) so a
+    dying ingestion thread can't leave the UI polling "running" forever.
+  - `sync_replays_with_progress(replay_dir, progress_cb)` in `replay_ingest.py` — the existing
+    `sync_replays()` is now a thin wrapper over it; `_ingest_one_folder()` returns the number of
+    round-stat rows inserted. Contracts unchanged (never raises; callback failures swallowed).
+- **`answer()` gained `default_username`** (and `/api/ask` an optional `gamertag` field): when a
+  live_player question names nobody (the router's deliberate `usernames: []` for first-person
+  questions), the chat UI's signed-in gamertag deterministically backfills the classification —
+  no prompt changes, `router.py` untouched, CLI/eval callers unaffected. Verified end-to-end:
+  "How did I do in my last match?" + gamertag routes to `replay_match_history` with narration.
+
+### Why
+Phase 3.5.3a shipped a deliberately unstyled single-view chat; the mockups spec designed its
+replacement and explicitly deferred implementation. This closes that deferral. Design decisions
+already made in the mockup spec (chat left / viz right, two themes, welcome flow with validation
++ scanning) were implemented as designed; the two engineering decisions the spec deferred were
+made here: **no chart library** (the mockup charts are simple enough that hand-rolled SVG + CSS
+matches them exactly with zero new runtime dependencies beyond fonts) and **polled ingestion
+progress** (a background thread + 750ms polling, matching the local-single-user reality).
+
+### Status
+Implemented via `superpowers:subagent-driven-development` on branch `frontend-ui` (12 plan tasks,
+3 fix cycles — reachable error state, welcome-poll race guard, and a test-isolation flake where
+an unmocked success-path test spawned a real ingestion thread that wrote junk rows into the real
+DB and raced later tests — all re-reviewed clean). Verified: 5 consecutive stable full-suite
+runs, both evals unchanged, and an API-level end-to-end smoke (validation errors → happy-path
+setup with an already-ingested folder (zero uploads) → first-person ask via gamertag backfill).
+**Deliberately out of scope / known gaps:** the mockups' map/floorplan "where you die most" card
+is NOT built — `replay_engagements` has no positional columns, so it cannot be data-driven (would
+need replay-parser investigation first); browser-visual smoke test left to the project owner
+(Chrome extension unavailable in the implementing session); vitest pinned to `^2.1.9` because
+vitest@4 requires Node ≥20.19 (machine runs 20.10); no eval cases yet for the new endpoints
+(consistent with v3.17/v3.18's flagged follow-up).
+
 ## v3.18 — Match History Routing
 **Full test suite: 108/108 (91 at v3.17 + 17 new: 1 schema + 6+3 query function + 2 router +
 5 agent wiring). Historical eval: 49/49 (100%). Live smoke eval: 22/22 (100%). No regressions.**
