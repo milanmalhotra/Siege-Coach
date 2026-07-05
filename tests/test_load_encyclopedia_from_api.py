@@ -140,3 +140,26 @@ def test_load_ranks_fetches_all_six_versions(monkeypatch):
 
     assert [c[1]["version"] for c in calls] == ["v1", "v2", "v3", "v4", "v5", "v6"]
     assert len(fake_execute_values_calls[0]) == 6  # one row per version from the fake
+
+
+def test_map_season_row():
+    # r6data's start_date is already ISO (YYYY-MM-DD) -- unlike the old CSV's "%Y-%d-%m"
+    # format, this needs no reformatting. Confirmed live: Black Ice's "2016-02-02" matches
+    # its real-world Feb 2, 2016 release with no transformation.
+    api_row = {
+        "name": "Black Ice",
+        "map": "Yacht",
+        "operators": "Frost and Buck",
+        "weapons": ["C8-SFW", "CAMRS"],
+        "description": "Operation Black Ice...",
+        "code": "Y1S1",
+        "start_date": "2016-02-02",
+    }
+    row = enc_loader._map_season_row(api_row)
+    assert row == ("Black Ice", "Yacht", "Operation Black Ice...", "Y1S1", "2016-02-02")
+
+
+def test_map_season_row_handles_none_start_date():
+    api_row = {"name": "Default", "map": "None", "description": "None", "code": "Y0S0", "start_date": "None"}
+    row = enc_loader._map_season_row(api_row)
+    assert row[4] is None
