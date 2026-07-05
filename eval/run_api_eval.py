@@ -89,6 +89,7 @@ def run_setup_flow(case: dict):
     fake finishes and the final status must carry its exact counters."""
     release = threading.Event()
     sync_calls = []
+    done = None  # set inside try on the happy path; used in finally to avoid a double-wait
 
     def fake_sync(replay_dir, cb):
         sync_calls.append(replay_dir)
@@ -100,15 +101,24 @@ def run_setup_flow(case: dict):
     with patch.object(server.live_stats, "get_live_stats", lambda u, p, s: dict(GOOD_STATS)), \
          patch.object(server.replay_ingest, "scan_match_folders", lambda path: ["fake"]), \
          patch.object(server.replay_ingest, "sync_replays_with_progress", fake_sync):
-        first = client.post("/api/setup", json=payload).json()
-        if not first["ok"]:
-            return False, f"happy-path setup failed validation: {first}"
-        running = client.get("/api/ingest-status").json()
-        if running["state"] != "running":
-            return False, f"expected state 'running' right after setup, got {running}"
-        second = client.post("/api/setup", json=payload).json()
-        release.set()
-        done = _wait_for_state("done")
+        try:
+            first = client.post("/api/setup", json=payload).json()
+            if not first["ok"]:
+                return False, f"happy-path setup failed validation: {first}"
+            running = client.get("/api/ingest-status").json()
+            if running["state"] != "running":
+                return False, f"expected state 'running' right after setup, got {running}"
+            second = client.post("/api/setup", json=payload).json()
+            release.set()
+            done = _wait_for_state("done")
+        finally:
+            # No matter which path above returned (or raised), make sure the fake's
+            # daemon thread is unblocked and has finished mutating _INGEST_STATE
+            # before the next case starts -- otherwise it can land mid-flight and
+            # pollute a later case (the finding this fix addresses).
+            release.set()
+            if done is None:
+                _wait_for_state("done", timeout_s=2.0)
     if len(sync_calls) != 1:
         return False, f"expected exactly 1 ingestion run despite 2 setup calls, got {len(sync_calls)}"
     if not second["ok"]:
