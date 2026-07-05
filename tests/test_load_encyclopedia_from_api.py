@@ -63,3 +63,26 @@ def test_map_operator_row():
         "Ash", "ash", "Eliza Cohen", "Jerusalem, Israel", 33, "December 24th", "Y0S0",
         1, 3, "SWAT", "US", ["Disable", "Flank", "Front Line", "Soft Breach"], "attacker",
     )
+
+
+def test_map_weapon_row():
+    api_row = {
+        "name": "AK-12",
+        "type": "Assault Rifle",
+        "stats_damage": 40,
+        "stats_firerate": 850,
+        "stats_ammo": 30,
+        "stats_maxammo": 181,
+        "stats_difficulty": 3,
+        "scopes": "Magnified A; Magnified B; Iron Sight",
+        "barrels": "Flash Hider; Compensator; Muzzle Brake; Suppressor",
+        "grips": "Vertical Grip; Angled Grip; Horizontal Grip",
+        "operators": "Fuze; Ace",
+    }
+    row = enc_loader._map_weapon_row(api_row)
+    assert row == (
+        "AK-12", "Assault Rifle", 40, 850, 30, 181, 3,
+        "Magnified A; Magnified B; Iron Sight",
+        "Flash Hider; Compensator; Muzzle Brake; Suppressor",
+        "Vertical Grip; Angled Grip; Horizontal Grip",
+    )
