@@ -163,3 +163,22 @@ def test_map_season_row_handles_none_start_date():
     api_row = {"name": "Default", "map": "None", "description": "None", "code": "Y0S0", "start_date": "None"}
     row = enc_loader._map_season_row(api_row)
     assert row[4] is None
+
+
+def test_map_season_row_nulls_invalid_start_date(capsys):
+    # Live r6data bug observed 2026-07-05: Y8S2's start_date came back as "2023-30-05" --
+    # month 30 doesn't exist, likely an upstream day/month transposition. This must not raise
+    # or reach Postgres as-is (it previously crashed the whole main() transaction with
+    # psycopg2.errors.DatetimeFieldOverflow) -- it should be nulled out with a warning printed.
+    api_row = {
+        "name": "Operation Solar Raid",
+        "map": None,
+        "description": "New game modes like Headshots and Golden Gun!",
+        "code": "Y8S2",
+        "start_date": "2023-30-05",
+    }
+    row = enc_loader._map_season_row(api_row)
+    assert row == ("Operation Solar Raid", None, "New game modes like Headshots and Golden Gun!", "Y8S2", None)
+    captured = capsys.readouterr()
+    assert "Y8S2" in captured.out
+    assert "2023-30-05" in captured.out
