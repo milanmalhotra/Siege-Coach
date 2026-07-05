@@ -39,3 +39,27 @@ def test_r6_get_raises_without_api_key(monkeypatch):
         assert False, "expected RuntimeError"
     except RuntimeError as e:
         assert "R6DATA_API_KEY" in str(e)
+
+
+def test_map_operator_row():
+    api_row = {
+        "name": "Ash",
+        "safename": "ash",
+        "realname": "Eliza Cohen",
+        "birthplace": "Jerusalem, Israel",
+        "age": "33",
+        "date_of_birth": "December 24th",
+        "season_introduced": "Y0S0",
+        "health": 1,
+        "speed": "3",
+        "unit": "SWAT",
+        "country_code": "US",
+        "roles": ["Disable", "Flank", "Front Line", "Soft Breach"],
+        "side": "attacker",
+        "icon_url": "https://r6data.eu/assets/img/operators/ash.png",
+    }
+    row = enc_loader._map_operator_row(api_row)
+    assert row == (
+        "Ash", "ash", "Eliza Cohen", "Jerusalem, Israel", 33, "December 24th", "Y0S0",
+        1, 3, "SWAT", "US", ["Disable", "Flank", "Front Line", "Soft Breach"], "attacker",
+    )
