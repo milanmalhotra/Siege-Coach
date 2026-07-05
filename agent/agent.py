@@ -216,6 +216,58 @@ def _pick_payload(pick: dict, roles_by_operator: Dict[str, dict]) -> dict:
     }
 
 
+def _missing_operator_names(text: Optional[str], sides_payload: Dict[str, dict]) -> List[str]:
+    """Returns which of sides_payload's operator names are NOT mentioned (case-insensitively)
+    in text -- empty text counts as missing all of them."""
+    if not text:
+        return [payload["operator"] for payload in sides_payload.values()]
+    lowered = text.lower()
+    return [
+        payload["operator"] for payload in sides_payload.values()
+        if payload["operator"].lower() not in lowered
+    ]
+
+
+def _ensure_all_operators_named(
+    explanation: Optional[str], sides_payload: Dict[str, dict], prompt: str,
+) -> Optional[str]:
+    """Deterministic guard mirroring shape_live_rows()/narrate_rows()'s pattern of validating
+    LLM output rather than trusting it blindly. ROSTER_EVALUATION_EXPLANATION_SYSTEM_PROMPT
+    already instructs the model to name both operators when both sides are present, but it
+    intermittently drops one (observed: latching onto a map-level detail like a weak map instead
+    of naming the second operator) -- this checks the actual operator names from the scores
+    payload against the model's output and retries once with an explicit reminder before falling
+    back to a deterministic addendum, so the explanation never silently omits one of the two
+    computed results. Only two sides can ever be present, so at most one retry is needed --
+    there's no unbounded loop here.
+    """
+    if explanation is None or len(sides_payload) < 2:
+        return explanation
+
+    missing = _missing_operator_names(explanation, sides_payload)
+    if not missing:
+        return explanation
+
+    all_names = ", ".join(payload["operator"] for payload in sides_payload.values())
+    retry_prompt = (
+        prompt
+        + f"\n\nYour previous explanation did not mention: {', '.join(missing)}. Rewrite the "
+          f"explanation so it explicitly names every operator listed above by name: {all_names}."
+    )
+    retried = _run_explanation_model(retry_prompt, ROSTER_EVALUATION_EXPLANATION_SYSTEM_PROMPT)
+    if retried is not None:
+        explanation = retried
+        missing = _missing_operator_names(retried, sides_payload)
+        if not missing:
+            return explanation
+
+    addendum = "; ".join(
+        f"{payload['operator']} ({payload['role']}) scored {payload['total']}"
+        for payload in sides_payload.values() if payload["operator"] in missing
+    )
+    return f"{explanation} Also worth noting: {addendum}."
+
+
 def _explain_roster_evaluation(
     question: str, scores: dict, roles_by_operator: Dict[str, dict],
     coaching_signals: Optional[dict] = None,
@@ -229,7 +281,8 @@ def _explain_roster_evaluation(
     prompt = f"Question: {question}\n\nResults:\n" + json.dumps(sides_payload, indent=2)
     if coaching_signals:
         prompt += "\n\nReplay-derived coaching signals:\n" + json.dumps(coaching_signals, indent=2)
-    return _run_explanation_model(prompt, ROSTER_EVALUATION_EXPLANATION_SYSTEM_PROMPT)
+    explanation = _run_explanation_model(prompt, ROSTER_EVALUATION_EXPLANATION_SYSTEM_PROMPT)
+    return _ensure_all_operators_named(explanation, sides_payload, prompt)
 
 
 def _single_operator_response(
