@@ -229,3 +229,35 @@ def load_maps(cur):
         rows,
     )
     print(f"  maps: {len(rows)} rows")
+
+
+RANK_VERSIONS = ["v1", "v2", "v3", "v4", "v5", "v6"]
+
+
+def _map_rank_row(api_row, version):
+    return (
+        api_row["name"],
+        _safe_int(api_row.get("min_mmr")),
+        _safe_int(api_row.get("max_mmr")),
+        version,
+    )
+
+
+def load_ranks(cur):
+    rows = []
+    for version in RANK_VERSIONS:
+        api_rows = _r6_get("ranks", {"version": version})
+        rows.extend(_map_rank_row(r, version) for r in api_rows)
+
+    psycopg2.extras.execute_values(
+        cur,
+        """
+        INSERT INTO ranks (name, min_mmr, max_mmr, version)
+        VALUES %s
+        ON CONFLICT (name, version) DO UPDATE SET
+            min_mmr = EXCLUDED.min_mmr,
+            max_mmr = EXCLUDED.max_mmr
+        """,
+        rows,
+    )
+    print(f"  ranks: {len(rows)} rows")

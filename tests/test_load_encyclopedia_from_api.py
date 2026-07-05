@@ -107,3 +107,36 @@ def test_bartlett_university_override_row():
     row = enc_loader.BARTLETT_UNIVERSITY_ROW
     assert row[0] == "Bartlett University"
     assert row[1] == "bartlettuniversity"
+
+
+def test_map_rank_row():
+    api_row = {"name": "Copper 5", "min_mmr": 1000, "max_mmr": 1099}
+    row = enc_loader._map_rank_row(api_row, "v6")
+    assert row == ("Copper 5", 1000, 1099, "v6")
+
+
+def test_load_ranks_fetches_all_six_versions(monkeypatch):
+    monkeypatch.setenv("R6DATA_API_KEY", "test-key")
+    calls = []
+
+    def fake_r6_get(path, params=None):
+        calls.append((path, params))
+        return [{"name": "Unranked", "min_mmr": 0, "max_mmr": 999}]
+
+    monkeypatch.setattr(enc_loader, "_r6_get", fake_r6_get)
+
+    class FakeCursor:
+        def execute(self, *a, **k):
+            pass
+
+    fake_execute_values_calls = []
+    monkeypatch.setattr(
+        enc_loader.psycopg2.extras,
+        "execute_values",
+        lambda cur, sql, rows, **k: fake_execute_values_calls.append(rows),
+    )
+
+    enc_loader.load_ranks(FakeCursor())
+
+    assert [c[1]["version"] for c in calls] == ["v1", "v2", "v3", "v4", "v5", "v6"]
+    assert len(fake_execute_values_calls[0]) == 6  # one row per version from the fake
