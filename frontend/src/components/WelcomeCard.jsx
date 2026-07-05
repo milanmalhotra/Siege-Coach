@@ -12,9 +12,15 @@ export default function WelcomeCard({ defaults, onStarted }) {
   const pollRef = useRef(null)
   const finishedRef = useRef(false)
 
-  useEffect(() => () => {
-    finishedRef.current = true
-    clearInterval(pollRef.current)
+  useEffect(() => {
+    // Reset on (re)mount: StrictMode's dev-only mount→cleanup→mount cycle runs the
+    // cleanup below on the SAME fiber (refs persist), which would otherwise leave
+    // finishedRef permanently true and make every poll tick bail forever.
+    finishedRef.current = false
+    return () => {
+      finishedRef.current = true
+      clearInterval(pollRef.current)
+    }
   }, [])
 
   async function handleSubmit(e) {
