@@ -898,9 +898,12 @@ export default function WelcomeCard({ defaults, onStarted }) {
   // and fire onStarted twice (or setScan after unmount).
   const finishedRef = useRef(false)
 
-  useEffect(() => () => {
-    finishedRef.current = true
-    clearInterval(pollRef.current)
+  useEffect(() => {
+    finishedRef.current = false // StrictMode remount reuses the fiber: un-poison the guard
+    return () => {
+      finishedRef.current = true
+      clearInterval(pollRef.current)
+    }
   }, [])
 
   async function handleSubmit(e) {
