@@ -275,9 +275,26 @@ def resolve_operator(raw, op_by_safe):
     return op_by_safe.get(candidate.replace(" ", "")) or op_by_safe.get(candidate)
 
 
+# A few raw ranked-dump map codes never match any encyclopedia safename via normalize_name()
+# alone: FAVELAS is singular "Favela" in the encyclopedia, PLANE is "Presidential Plane", and
+# BARTLETT_U. is a retired map absent from both the old CSV and the live r6data API (see
+# docs/superpowers/specs/2026-07-05-encyclopedia-api-migration-design.md). Without this,
+# 752,714 of 4,000,000 round_performance rows (18.8%) silently get map_id = NULL and are
+# excluded from every map-joined historical query.
+MAP_ALIASES = {
+    "FAVELAS": "favela",
+    "PLANE": "presidentialplane",
+    "BARTLETT_U.": "bartlettuniversity",
+}
+
+
 def resolve_map(raw, map_by_safe):
-    """'CLUB_HOUSE' -> 'clubhouse' -> map FK"""
-    return map_by_safe.get(normalize_name(raw)) if raw else None
+    """'CLUB_HOUSE' -> 'clubhouse' -> map FK, checking MAP_ALIASES first."""
+    if not raw:
+        return None
+    if raw in MAP_ALIASES:
+        return map_by_safe.get(MAP_ALIASES[raw])
+    return map_by_safe.get(normalize_name(raw))
 
 
 def load_ranked_file(cur, path, op_by_safe, map_by_safe):
