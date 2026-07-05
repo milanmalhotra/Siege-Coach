@@ -86,6 +86,34 @@ Rules:
   best operator", which intentionally don't name one operator."""
 
 
+# Deterministic playlist keyword -> normalized-spelling map, mirroring the same normalization
+# the CLASSIFY_SYSTEM_PROMPT asks the model to perform. Used only as a fallback (see
+# _playlist_from_text): the LLM intermittently drops informal phrasings like "casual", which
+# would otherwise silently fall through to answer_live()'s ranked default and return the wrong
+# playlist's rows. Ordered so multi-word phrases are tried before their bare-word cousins, and
+# patterns use word boundaries so e.g. "unranked" doesn't match "ranked".
+_PLAYLIST_PATTERNS = [
+    (r"\bquick[\s-]?match\b", "quick-match"),
+    (r"\bquick[\s-]?play\b", "quick-match"),
+    (r"\bcasual\b", "quick-match"),
+    (r"\bdual[\s-]?front\b", "dual-front"),
+    (r"\branked\b", "ranked"),
+    (r"\bstandard\b", "standard"),
+    (r"\bevent\b", "event"),
+    (r"\barcade\b", "arcade"),
+]
+
+
+def _playlist_from_text(question: str) -> str | None:
+    """Return the normalized playlist named in the question text, or None if none is named.
+    Deterministic mirror of the prompt's normalization rules; no LLM call."""
+    lowered = question.lower()
+    for pattern, normalized in _PLAYLIST_PATTERNS:
+        if re.search(pattern, lowered):
+            return normalized
+    return None
+
+
 def _extract_json(text: str) -> dict:
     text = text.strip()
     text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
@@ -115,13 +143,23 @@ def classify_intent(question: str) -> dict:
     if not isinstance(usernames, list):
         usernames = []
 
+    # Deterministic fallback: the model occasionally omits an informally-named playlist (notably
+    # "casual"), leaving playlist null and letting answer_live() apply its ranked default -- the
+    # wrong playlist's rows. When the model gave us nothing but the question is about a live
+    # player, recover the playlist from the text. Only backfills a null value (never overrides
+    # the model's own extraction) and only for live_player intent (historical/out_of_scope keep
+    # playlist null by design, even if the wording happens to contain a playlist keyword).
+    playlist = result.get("playlist")
+    if playlist is None and result.get("intent") == "live_player":
+        playlist = _playlist_from_text(question)
+
     return {
         "intent": result.get("intent"),
         "usernames": usernames,
         "platform": result.get("platform"),
         "stat_type": result.get("stat_type"),
         "operator": result.get("operator"),
-        "playlist": result.get("playlist"),
+        "playlist": playlist,
         "match_count": result.get("match_count"),
         "mode": result.get("mode"),
     }
