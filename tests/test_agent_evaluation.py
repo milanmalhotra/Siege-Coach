@@ -341,7 +341,10 @@ def test_answer_evaluation_includes_coaching_signals_in_roster_explanation():
 
     def fake_ask_model(prompt, system):
         captured["prompt"] = prompt
-        return "You win far more often when you shoot first."
+        # Names both operators so the name-mention guard (see
+        # test_explain_roster_evaluation_* below) stays inert -- this test is about the
+        # coaching-signals prompt content, not the naming guard.
+        return "You win far more often when you shoot first, whether on Ace or Thorn."
 
     with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
          patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
@@ -349,9 +352,92 @@ def test_answer_evaluation_includes_coaching_signals_in_roster_explanation():
          patch.object(agent, "ask_model", side_effect=fake_ask_model):
         result = agent.answer_evaluation("What have I been doing wrong?", classification)
 
-    assert result["explanation"] == "You win far more often when you shoot first."
+    assert result["explanation"] == "You win far more often when you shoot first, whether on Ace or Thorn."
     assert "first_shooter" in captured["prompt"]
     assert "80.0" in captured["prompt"]
+
+
+ROSTER_SCORES_BOTH_SIDES = {
+    "attacker": {"operator": "Ace", "side": "Attacker", "total": 54.43,
+                 "components": {}, "excluded_components": []},
+    "defender": {"operator": "Thorn", "side": "Defender", "total": 61.26,
+                 "components": {}, "excluded_components": []},
+}
+
+
+def test_explain_roster_evaluation_no_retry_when_both_names_present():
+    """Guard is inert when the model already names both operators -- exactly one ask_model call."""
+    calls = []
+
+    def fake_ask_model(prompt, system):
+        calls.append(prompt)
+        return "Ace leads on Attack, Thorn leads on Defense."
+
+    with patch.object(agent, "ask_model", side_effect=fake_ask_model):
+        explanation = agent._explain_roster_evaluation(
+            "Which operator is GreasyJam best with?", ROSTER_SCORES_BOTH_SIDES, {})
+
+    assert len(calls) == 1
+    assert explanation == "Ace leads on Attack, Thorn leads on Defense."
+
+
+def test_explain_roster_evaluation_retries_when_operator_name_missing():
+    """Reproduces the live_weakness_greasyjam flake: the first explanation omits one of the two
+    operators. The guard should retry once with an explicit reminder, and use the retried
+    explanation once it names both."""
+    calls = []
+
+    def fake_ask_model(prompt, system):
+        calls.append(prompt)
+        if len(calls) == 1:
+            return "Ace is struggling badly on Attack with a low entry success rate."
+        return "Ace struggles on Attack, while Thorn is a much stronger defender by comparison."
+
+    with patch.object(agent, "ask_model", side_effect=fake_ask_model):
+        explanation = agent._explain_roster_evaluation(
+            "What's GreasyJam's biggest weakness?", ROSTER_SCORES_BOTH_SIDES, {})
+
+    assert len(calls) == 2
+    assert "Ace" in explanation
+    assert "Thorn" in explanation
+    # The retry prompt should explicitly call out what was missing so it isn't just prompt luck.
+    assert "Thorn" in calls[1]
+
+
+def test_explain_roster_evaluation_falls_back_when_retry_still_missing_name():
+    """If even the retry omits an operator, a deterministic addendum guarantees both operators
+    are named rather than shipping an explanation that silently drops one -- and the retry loop
+    must terminate (exactly one retry, never an infinite loop)."""
+    calls = []
+
+    def fake_ask_model(prompt, system):
+        calls.append(prompt)
+        return "Ace is struggling badly on Attack with a low entry success rate."
+
+    with patch.object(agent, "ask_model", side_effect=fake_ask_model):
+        explanation = agent._explain_roster_evaluation(
+            "What's GreasyJam's biggest weakness?", ROSTER_SCORES_BOTH_SIDES, {})
+
+    assert len(calls) == 2
+    assert "Ace" in explanation
+    assert "Thorn" in explanation
+
+
+def test_explain_roster_evaluation_single_side_skips_name_guard():
+    """Only one side present (the other has no eligible operator yet) -- nothing to guard
+    against, so no retry should be attempted even if the lone operator's name is unmentioned."""
+    scores = {"attacker": ROSTER_SCORES_BOTH_SIDES["attacker"], "defender": None}
+    calls = []
+
+    def fake_ask_model(prompt, system):
+        calls.append(prompt)
+        return "Solid performance overall, no real weaknesses yet."
+
+    with patch.object(agent, "ask_model", side_effect=fake_ask_model):
+        explanation = agent._explain_roster_evaluation("q", scores, {})
+
+    assert len(calls) == 1
+    assert explanation == "Solid performance overall, no real weaknesses yet."
 
 
 def test_answer_evaluation_omits_coaching_signals_section_when_none():
