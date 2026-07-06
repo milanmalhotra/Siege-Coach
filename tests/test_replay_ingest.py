@@ -785,3 +785,59 @@ def test_ingest_one_folder_returns_zero_on_exception_path(tmp_path, monkeypatch,
 
 def test_sync_replays_still_never_raises(tmp_path):
     replay_ingest.sync_replays(str(tmp_path / "nonexistent"))  # unchanged contract
+
+
+# Hand-built round data for clutch testing -- the one real fixture available has no clutch
+# situation (round 0 is a clean 5-0 elimination where the eventual sole survivor on the losing
+# team also dies before the round ends; verified during planning). Same pattern as this
+# codebase's other pure-function unit tests using fixed input dicts (e.g. tests/test_evaluation.py).
+CLUTCH_ROUND = {
+    "analysis": {
+        "players": [
+            {"username": "Alice", "teamIndex": 0},
+            {"username": "Bob", "teamIndex": 0},
+            {"username": "Carol", "teamIndex": 1},
+            {"username": "Dave", "teamIndex": 1},
+        ],
+        "deathTimings": [
+            {"username": "Bob", "timeSecs": 10.0},
+            {"username": "Carol", "timeSecs": 20.0},
+            {"username": "Dave", "timeSecs": 30.0},
+        ],
+        "outcome": {"winningTeam": 0},
+    }
+}
+
+
+def test_derive_clutches_credits_sole_survivor_who_wins():
+    result = replay_ingest.derive_clutches(CLUTCH_ROUND)
+    assert result["Alice"] is True
+
+
+def test_derive_clutches_does_not_credit_a_survivor_who_then_dies():
+    # Dave becomes team 1's sole survivor after Carol dies, but Dave also dies before the
+    # round ends -- not a clutch even though he was briefly the last one alive.
+    result = replay_ingest.derive_clutches(CLUTCH_ROUND)
+    assert result["Dave"] is False
+
+
+def test_derive_clutches_never_credits_a_player_who_never_becomes_sole_survivor():
+    result = replay_ingest.derive_clutches(CLUTCH_ROUND)
+    assert "Bob" not in result
+    assert "Carol" not in result
+
+
+def test_derive_clutches_real_fixture_round_has_no_clutch():
+    # Round 0 of the real fixture is a clean 5-0 elimination: the team that gets reduced to
+    # one survivor (Maximusbman1) also has that survivor die before the round ends.
+    round0 = _load_round0()
+    result = replay_ingest.derive_clutches(round0)
+    assert result.get("Maximusbman1", False) is False
+
+
+def test_derive_operator_round_stats_wires_in_is_clutch():
+    round0 = _load_round0()
+    rows = replay_ingest.derive_operator_round_stats(round0)
+    by_username = {r["username"]: r for r in rows}
+    # No one clutches in this round (see test above) -- every row's is_clutch is False.
+    assert all(r["is_clutch"] is False for r in rows)

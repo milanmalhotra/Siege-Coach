@@ -31,15 +31,53 @@ MIN_ROUNDS_PER_MAP = 3
 TREND_STABLE_THRESHOLD_PCT = 3.0
 
 
+def derive_clutches(round_data: dict) -> Dict[str, bool]:
+    """
+    Given one round's raw dict, returns {username: is_clutch} for every player who was ever
+    the sole living member of their team during the round -- True only if they were also alive
+    at the round's end AND their team won; False if they became the sole survivor but then died,
+    or their team lost. A player who never became a lone survivor is absent from the returned
+    dict entirely -- callers must treat absence as False.
+    """
+    analysis = round_data["analysis"]
+    players = analysis["players"]
+    team_of = {p["username"]: p["teamIndex"] for p in players}
+    team_size = Counter(team_of.values())
+    winning_team = analysis["outcome"]["winningTeam"]
+
+    deaths_in_order = sorted(analysis["deathTimings"], key=lambda d: d["timeSecs"])
+    all_who_die = {d["username"] for d in deaths_in_order}
+    dead_so_far: Dict[int, set] = {}
+    result: Dict[str, bool] = {}
+
+    for death in deaths_in_order:
+        team = team_of[death["username"]]
+        dead_so_far.setdefault(team, set()).add(death["username"])
+        alive_count = team_size[team] - len(dead_so_far[team])
+        if alive_count == 1:
+            survivor = next(
+                u for u, t in team_of.items() if t == team and u not in dead_so_far[team]
+            )
+            enemies_alive = any(
+                t != team and u not in dead_so_far.get(t, set())
+                for u, t in team_of.items()
+            )
+            if enemies_alive:
+                result[survivor] = (survivor not in all_who_die) and (team == winning_team)
+
+    return result
+
+
 def derive_operator_round_stats(round_data: dict) -> List[dict]:
     """
     Given one round's raw dict (round_data["analysis"] must contain "players", "shots",
     "hits", and round_data["header"]["players"] must contain "username"/"loadout"), returns
     one row per player: {"username", "operator", "side", "shots_fired", "shots_hit",
     "shot_accuracy_pct", "kills", "deaths", "headshots", "headshot_pct", "primary_weapon",
-    "secondary_weapon"}. primary_weapon/secondary_weapon are pulled from
+    "secondary_weapon", "is_clutch"}. primary_weapon/secondary_weapon are pulled from
     header.players[].loadout (a sibling of "analysis", not nested under it) and joined to
-    the analysis player list by "username".
+    the analysis player list by "username". is_clutch is derived by derive_clutches() (see
+    that function's docstring for the four-condition definition).
     A single bullet connecting can appear twice in "hits" (once as a DBNO event, once as the
     kill-confirmation) with identical shooterIndex/victimIndex/shotTimeSecs -- these are
     deduplicated to one shot before counting shots_hit/kills/deaths, so nothing is double-counted.
@@ -48,6 +86,7 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
     players = analysis["players"]
     shots_fired = Counter(s["playerIndex"] for s in analysis["shots"])
     header_loadouts = {p["username"]: p.get("loadout", {}) for p in round_data["header"]["players"]}
+    clutches = derive_clutches(round_data)
 
     distinct_hits = {
         (h["shooterIndex"], h["victimIndex"], h["shotTimeSecs"]) for h in analysis["hits"]
@@ -93,6 +132,7 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
             "headshot_pct": round(hs / hit * 100, 2) if hit > 0 else None,
             "primary_weapon": loadout.get("primaryWeapon"),
             "secondary_weapon": loadout.get("secondaryWeapon"),
+            "is_clutch": clutches.get(p["username"], False),
         })
     return rows
 
