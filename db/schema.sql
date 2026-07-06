@@ -199,7 +199,9 @@ CREATE INDEX IF NOT EXISTS idx_rors_username ON replay_operator_round_stats(user
 -- Match-detail replay derivation: headshots/headshot_pct follow the same precompute-and-store
 -- convention as the existing shot_accuracy_pct (NULL when shots_hit is 0, not 0 -- "landed zero
 -- shots" is not the same as "landed shots, none to the head"). primary_weapon/secondary_weapon
--- and is_clutch have no undefined-denominator case, so they default to ''/FALSE rather than NULL.
+-- are plain nullable TEXT (no undefined-denominator case, but also nothing to default to when
+-- a round's loadout data is missing). is_clutch has no undefined-denominator case either, so it
+-- gets a hard default (FALSE) rather than NULL.
 ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS headshots INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS headshot_pct NUMERIC(5,2);
 ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS primary_weapon TEXT;
