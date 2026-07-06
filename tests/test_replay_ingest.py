@@ -50,6 +50,39 @@ def test_derive_operator_round_stats_deduplicates_dbno_and_kill_hit_entries():
     assert by_username["chibbing.npc"]["deaths"] == 1
 
 
+def test_derive_operator_round_stats_counts_headshots():
+    # Verified directly against the fixture: all 3 of GreasyJam's distinct hits in round 0 are
+    # headshots (confirmed via raw hit inspection during planning), so headshot_pct is 100.0.
+    round0 = _load_round0()
+    rows = replay_ingest.derive_operator_round_stats(round0)
+    by_username = {r["username"]: r for r in rows}
+
+    greasyjam = by_username["GreasyJam"]
+    assert greasyjam["headshots"] == 3
+    assert greasyjam["headshot_pct"] == 100.0
+
+
+def test_derive_operator_round_stats_headshot_pct_none_when_no_hits():
+    round0 = _load_round0()
+    rows = replay_ingest.derive_operator_round_stats(round0)
+    by_username = {r["username"]: r for r in rows}
+
+    alpha = by_username["Alpha11719"]
+    assert alpha["headshots"] == 0
+    assert alpha["headshot_pct"] is None
+
+
+def test_derive_operator_round_stats_headshot_dedup_does_not_corrupt_kills():
+    # Regression guard for the bug caught during planning: a shot's DBNO/kill-confirmation
+    # duplicate entries disagree on isKill (by design) but agree on headshot. If headshot
+    # tracking were ever merged into the same dict as the kills dedup, this would break.
+    round0 = _load_round0()
+    rows = replay_ingest.derive_operator_round_stats(round0)
+    by_username = {r["username"]: r for r in rows}
+    assert by_username["GreasyJam"]["kills"] == 3
+    assert by_username["chibbing.npc"]["deaths"] == 1
+
+
 def test_derive_engagements_no_return_fire():
     round0 = _load_round0()
     engagements = replay_ingest.derive_engagements(round0)
