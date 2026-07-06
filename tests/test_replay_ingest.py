@@ -109,6 +109,15 @@ def test_derive_engagements_returns_one_row_per_kill():
     assert len(engagements) == 3
 
 
+def test_derive_engagements_is_trade_always_false_this_pass():
+    # analysis.trades[]'s shape is undocumented by r6data and unverified (GitHub issue #23) --
+    # every engagement gets is_trade=False until that's resolved with a real example.
+    round0 = _load_round0()
+    engagements = replay_ingest.derive_engagements(round0)
+    assert all(e["is_trade"] is False for e in engagements)
+    assert len(engagements) == 3
+
+
 def test_scan_match_folders_finds_match_directories_only(tmp_path):
     (tmp_path / "Match-2026-07-01_21-43-55-32520").mkdir()
     (tmp_path / "Match-2026-07-02_15-00-39-13688").mkdir()
