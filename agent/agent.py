@@ -58,6 +58,7 @@ ROUND(..., 2) rather than returning the raw unrounded value."""
 
 DEFAULT_LIVE_PLATFORM = "uplay"  # PC; assumed when a live-player question doesn't state one
 DEFAULT_SEASON_PLAYLIST = "ranked"  # "am I improving" in Siege almost always means ranked
+SEASON_HISTORY_MAX_SEASONS = 5  # trend questions show the last N seasons, newest first
 
 EVALUATION_EXPLANATION_SYSTEM_PROMPT = """You are explaining a Rainbow Six Siege player's
 "Siege Coach Impact Score" -- a weighted 0-100 score computed from real performance data on one
@@ -494,7 +495,11 @@ def answer_live(question: str, classification: dict) -> dict:
     all failure modes fold into "error".
     For stat_type "season_history", rows are filtered to one playlist (the classification's
     "playlist" or DEFAULT_SEASON_PLAYLIST); zero matching rows is an error, never a
-    mixed-playlist fallback.
+    mixed-playlist fallback. The filtered rows are then deterministically capped to each
+    player's most recent SEASON_HISTORY_MAX_SEASONS seasons (newest first) and returned as-is,
+    bypassing shape_live_rows() entirely -- a trend question ("how has my rank changed") needs
+    several seasons back, not the single row shape_live_rows()'s LLM selection step tends to
+    narrow down to.
     """
     usernames = classification.get("usernames") or []
     stat_type = classification.get("stat_type") or "stats"
@@ -546,9 +551,24 @@ def answer_live(question: str, classification: dict) -> dict:
                     "platform_assumed": platform_assumed,
                 },
             }
-        combined_rows = filtered
+        # Cap per-player, not on the combined list -- otherwise a two-player comparison could
+        # silently drop one player's seasons entirely if the other player's rows interleave
+        # more recent seasons ahead of them.
+        by_player: Dict[str, list] = {}
+        for r in filtered:
+            by_player.setdefault(r["player"], []).append(r)
+        combined_rows = [
+            r
+            for u in usernames
+            for r in sorted(by_player.get(u, []), key=lambda row: row["season"], reverse=True)[
+                :SEASON_HISTORY_MAX_SEASONS
+            ]
+        ]
 
-    rows = shape_live_rows(question, combined_rows)
+    if stat_type == "season_history":
+        rows = combined_rows
+    else:
+        rows = shape_live_rows(question, combined_rows)
     error = "; ".join(errors) if errors else None
 
     return {

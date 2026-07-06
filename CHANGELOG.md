@@ -1,5 +1,58 @@
 # Changelog
 
+## v3.23 — Season History: Deterministic Multi-Season Trend
+**Full test suite: 167/167 (162 at v3.22 + 5 new). Live smoke: 33/33 (100%), unchanged pass
+count — the existing subset-match comparator tolerates the richer row set with no case edits
+needed. Historical eval untouched (a known-flaky "hard" chained case aside, unrelated to this
+change — see "Status" below).**
+
+### What changed
+- **`season_history` trend questions ("how has my rank changed over the past few seasons")
+  now deterministically return the player's last 5 seasons (newest first), not a single row.**
+  Root cause: after playlist filtering, `agent/agent.py`'s `answer_live()` was passing every
+  season_history question through `shape_live_rows()` — a general-purpose LLM row-selection
+  step used across all live stat types — which was choosing to narrow trend questions down to
+  one row. The underlying data was never the problem: `matches_played`, `kd_ratio`, and
+  `rank_points` were already being extracted per season by `agent/live_stats.py`'s normalizer,
+  and the playlist filter already kept every matching season, not just one.
+- **New constant `SEASON_HISTORY_MAX_SEASONS = 5`** (`agent/agent.py`), matching the codebase's
+  existing pattern for tunable defaults (`TOP_N_MOST_PLAYED`, `MIN_ROUNDS_PLAYED`).
+  `season_history` now bypasses `shape_live_rows()` entirely and instead sorts each player's
+  filtered rows by season descending, capping at the constant — computed **per player**, not on
+  the combined list, so a two-player comparison can't have one player's seasons silently crowded
+  out by the other's more recent ones.
+- 5 new unit tests (`tests/test_agent_season_playlist.py`): capping at the max, newest-first
+  ordering, `matches_played` surviving into the response, `shape_live_rows` genuinely not being
+  called for `season_history` (and still being called for every other stat type), and correct
+  per-player capping in a two-player comparison.
+
+### Why
+User-reported: `season_history` answers were single-row when the underlying question ("how has
+my rank changed") is inherently a multi-season trend, and match `games played` context was
+missing from what should be a rounded answer. Traced to `shape_live_rows()`'s LLM judgment
+under-selecting for trend-shaped questions specifically — fixed by making this stat type's row
+count deterministic, consistent with this project's standing rule that live-data paths are
+deterministic wherever a real computation/selection is involved, not LLM-driven.
+
+### Status
+No eval case edits were needed — `eval/run_live_smoke.py`'s `check_expected_answer` does a
+subset match per expected row without requiring an exact row count, so the three playlist-pinned
+cases (`live_season_playlist_quickmatch`/`ranked_default`/`dualfront`) still pass with the newest
+season's pinned values now sitting inside a 5-row (or fewer, where fewer seasons exist for that
+playlist — `dual-front` only has 1 valid season in the fixture) response instead of a 1-row one.
+One historical-eval case (`chained_lmg_attacker_bank_diamond_kills`, a "hard" multi-condition
+SQL-generation case) failed once during verification and passed on immediate re-run with a
+*different* case failing instead — confirmed as pre-existing LLM SQL-generation flakiness on
+hard cases, unrelated to this change (this fix touches only the `live_player` intent path, never
+`historical`'s SQL-generation path). Not investigated further as part of this version.
+
+**Also flagged, not addressed here:** a second, larger feature request came up alongside this
+one — a much richer `match_history`/replay answer (round-by-round operator/K/D/headshot%/clutch
+detail, "won by seeing them first" via `replay_engagements`' existing `first_shooter`/`winner`
+columns, and a toggleable table/chart UI). That has real open design questions (is headshot data
+even available from r6data's replay parse? how is a clutch defined round-by-round?) and needs its
+own brainstorm — deliberately out of scope for this version.
+
 ## v3.22 — Ground-Truth Audit: Live + API Suites
 **Live smoke eval: 33/33 (100%), same pass count as v3.21 but 4 cases re-seeded — see "Why"
 below. Historical eval (49/49) and API eval (7/7) untouched this version. Full test suite:
