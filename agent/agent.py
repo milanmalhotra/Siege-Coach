@@ -19,7 +19,7 @@ from model import ask_model
 from schema_context import get_schema_context
 from router import classify_intent
 from live_stats import get_live_stats
-from replay_ingest import get_coaching_signals, get_match_history
+from replay_ingest import get_coaching_signals, get_match_history, get_match_detail
 import evaluation
 import replay_ingest
 import logging_config
@@ -673,6 +673,29 @@ def answer_live(question: str, classification: dict) -> dict:
     }
 
 
+def answer_match_detail(question: str, username: str) -> dict:
+    """
+    Returns {"sql": None, "rows": [], "match_detail": dict|None, "explanation": str|None,
+             "error": str|None, "retries": 0, "source": "replay_match_detail"}.
+    Rich round-by-round detail for username's single most recent ingested match, dispatched
+    from answer_match_history() when the question asks about exactly one match. Never raises --
+    matches every other live-data function's contract in this codebase.
+    """
+    detail = get_match_detail(username)
+    if detail is None:
+        return {
+            "sql": None, "rows": [], "match_detail": None, "explanation": None,
+            "retries": 0, "source": "replay_match_detail",
+            "error": f"No ingested match history found for {username}.",
+        }
+
+    explanation = _explain_match_detail(question, detail)
+    return {
+        "sql": None, "rows": [], "match_detail": detail, "explanation": explanation,
+        "error": None, "retries": 0, "source": "replay_match_detail",
+    }
+
+
 def answer_match_history(question: str, classification: dict) -> dict:
     """
     Returns {"sql": None, "rows": [...], "error": str|None, "retries": 0,
@@ -695,6 +718,9 @@ def answer_match_history(question: str, classification: dict) -> dict:
     match_count = classification.get("match_count")
     n = match_count if isinstance(match_count, int) and match_count > 0 else None
     mode = classification.get("mode")
+
+    if n == 1 and mode is None:
+        return answer_match_detail(question, username)
 
     rows = get_match_history(username, n, mode)
 
