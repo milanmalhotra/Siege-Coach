@@ -678,7 +678,7 @@ def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[
             if raw_response:
                 for round_data in raw_response.get("rounds", []):
                     for event in round_data.get("analysis", {}).get("gameEvents", []):
-                        if event.get("type") == "kill":
+                        if event.get("type") == "kill" and event.get("text"):
                             play_by_play.append(event["text"])
 
             return {

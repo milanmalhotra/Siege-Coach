@@ -1017,3 +1017,47 @@ def test_get_match_detail_empty_play_by_play_when_raw_response_null(db_conn):
         cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
         cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
         db_conn.commit()
+
+
+def test_get_match_detail_skips_kill_events_missing_text(db_conn):
+    # Regression guard: a malformed gameEvents entry (typed "kill" but missing "text") must
+    # not crash the whole match_detail response -- it should just be skipped, not raise and
+    # fold the entire match to None (which would misleadingly report "no match history found"
+    # for a match that genuinely exists).
+    match_id = "test-md-badevent"
+    cur = db_conn.cursor()
+    cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
+    cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
+    db_conn.commit()
+
+    raw_response = {
+        "matchID": match_id,
+        "rounds": [
+            {"analysis": {"gameEvents": [
+                {"type": "kill", "timeSecs": 5.0, "text": "GoodUser killed Bot1"},
+                {"type": "kill", "timeSecs": 10.0},  # malformed: no "text" key
+            ]}},
+        ],
+    }
+    try:
+        cur.execute(
+            "INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count, raw_response) "
+            "VALUES (%s, '2026-01-01T00:00:00Z', 'Oregon', 'QuickMatchBomb', 1, %s)",
+            (match_id, psycopg2.extras.Json(raw_response)),
+        )
+        cur.execute(
+            "INSERT INTO replay_operator_round_stats "
+            "(match_id, round_number, username, operator, side, shots_fired, shots_hit, kills, deaths) "
+            "VALUES (%s, 0, 'BadEventUser', 'Ash', 'Attacker', 5, 2, 1, 0)",
+            (match_id,),
+        )
+        db_conn.commit()
+
+        detail = replay_ingest.get_match_detail("BadEventUser", match_id)
+
+        assert detail is not None, "a malformed gameEvents entry must not discard the whole match_detail response"
+        assert detail["play_by_play"] == ["GoodUser killed Bot1"]
+    finally:
+        cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
+        cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
+        db_conn.commit()
