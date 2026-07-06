@@ -960,6 +960,13 @@ def main():
             print(f"{scores['operator']}: {scores['total']}/100")
         if result.get("explanation"):
             print(f"\n{result['explanation']}")
+    elif "match_detail" in result:
+        detail = result["match_detail"]
+        if detail:
+            print(f"{detail['map']} ({detail['mode']}) -- {detail['blue_score']}-{detail['orange_score']}, "
+                  f"{len(detail['rounds'])} round(s) tracked")
+        if result.get("explanation"):
+            print(f"\n{result['explanation']}")
     else:
         if result.get("narration"):
             print(f"{result['narration']}\n")
