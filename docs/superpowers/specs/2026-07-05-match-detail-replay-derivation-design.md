@@ -56,13 +56,16 @@ Scope decisions made during the brainstorm, each confirmed with the user:
   (added in v3.18, also not backfilled).
 - **In scope for derived stats:** headshot %, clutch detection, per-round weapon (not originally
   requested, but essentially free once already extending this derivation code, and cross-references
-  cleanly with the existing `weapons` reference table), and traded-kill detection.
+  cleanly with the existing `weapons` reference table).
 - **Explicitly deferred, not investigated further:** gadget-use tracking. The candidate raw fields
   (`droneEvents`, `equipmentSwitches`, `destructionEvents`) were empty or low-value in the one
   sample match available — inconclusive with n=1, not ruled out, just not pursued this pass.
-- **Trust `analysis.trades[]` as-is** rather than deriving traded kills from timing heuristics —
-  user's explicit call, since an empty array in a round with zero actual trades is expected
-  behavior, not evidence the field is broken.
+- **Traded-kill detection ships as always-`FALSE` this pass, not wired to real data.** Checked
+  r6data's public docs directly: `trades[]`'s shape isn't documented anywhere, and the one
+  available fixture has an empty array in every round (zero actual trades occurred — not
+  evidence the field doesn't work, just no populated example to build parsing logic against).
+  Rather than guess at undocumented field names, `is_trade` ships as a real column with a safe
+  default and gets finished once a populated example is found — tracked as GitHub issue #23.
 - **Viz UI (a toggleable round-by-round table/chart) is explicitly out of scope for this spec** —
   it depends on this backend work existing first, and is expected to be designed alongside the
   broader viz brainstorm tracked in GitHub issue #8.
@@ -96,10 +99,14 @@ is the one nullable addition, by design: `NULL` for every match ingested before 
 
 ### 2. Derivation changes (`agent/replay_ingest.py`)
 
-- `derive_operator_round_stats(round_data)` gains headshot counting: among the same
-  `distinct_hits` set already used for shots-hit/kills (deduplicating the DBNO/kill-confirmation
-  double-entry), count entries where `headshot == True`, grouped by shooter index — the natural
-  extension of the existing dedup logic, not a new pass over raw hits.
+- `derive_operator_round_stats(round_data)` gains headshot counting via its own dedup pass over
+  `analysis.hits`, keyed the same way as the existing `shots_hit`/`kills` dedup
+  (`(shooterIndex, victimIndex, shotTimeSecs)`) — but computed **separately** from the existing
+  `kills` dedup, not merged into it. Confirmed against the real fixture: a shot's DBNO and
+  kill-confirmation duplicate entries always agree on `headshot` (safe to dedupe via a plain
+  dict), but they deliberately disagree on `isKill` (one is `True`, one is `False` — that's how
+  the existing kills/deaths logic already tells a down from a confirmed kill). Merging headshot
+  tracking into the existing `isKill`-based dedup would silently corrupt the kills count.
 - The same function additionally reads `round_data["header"]["players"]` (a sibling of
   `round_data["analysis"]`, not nested under it) to pull each player's `loadout.primaryWeapon`/
   `loadout.secondaryWeapon`, joined to the analysis-side player list by username.
@@ -110,8 +117,9 @@ is the one nullable addition, by design: `NULL` for every match ingested before 
   the round if and only if: they become the sole living member of their team at some point in the
   round, at least one opponent is alive at that moment, they personally survive to the round's end,
   and their team is `analysis.outcome.winningTeam`.
-- `derive_engagements(round_data)` gains `is_trade`, read directly from whether a given kill
-  appears in `analysis.trades[]` — exact field shape TBD, flagged as an open item below.
+- `derive_engagements(round_data)` gains an `is_trade` field, hardcoded to `False` for every
+  engagement this pass (see "Decision" above — `analysis.trades[]`'s shape is undocumented and
+  unverified; wiring it up for real is tracked as GitHub issue #23, not part of this plan).
 - `_ingest_one_folder()` stores the full raw `response` dict (from `live_client.upload_replay()`)
   into `replay_matches.raw_response` on every future ingestion.
 
@@ -166,18 +174,11 @@ explanation step in this codebase (falls back to no explanation, never fails the
   matches the existing `blue_score`/`orange_score` precedent.
 - Any change to `live_client.py`, the player-scoped live-stats path, or `get_coaching_signals()` —
   this work touches only the replay-ingestion/derivation side.
-- Re-deriving traded kills from a timing heuristic — only pursued if real evidence surfaces that
-  trusting `analysis.trades[]` directly produces wrong results.
+- Real traded-kill detection — `is_trade` ships as an always-`False` column this pass (see
+  "Decision" above); tracked as GitHub issue #23, not part of this plan.
 
 ## Open items to verify during implementation
 
-- **`analysis.trades[]`'s populated shape is unverified.** The only fixture available
-  (`_replay_response.json`) has an empty array in every round (zero real trades occurred). Before
-  finalizing `is_trade` parsing, find or capture a real match with an actual trade and confirm the
-  field's key names and how a trade maps back to a specific kill in `hits[]`.
-- **Exact join key between `analysis.players[]` and `header.players[].loadout`** for weapon
-  extraction — likely `username`, but confirm during implementation (the two player lists live
-  under different top-level keys and haven't been cross-referenced by any existing code).
 - Whether `derive_clutches` should be its own pure function or folded into
   `derive_operator_round_stats` — implementer's call once the exact logic is written; both keep
   the module's existing "pure derivation functions, no DB/API access" pattern intact.
@@ -189,4 +190,3 @@ explanation step in this codebase (falls back to no explanation, never fails the
 | `get_match_detail()` called for a match/user with no ingested data | Returns `None`, matching `get_coaching_signals()`'s existing None-means-no-data convention |
 | Match ingested before this ships (`raw_response IS NULL`) | `play_by_play` is empty/omitted; every structured column (headshots, is_clutch, etc.) is whatever default was written at that match's original ingestion time (0/FALSE, since those columns didn't exist yet and get backfilled as their defaults by the `ALTER TABLE ADD COLUMN` itself) |
 | Match-detail explanation LLM call fails or returns unusable output | Falls back to no explanation, structured data still returned — same pattern as every other explanation step in this codebase |
-| `analysis.trades[]` shape turns out different than expected during implementation | Escalate as a plan deviation before guessing at a parse; do not silently produce a wrong `is_trade` value |
