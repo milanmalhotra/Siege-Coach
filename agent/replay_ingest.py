@@ -140,7 +140,8 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
 def derive_engagements(round_data: dict, window_secs: float = ENGAGEMENT_WINDOW_SECS) -> List[dict]:
     """
     Given one round's raw dict, returns one row per kill: {"player_a" (shooter), "player_b"
-    (victim), "first_shooter", "winner", "outcome"}.
+    (victim), "first_shooter", "winner", "outcome", "is_trade"}. "is_trade" is always False
+    this pass -- see GitHub issue #23.
     "first_shooter" is a DERIVED HEURISTIC, not a value r6data provides directly: it compares
     both players' shot timestamps in the window_secs before the killing shot and picks
     whichever fired first. If the victim has no shots in that window at all, the shooter is
@@ -181,6 +182,7 @@ def derive_engagements(round_data: dict, window_secs: float = ENGAGEMENT_WINDOW_
             "first_shooter": first_shooter,
             "winner": players[shooter_idx],
             "outcome": outcome,
+            "is_trade": False,
         })
     return engagements
 
