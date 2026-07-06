@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 
+import psycopg2.extras
 import pytest
 
 import replay_ingest
@@ -895,3 +896,124 @@ def test_derive_operator_round_stats_wires_in_is_clutch():
     by_username = {r["username"]: r for r in rows}
     # No one clutches in this round (see test above) -- every row's is_clutch is False.
     assert all(r["is_clutch"] is False for r in rows)
+
+
+# The tests below exercise get_match_detail(), reusing the db_conn fixture. Uses its own
+# match ID, distinct from the fixtures above, so test groups never interfere.
+
+MATCH_DETAIL_ID = "test-md-1"
+MATCH_DETAIL_USERNAME = "DetailTestUser"
+
+
+@pytest.fixture
+def match_detail_fixture(db_conn):
+    cur = db_conn.cursor()
+    cur.execute("DELETE FROM replay_engagements WHERE match_id = %s", (MATCH_DETAIL_ID,))
+    cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (MATCH_DETAIL_ID,))
+    cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (MATCH_DETAIL_ID,))
+    db_conn.commit()
+
+    raw_response = {
+        "matchID": MATCH_DETAIL_ID,
+        "rounds": [
+            {"analysis": {"gameEvents": [
+                {"type": "phase", "timeSecs": 0, "text": "action phase"},
+                {"type": "kill", "timeSecs": 10.0, "text": "DetailTestUser killed Bot1", "headshot": True},
+            ]}},
+        ],
+    }
+    cur.execute(
+        """
+        INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count, blue_score,
+                                     orange_score, raw_response)
+        VALUES (%s, '2026-07-01T00:00:00Z', 'Bank', 'QuickMatchBomb', 1, 5, 2, %s)
+        """,
+        (MATCH_DETAIL_ID, psycopg2.extras.Json(raw_response)),
+    )
+    cur.execute(
+        """
+        INSERT INTO replay_operator_round_stats
+            (match_id, round_number, username, operator, side, shots_fired, shots_hit,
+             shot_accuracy_pct, kills, deaths, headshots, headshot_pct, primary_weapon,
+             secondary_weapon, is_clutch)
+        VALUES (%s, 0, %s, 'Ash', 'Attacker', 10, 5, 50.0, 1, 0, 1, 100.0, 'R4-C', '5.7 USG', TRUE)
+        """,
+        (MATCH_DETAIL_ID, MATCH_DETAIL_USERNAME),
+    )
+    cur.execute(
+        """
+        INSERT INTO replay_engagements
+            (match_id, round_number, player_a, player_b, first_shooter, winner, outcome, is_trade)
+        VALUES (%s, 0, %s, 'Bot1', %s, %s, 'shooter_won_no_return_fire', FALSE)
+        """,
+        (MATCH_DETAIL_ID, MATCH_DETAIL_USERNAME, MATCH_DETAIL_USERNAME, MATCH_DETAIL_USERNAME),
+    )
+    db_conn.commit()
+    yield db_conn
+    cur.execute("DELETE FROM replay_engagements WHERE match_id = %s", (MATCH_DETAIL_ID,))
+    cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (MATCH_DETAIL_ID,))
+    cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (MATCH_DETAIL_ID,))
+    db_conn.commit()
+
+
+def test_get_match_detail_returns_full_shape(match_detail_fixture):
+    detail = replay_ingest.get_match_detail(MATCH_DETAIL_USERNAME, MATCH_DETAIL_ID)
+
+    assert detail["match_id"] == MATCH_DETAIL_ID
+    assert detail["map"] == "Bank"
+    assert detail["blue_score"] == 5
+    assert detail["orange_score"] == 2
+
+    assert len(detail["rounds"]) == 1
+    round0 = detail["rounds"][0]
+    assert round0["headshots"] == 1
+    assert round0["headshot_pct"] == 100.0
+    assert round0["primary_weapon"] == "R4-C"
+    assert round0["secondary_weapon"] == "5.7 USG"
+    assert round0["is_clutch"] is True
+
+    assert len(detail["engagements"]) == 1
+    assert detail["engagements"][0]["is_trade"] is False
+
+    assert detail["play_by_play"] == ["DetailTestUser killed Bot1"]
+
+
+def test_get_match_detail_defaults_to_most_recent_match(match_detail_fixture):
+    detail = replay_ingest.get_match_detail(MATCH_DETAIL_USERNAME)
+    assert detail["match_id"] == MATCH_DETAIL_ID
+
+
+def test_get_match_detail_returns_none_for_unknown_player():
+    assert replay_ingest.get_match_detail("NobodyEverPlayedThis") is None
+
+
+def test_get_match_detail_returns_none_for_unknown_match_id(match_detail_fixture):
+    assert replay_ingest.get_match_detail(MATCH_DETAIL_USERNAME, "no-such-match") is None
+
+
+def test_get_match_detail_empty_play_by_play_when_raw_response_null(db_conn):
+    match_id = "test-md-nullraw"
+    cur = db_conn.cursor()
+    cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
+    cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
+    db_conn.commit()
+    try:
+        cur.execute(
+            "INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count) "
+            "VALUES (%s, '2026-01-01T00:00:00Z', 'Oregon', 'QuickMatchBomb', 1)",
+            (match_id,),
+        )
+        cur.execute(
+            "INSERT INTO replay_operator_round_stats "
+            "(match_id, round_number, username, operator, side, shots_fired, shots_hit, kills, deaths) "
+            "VALUES (%s, 0, 'OldMatchUser', 'Ash', 'Attacker', 5, 2, 0, 0)",
+            (match_id,),
+        )
+        db_conn.commit()
+
+        detail = replay_ingest.get_match_detail("OldMatchUser", match_id)
+        assert detail["play_by_play"] == []
+    finally:
+        cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
+        cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
+        db_conn.commit()

@@ -590,3 +590,103 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str]) -> L
         logger.exception("get_match_history failed for username=%s n=%r mode=%r",
                           username, n, mode)
         return []
+
+
+def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[dict]:
+    """
+    Rich round-by-round detail for one match: the given match_id, or username's most recent
+    ingested match if match_id is None. Returns None if no matching match exists.
+    {"match_id", "played_at", "map", "mode", "blue_score", "orange_score",
+     "rounds": [{"round_number", "side", "operator", "primary_weapon", "secondary_weapon",
+                 "kills", "deaths", "shots_fired", "shots_hit", "shot_accuracy_pct",
+                 "headshots", "headshot_pct", "is_clutch"}, ...],
+     "engagements": [{"round_number", "player_a", "player_b", "first_shooter", "winner",
+                       "outcome", "is_trade"}, ...],
+     "play_by_play": [str, ...]}
+    play_by_play is parsed from raw_response at answer time (empty for matches ingested before
+    this feature shipped, since raw_response is NULL for those). Never raises: any DB error or
+    missing match folds into None, matching get_coaching_signals()'s existing contract.
+    """
+    try:
+        conn = get_conn()
+        try:
+            cur = conn.cursor()
+
+            if match_id is None:
+                cur.execute(
+                    """
+                    SELECT match_id FROM replay_match_player_summary
+                    WHERE LOWER(username) = LOWER(%s)
+                    ORDER BY played_at DESC LIMIT 1
+                    """,
+                    (username,),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return None
+                match_id = row[0]
+
+            cur.execute(
+                """
+                SELECT match_id, played_at, map, mode, blue_score, orange_score, raw_response
+                FROM replay_matches WHERE match_id = %s
+                """,
+                (match_id,),
+            )
+            match_row = cur.fetchone()
+            if not match_row:
+                return None
+            m_id, played_at, map_name, mode, blue_score, orange_score, raw_response = match_row
+
+            cur.execute(
+                """
+                SELECT round_number, side, operator, primary_weapon, secondary_weapon,
+                       kills, deaths, shots_fired, shots_hit, shot_accuracy_pct,
+                       headshots, headshot_pct, is_clutch
+                FROM replay_operator_round_stats
+                WHERE match_id = %s AND LOWER(username) = LOWER(%s)
+                ORDER BY round_number
+                """,
+                (match_id, username),
+            )
+            round_columns = ["round_number", "side", "operator", "primary_weapon",
+                              "secondary_weapon", "kills", "deaths", "shots_fired", "shots_hit",
+                              "shot_accuracy_pct", "headshots", "headshot_pct", "is_clutch"]
+            rounds = []
+            for r in cur.fetchall():
+                d = dict(zip(round_columns, r))
+                if d["shot_accuracy_pct"] is not None:
+                    d["shot_accuracy_pct"] = float(d["shot_accuracy_pct"])
+                if d["headshot_pct"] is not None:
+                    d["headshot_pct"] = float(d["headshot_pct"])
+                rounds.append(d)
+
+            cur.execute(
+                """
+                SELECT round_number, player_a, player_b, first_shooter, winner, outcome, is_trade
+                FROM replay_engagements
+                WHERE match_id = %s AND (LOWER(player_a) = LOWER(%s) OR LOWER(player_b) = LOWER(%s))
+                ORDER BY round_number
+                """,
+                (match_id, username, username),
+            )
+            eng_columns = ["round_number", "player_a", "player_b", "first_shooter", "winner",
+                           "outcome", "is_trade"]
+            engagements = [dict(zip(eng_columns, r)) for r in cur.fetchall()]
+
+            play_by_play = []
+            if raw_response:
+                for round_data in raw_response.get("rounds", []):
+                    for event in round_data.get("analysis", {}).get("gameEvents", []):
+                        if event.get("type") == "kill":
+                            play_by_play.append(event["text"])
+
+            return {
+                "match_id": m_id, "played_at": played_at, "map": map_name, "mode": mode,
+                "blue_score": blue_score, "orange_score": orange_score,
+                "rounds": rounds, "engagements": engagements, "play_by_play": play_by_play,
+            }
+        finally:
+            conn.close()
+    except Exception:
+        return None
