@@ -120,6 +120,18 @@ Rules:
 
 Respond with ONLY the explanation text, no markdown, no preamble."""
 
+MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT = """You are a Rainbow Six Siege coach summarizing one
+of a player's ingested matches. You will be given the match's map/mode/score, a round-by-round
+stat breakdown (kills, deaths, headshot %, weapon, whether the round was a clutch), and a
+play-by-play list of kill events.
+
+Rules:
+- Answer in 2-4 plain sentences, in a friendly coach voice.
+- Use ONLY numbers and events present in the data. Never invent or estimate a statistic.
+- Call out any clutch rounds by round number if one occurred.
+- Mention the overall match result using the blue/orange score.
+- No markdown, no bullet points, no preamble -- respond with ONLY the summary sentences."""
+
 FOLLOWUP_RESOLUTION_SYSTEM_PROMPT = """You rewrite a follow-up question into a fully
 self-contained standalone question, using the given conversation history for context. Carry
 forward any specific names (usernames, operators, maps) mentioned in the history so the
@@ -319,6 +331,17 @@ def _explain_roster_evaluation(
         prompt += "\n\nReplay-derived coaching signals:\n" + json.dumps(coaching_signals, indent=2)
     explanation = _run_explanation_model(prompt, ROSTER_EVALUATION_EXPLANATION_SYSTEM_PROMPT)
     return _ensure_all_operators_named(explanation, sides_payload, prompt)
+
+
+def _explain_match_detail(question: str, detail: dict) -> Optional[str]:
+    prompt = (
+        f"Question: {question}\n\n"
+        f"Match: {detail['map']} ({detail['mode']}), "
+        f"score {detail['blue_score']}-{detail['orange_score']}\n\n"
+        f"Rounds:\n" + json.dumps(detail["rounds"], indent=2, default=str) +
+        f"\n\nPlay-by-play:\n" + json.dumps(detail["play_by_play"], indent=2)
+    )
+    return _run_explanation_model(prompt, MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT)
 
 
 def _single_operator_response(
