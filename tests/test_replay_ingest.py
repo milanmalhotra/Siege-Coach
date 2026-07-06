@@ -225,6 +225,51 @@ def test_ingest_one_folder_persists_derived_rows_for_real(tmp_path, monkeypatch,
         _cleanup_test_rows(db_conn, folder.name)
 
 
+def test_ingest_one_folder_persists_new_columns_for_real(tmp_path, monkeypatch, db_conn):
+    folder = tmp_path / "Match-test-fixture-newcols"
+    folder.mkdir()
+    (folder / "Match-test-fixture-newcols-R01.rec").write_bytes(b"fake")
+
+    round0 = _load_round0()
+    fake_response = {
+        "matchID": TEST_MATCH_ID,
+        "match": {"started_at_utc": "2026-01-01T00:00:00.000Z", "map": "Theme Park",
+                   "mode": "QuickMatchBomb", "rounds_count": 1},
+        "rounds": [round0],
+    }
+    monkeypatch.setattr(replay_ingest.live_client, "upload_replay", lambda paths: fake_response)
+
+    _cleanup_test_rows(db_conn, folder.name)
+    try:
+        replay_ingest._ingest_one_folder(db_conn, folder)
+
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT headshots, headshot_pct, primary_weapon, secondary_weapon, is_clutch "
+            "FROM replay_operator_round_stats WHERE match_id = %s AND username = %s",
+            (TEST_MATCH_ID, "GreasyJam"),
+        )
+        row = cur.fetchone()
+        assert row[0] == 3          # headshots
+        assert float(row[1]) == 100.0  # headshot_pct
+        assert row[2] == "PDW9"     # primary_weapon
+        assert row[3] == "PMM"      # secondary_weapon
+        assert row[4] is False      # is_clutch
+
+        cur.execute(
+            "SELECT is_trade FROM replay_engagements WHERE match_id = %s LIMIT 1",
+            (TEST_MATCH_ID,),
+        )
+        assert cur.fetchone()[0] is False
+
+        cur.execute("SELECT raw_response FROM replay_matches WHERE match_id = %s", (TEST_MATCH_ID,))
+        raw = cur.fetchone()[0]
+        assert raw["matchID"] == TEST_MATCH_ID
+        assert len(raw["rounds"]) == 1
+    finally:
+        _cleanup_test_rows(db_conn, folder.name)
+
+
 def test_ingest_one_folder_records_failed_on_malformed_response(tmp_path, monkeypatch, db_conn):
     folder = tmp_path / "Match-test-fixture-bad"
     folder.mkdir()
