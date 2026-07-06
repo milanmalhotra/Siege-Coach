@@ -71,3 +71,33 @@ def test_answer_dispatches_match_history_stat_type_to_answer_match_history():
     mock_fn.assert_called_once()
     assert result["source"] == "replay_match_history"
     assert result["narration"] == "Some prose."
+
+
+DETAIL_FIXTURE = {
+    "match_id": "m1", "played_at": "2026-01-01T00:00:00Z", "map": "Bank", "mode": "QuickMatchBomb",
+    "blue_score": 5, "orange_score": 2,
+    "rounds": [{"round_number": 0, "side": "Attacker", "operator": "Ash", "kills": 1,
+                "deaths": 0, "headshots": 1, "headshot_pct": 100.0, "is_clutch": True}],
+    "engagements": [],
+    "play_by_play": ["GreasyJam killed Bot1"],
+}
+
+
+def test_explain_match_detail_calls_run_explanation_model():
+    with patch.object(agent, "_run_explanation_model", return_value="Great match!") as mock_fn:
+        result = agent._explain_match_detail("How did I do?", DETAIL_FIXTURE)
+
+    assert result == "Great match!"
+    mock_fn.assert_called_once()
+    args, _ = mock_fn.call_args
+    prompt, system = args
+    assert "Bank" in prompt
+    assert "GreasyJam killed Bot1" in prompt
+    assert system == agent.MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT
+
+
+def test_explain_match_detail_returns_none_on_explanation_failure():
+    with patch.object(agent, "_run_explanation_model", return_value=None):
+        result = agent._explain_match_detail("How did I do?", DETAIL_FIXTURE)
+
+    assert result is None
