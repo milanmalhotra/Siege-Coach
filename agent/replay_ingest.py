@@ -34,8 +34,12 @@ TREND_STABLE_THRESHOLD_PCT = 3.0
 def derive_operator_round_stats(round_data: dict) -> List[dict]:
     """
     Given one round's raw dict (round_data["analysis"] must contain "players", "shots",
-    "hits"), returns one row per player: {"username", "operator", "side", "shots_fired",
-    "shots_hit", "shot_accuracy_pct", "kills", "deaths", "headshots", "headshot_pct"}.
+    "hits", and round_data["header"]["players"] must contain "username"/"loadout"), returns
+    one row per player: {"username", "operator", "side", "shots_fired", "shots_hit",
+    "shot_accuracy_pct", "kills", "deaths", "headshots", "headshot_pct", "primary_weapon",
+    "secondary_weapon"}. primary_weapon/secondary_weapon are pulled from
+    header.players[].loadout (a sibling of "analysis", not nested under it) and joined to
+    the analysis player list by "username".
     A single bullet connecting can appear twice in "hits" (once as a DBNO event, once as the
     kill-confirmation) with identical shooterIndex/victimIndex/shotTimeSecs -- these are
     deduplicated to one shot before counting shots_hit/kills/deaths, so nothing is double-counted.
@@ -43,6 +47,7 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
     analysis = round_data["analysis"]
     players = analysis["players"]
     shots_fired = Counter(s["playerIndex"] for s in analysis["shots"])
+    header_loadouts = {p["username"]: p.get("loadout", {}) for p in round_data["header"]["players"]}
 
     distinct_hits = {
         (h["shooterIndex"], h["victimIndex"], h["shotTimeSecs"]) for h in analysis["hits"]
@@ -74,6 +79,7 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
         fired = shots_fired.get(idx, 0)
         hit = shots_hit.get(idx, 0)
         hs = headshots.get(idx, 0)
+        loadout = header_loadouts.get(p["username"], {})
         rows.append({
             "username": p["username"],
             "operator": p["operator"],
@@ -85,6 +91,8 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
             "deaths": deaths.get(idx, 0),
             "headshots": hs,
             "headshot_pct": round(hs / hit * 100, 2) if hit > 0 else None,
+            "primary_weapon": loadout.get("primaryWeapon"),
+            "secondary_weapon": loadout.get("secondaryWeapon"),
         })
     return rows
 

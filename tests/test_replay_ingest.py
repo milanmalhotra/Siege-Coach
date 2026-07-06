@@ -83,6 +83,16 @@ def test_derive_operator_round_stats_headshot_dedup_does_not_corrupt_kills():
     assert by_username["chibbing.npc"]["deaths"] == 1
 
 
+def test_derive_operator_round_stats_extracts_weapons_from_header():
+    round0 = _load_round0()
+    rows = replay_ingest.derive_operator_round_stats(round0)
+    by_username = {r["username"]: r for r in rows}
+
+    greasyjam = by_username["GreasyJam"]
+    assert greasyjam["primary_weapon"] == "PDW9"
+    assert greasyjam["secondary_weapon"] == "PMM"
+
+
 def test_derive_engagements_no_return_fire():
     round0 = _load_round0()
     engagements = replay_ingest.derive_engagements(round0)
