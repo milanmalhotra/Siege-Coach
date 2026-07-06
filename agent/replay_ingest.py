@@ -35,7 +35,7 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
     """
     Given one round's raw dict (round_data["analysis"] must contain "players", "shots",
     "hits"), returns one row per player: {"username", "operator", "side", "shots_fired",
-    "shots_hit", "shot_accuracy_pct", "kills", "deaths"}.
+    "shots_hit", "shot_accuracy_pct", "kills", "deaths", "headshots", "headshot_pct"}.
     A single bullet connecting can appear twice in "hits" (once as a DBNO event, once as the
     kill-confirmation) with identical shooterIndex/victimIndex/shotTimeSecs -- these are
     deduplicated to one shot before counting shots_hit/kills/deaths, so nothing is double-counted.
@@ -49,6 +49,18 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
     }
     shots_hit = Counter(shooter for shooter, _, _ in distinct_hits)
 
+    # Separate from the kills dedup below: a shot's DBNO and kill-confirmation duplicate
+    # entries always agree on "headshot" but deliberately disagree on "isKill" (confirmed
+    # against the real fixture) -- merging this into the isKill-based dedup would silently
+    # corrupt the kills count.
+    headshot_by_hit = {
+        (h["shooterIndex"], h["victimIndex"], h["shotTimeSecs"]): h["headshot"]
+        for h in analysis["hits"]
+    }
+    headshots = Counter(
+        shooter for (shooter, _, _), is_hs in headshot_by_hit.items() if is_hs
+    )
+
     distinct_kills = {
         (h["shooterIndex"], h["victimIndex"], h["shotTimeSecs"])
         for h in analysis["hits"] if h["isKill"]
@@ -61,6 +73,7 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
         idx = p["playerIndex"]
         fired = shots_fired.get(idx, 0)
         hit = shots_hit.get(idx, 0)
+        hs = headshots.get(idx, 0)
         rows.append({
             "username": p["username"],
             "operator": p["operator"],
@@ -70,6 +83,8 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
             "shot_accuracy_pct": round(hit / fired * 100, 2) if fired > 0 else None,
             "kills": kills.get(idx, 0),
             "deaths": deaths.get(idx, 0),
+            "headshots": hs,
+            "headshot_pct": round(hs / hit * 100, 2) if hit > 0 else None,
         })
     return rows
 
