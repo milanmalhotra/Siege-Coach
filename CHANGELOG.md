@@ -1,5 +1,51 @@
 # Changelog
 
+## v3.22 — Ground-Truth Audit: Live + API Suites
+**Live smoke eval: 33/33 (100%), same pass count as v3.21 but 4 cases re-seeded — see "Why"
+below. Historical eval (49/49) and API eval (7/7) untouched this version. Full test suite:
+162/162 (unchanged).**
+
+### What changed
+- **Continued the ground-truth audit (started in v3.21) into `eval/live_cases.json` (35 cases)
+  and `eval/api_cases.json` (7 cases).** 13 fixture-pinned snapshot cases (rank, level, ban
+  status, playtime, K/D comparisons, season-playlist filtering) were checked directly against
+  the raw captured JSON in `eval/live_fixtures/`, independent of any code path — all 13 matched
+  exactly. `eval/api_cases.json` turned out to have almost no independent audit surface of its
+  own: it's mostly UI-copy and fake-driven state-machine checks, and its one real data claim
+  (`api_ask_named_player_wins_http`) duplicates an already-verified live-suite case.
+- **Independently re-derived the 7 Impact Score cases** (`live_best_operator_greasyjam`,
+  `live_weakness_greasyjam`, `live_main_recommendation_greasyjam`, and four named-operator
+  lookups) — the highest-risk cases in the suite, since their own notes admit the expected
+  values were originally "hand-verified against `agent/evaluation.py`'s formula" (i.e. against
+  the same code being tested, a circularity risk this audit exists to catch). Read the formula
+  spec plus `agent/evaluation.py`'s source, wrote a fresh independent reimplementation, and
+  computed all 7 scores directly from the raw fixture with zero reliance on `agent/evaluation.py`
+  itself. All 7 matched exactly, including the Defender Entry Success Rate exclusion for Thorn.
+- **Re-seeded 4 `local_db`-mode match-history cases** (`live_match_history_last3`,
+  `live_match_history_quickmatch_filter`, `live_match_history_all`,
+  `live_my_last_match_backfill`) that had gone stale: these cases query the real local replay
+  database (not a frozen fixture) by design, and it grew from 12 to 17 ingested matches for
+  GreasyJam between when they were seeded and this audit — "last 3 matches" now genuinely
+  returns different, newer rows. Running the suite mid-audit caught this live (score
+  momentarily read 29/33); `eval/run_live_smoke.py --seed` restored it to 33/33.
+
+### Why
+Direct continuation of the v3.21 ground-truth audit, closing out the two suites (`live_cases.json`,
+`api_cases.json`) that weren't in scope for that version. Per house convention (established in
+the `season-playlist-split` spec and reaffirmed in v3.21): a score staying the same after a
+re-seed is a **correction, not a regression** — the historical-suite pass at v3.21 found a
+data-correctness bug; this pass instead surfaced that one eval suite's ground truth can silently
+expire simply from normal use (ingesting more of your own replays), a distinct risk from a wrong
+computation. GitHub issue #12 (ground-truth audit) tracked both suites as remaining scope; closed
+via this version.
+
+### Status
+Historical suite (49/49) and Impact Score computation (7/7 independently re-derived) both hold
+up under independent verification with zero discrepancies found — a strong result after two full
+audit passes. The one structural question this raised (should `local_db`-mode cases pin exact
+rows at all, given the underlying data is expected to keep growing?) was raised but deliberately
+deferred, not decided, in this version — re-seeding was the chosen immediate fix.
+
 ## v3.21 — Encyclopedia Live-API Migration + Ground-Truth Audit Resumption
 **Full test suite: 162/162 backend (144 at v3.20 + 18 new). Historical eval: 49/49 (100%), same
 pass count as v3.20 but now re-seeded against corrected data — see "Why" below for why this is a
