@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set
 
 import psycopg2
+import psycopg2.extras
 
 import live_client
 
@@ -252,13 +253,15 @@ def _ingest_one_folder(conn, folder: Path) -> int:
         cur.execute(
             """
             INSERT INTO replay_matches
-                (match_id, played_at, map, mode, rounds_count, blue_score, orange_score)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+                (match_id, played_at, map, mode, rounds_count, blue_score, orange_score,
+                 raw_response)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (match_id) DO NOTHING
             """,
             (match_id, match_meta.get("started_at_utc"), match_meta.get("map"),
              match_meta.get("mode"), match_meta.get("rounds_count"),
-             match_meta.get("blue_score"), match_meta.get("orange_score")),
+             match_meta.get("blue_score"), match_meta.get("orange_score"),
+             psycopg2.extras.Json(response)),
         )
 
         for round_number, round_data in enumerate(response["rounds"]):
@@ -267,23 +270,26 @@ def _ingest_one_folder(conn, folder: Path) -> int:
                     """
                     INSERT INTO replay_operator_round_stats
                         (match_id, round_number, username, operator, side, shots_fired,
-                         shots_hit, shot_accuracy_pct, kills, deaths)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                         shots_hit, shot_accuracy_pct, kills, deaths, headshots, headshot_pct,
+                         primary_weapon, secondary_weapon, is_clutch)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (match_id, round_number, row["username"], row["operator"], row["side"],
                      row["shots_fired"], row["shots_hit"], row["shot_accuracy_pct"],
-                     row["kills"], row["deaths"]),
+                     row["kills"], row["deaths"], row["headshots"], row["headshot_pct"],
+                     row["primary_weapon"], row["secondary_weapon"], row["is_clutch"]),
                 )
                 inserted += 1
             for eng in derive_engagements(round_data):
                 cur.execute(
                     """
                     INSERT INTO replay_engagements
-                        (match_id, round_number, player_a, player_b, first_shooter, winner, outcome)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                        (match_id, round_number, player_a, player_b, first_shooter, winner,
+                         outcome, is_trade)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (match_id, round_number, eng["player_a"], eng["player_b"],
-                     eng["first_shooter"], eng["winner"], eng["outcome"]),
+                     eng["first_shooter"], eng["winner"], eng["outcome"], eng["is_trade"]),
                 )
 
         cur.execute(
