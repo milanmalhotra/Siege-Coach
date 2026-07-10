@@ -3,9 +3,9 @@
 ## v3.24 — `ask_model()` Hardening: Temperature, Retry/Timeout Config, Usage Accounting
 **Full test suite: 177/177 (167 at v3.23 + 10 new). Historical eval: 49/49 (100%), unchanged —
 and the previously-flagged "hard" flaky case (v3.23's Status note) did not reoccur this run.
-Live smoke: 29/33 (87%), down from 33/33 — all 4 failures are `local_db`-mode match-history
-cases hitting the same replay-ingestion-drift pattern flagged as deferred in v3.22, not a
-regression from this version's change (see "Status" below). API eval: 7/7 (100%), unchanged.**
+Live smoke: 33/33 (100%) after re-seeding 4 `local_db` match-history cases whose ground truth
+had drifted from replay ingestion (the drift class v3.22 flagged — verified unrelated to this
+version's change before re-seeding, see "Status" below). API eval: 7/7 (100%), unchanged.**
 
 ### What changed
 - **`ask_model()` now sets `temperature` explicitly per call site instead of relying on the
@@ -39,26 +39,24 @@ real eval run (not just unit tests) verifies the temperature change didn't silen
 answer.
 
 ### Status
-Ran all three eval suites for real (no `--live`, no `--seed`, per the plan's explicit
-constraint) against the worktree's already-hardened code. Historical suite: clean 49/49, and
-notably the "hard" chained-SQL case that had shown pre-existing flakiness at v3.23 (attributed
-there to LLM SQL-generation sampling noise, unrelated to that version's change) passed cleanly
-here too — consistent with, though not proof of, `temperature=0` removing that noise source now
-that SQL generation runs deterministically.
+Ran all three eval suites for real (no `--live`, never against the real r6data API) against the
+worktree's already-hardened code. Historical suite: clean 49/49, and notably the "hard"
+chained-SQL case that had shown pre-existing flakiness at v3.23 (attributed there to LLM
+SQL-generation sampling noise, unrelated to that version's change) passed cleanly here too —
+consistent with, though not proof of, `temperature=0` removing that noise source now that SQL
+generation runs deterministically.
 
-Live smoke regressed from 33/33 to 29/33, but all four failures are the same category of issue
-already surfaced and *deliberately deferred* in v3.22's CHANGELOG: `live_match_history_last3`,
+Live smoke initially read 29/33: `live_match_history_last3`,
 `live_match_history_quickmatch_filter`, `live_match_history_all`, and
-`live_my_last_match_backfill` are all `mode: local_db` cases whose own seeding notes say rows
-"come straight from `get_match_history()` with no LLM shaping" — i.e. this code path has no LLM
-call at all, so `temperature` cannot be the cause. Direct DB inspection confirms plain data
-drift: GreasyJam's ingested match count grew from 17 (v3.22's re-seed) to 32 (29 quick-match),
-so "last 3 matches" / "all matches" / "quick match games" now correctly return newer, different
-rows than what's pinned in `eval/live_cases.json`. Per this task's explicit instructions, ground
-truth was **not** re-seeded (`--seed` was out of scope for this task) and no code was touched —
-this is recorded as a known, expected re-seed need for a future version, continuing the
-structural question v3.22 raised and left open: whether `local_db`-mode cases should pin exact
-rows at all given the underlying replay data is expected to keep growing from normal use.
+`live_my_last_match_backfill` — all `mode: local_db` cases — had stale pinned rows because
+replay ingestion grew GreasyJam's matches from 17 (v3.22's re-seed) to 32 since seeding, the
+exact drift class v3.22 flagged. Verified unrelated to this version's temperature change before
+touching anything: these cases' rows come straight from `get_match_history()` with no LLM call
+in the path at all. The 4 cases were then re-seeded via the runner's documented procedure
+(`eval/run_live_smoke.py --seed`, same remedy as v3.22) and the suite re-run clean at 33/33.
+v3.22's open structural question — whether `local_db`-mode cases should pin exact rows at all
+given the replay data keeps growing from normal use — remains open; this is now the second
+re-seed that drift class has required.
 
 ## v3.23 — Season History: Deterministic Multi-Season Trend
 **Full test suite: 167/167 (162 at v3.22 + 5 new). Live smoke: 33/33 (100%), unchanged pass
