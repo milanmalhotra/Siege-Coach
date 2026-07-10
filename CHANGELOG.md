@@ -1,5 +1,65 @@
 # Changelog
 
+## v3.24 — `ask_model()` Hardening: Temperature, Retry/Timeout Config, Usage Accounting
+**Full test suite: 177/177 (167 at v3.23 + 10 new). Historical eval: 49/49 (100%), unchanged —
+and the previously-flagged "hard" flaky case (v3.23's Status note) did not reoccur this run.
+Live smoke: 29/33 (87%), down from 33/33 — all 4 failures are `local_db`-mode match-history
+cases hitting the same replay-ingestion-drift pattern flagged as deferred in v3.22, not a
+regression from this version's change (see "Status" below). API eval: 7/7 (100%), unchanged.**
+
+### What changed
+- **`ask_model()` now sets `temperature` explicitly per call site instead of relying on the
+  SDK default**, closing the architecture review's Phase A finding (#27). The four LLM decision
+  steps — `classify_intent()`, SQL generation, `shape_live_rows()`, and follow-up resolution —
+  now run at `temperature=0`, since each produces a single "correct" structured output
+  (an intent label, a SQL string, a row selection, a rewritten question) rather than prose,
+  and sampling variance was a plausible source of the flaky hard-case failures seen in prior
+  versions' eval runs. The two prose steps — `narrate_rows()`'s coach-voice narration and
+  `_run_explanation_model()`'s Impact Score explanations — explicitly pass `temperature=1.0`,
+  preserving their existing varied phrasing rather than silently inheriting whatever the
+  decision-step change did.
+- **Retry count, timeout, and model are now explicit and env-configurable**
+  (`ANTHROPIC_MAX_RETRIES`, default 4; `ANTHROPIC_TIMEOUT_SECS`, default 60;
+  `ANTHROPIC_MODEL`), read once in `agent/model.py`. This corrects the architecture review's
+  "nothing retries" claim: the `anthropic` SDK already retried transient failures twice by
+  default with no code-level visibility into it. The behavior isn't new — it's now tuned
+  (4 instead of the SDK default of 2) and documented instead of implicit.
+- **New usage accounting: `model.get_usage()` / `model.reset_usage()`**, tracking call count
+  and input/output tokens across `ask_model()` invocations. No consumer yet — lands with #25.
+
+### Why
+Follow-up to the architecture review that opened this branch (design spec, `#27`): decision
+steps generating structured output (SQL, intent labels, row selections) have no business being
+sampled at the SDK's non-zero default temperature, since there's exactly one correct answer
+shape and non-determinism there only produces occasional wrong answers with no offsetting
+benefit — prose steps are the opposite case, where sampling variety is the point. Tasks 1-2
+(commits `ea28e9e`, `d8fdd7c`) shipped the code change plus unit coverage; this version is the
+full-suite regression pass plus the CHANGELOG record the plan calls for as its own task, so a
+real eval run (not just unit tests) verifies the temperature change didn't silently change any
+answer.
+
+### Status
+Ran all three eval suites for real (no `--live`, no `--seed`, per the plan's explicit
+constraint) against the worktree's already-hardened code. Historical suite: clean 49/49, and
+notably the "hard" chained-SQL case that had shown pre-existing flakiness at v3.23 (attributed
+there to LLM SQL-generation sampling noise, unrelated to that version's change) passed cleanly
+here too — consistent with, though not proof of, `temperature=0` removing that noise source now
+that SQL generation runs deterministically.
+
+Live smoke regressed from 33/33 to 29/33, but all four failures are the same category of issue
+already surfaced and *deliberately deferred* in v3.22's CHANGELOG: `live_match_history_last3`,
+`live_match_history_quickmatch_filter`, `live_match_history_all`, and
+`live_my_last_match_backfill` are all `mode: local_db` cases whose own seeding notes say rows
+"come straight from `get_match_history()` with no LLM shaping" — i.e. this code path has no LLM
+call at all, so `temperature` cannot be the cause. Direct DB inspection confirms plain data
+drift: GreasyJam's ingested match count grew from 17 (v3.22's re-seed) to 32 (29 quick-match),
+so "last 3 matches" / "all matches" / "quick match games" now correctly return newer, different
+rows than what's pinned in `eval/live_cases.json`. Per this task's explicit instructions, ground
+truth was **not** re-seeded (`--seed` was out of scope for this task) and no code was touched —
+this is recorded as a known, expected re-seed need for a future version, continuing the
+structural question v3.22 raised and left open: whether `local_db`-mode cases should pin exact
+rows at all given the underlying replay data is expected to keep growing from normal use.
+
 ## v3.23 — Season History: Deterministic Multi-Season Trend
 **Full test suite: 167/167 (162 at v3.22 + 5 new). Live smoke: 33/33 (100%), unchanged pass
 count — the existing subset-match comparator tolerates the richer row set with no case edits
