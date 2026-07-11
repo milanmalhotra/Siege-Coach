@@ -404,8 +404,39 @@ def extract_sql(text: str) -> str:
     return text.strip()
 
 
+_ALLOWED_SQL_STARTS = ("select", "with")
+
+
+def validate_generated_sql(sql: str) -> None:
+    """Guardrail layer 3 (issue #24): reject anything that isn't exactly one
+    SELECT/WITH statement before it reaches the database. Deliberately naive
+    (no SQL parser): a false rejection just raises, and the caller's retry
+    loop feeds the message back to the model, which regenerates. Also blocks
+    the SET statement that could undo the connection's read-only mode."""
+    stripped = sql.strip()
+    if not stripped:
+        raise ValueError("Generated SQL was rejected: it is empty.")
+    body = stripped[:-1].rstrip() if stripped.endswith(";") else stripped
+    if ";" in body:
+        raise ValueError(
+            "Generated SQL was rejected: it must be a single SELECT/WITH "
+            "statement, but more than one statement was found."
+        )
+    first_word = body.split(None, 1)[0].lower() if body else ""
+    if first_word not in _ALLOWED_SQL_STARTS:
+        raise ValueError(
+            "Generated SQL was rejected: only a single SELECT/WITH query is "
+            f"allowed, got a statement starting with {first_word!r}."
+        )
+
+
+def get_agent_conn():
+    return get_conn()  # replaced with the real guardrailed factory in Task 2
+
+
 def run_query(sql: str) -> List[Dict]:
-    conn = get_conn()
+    validate_generated_sql(sql)
+    conn = get_agent_conn()
     try:
         cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         cur.execute(sql)
