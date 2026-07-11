@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 import siege_coach_backend.config.logging_config as logging_config
 import siege_coach_backend.agent as agent
-import siege_coach_backend.replay_ingest as replay_ingest
+import siege_coach_backend.data.replay_ingest as replay_ingest
 import siege_coach_backend.router as router
 import siege_coach_backend.server as server
 import siege_coach_backend.data.live_stats as live_stats
