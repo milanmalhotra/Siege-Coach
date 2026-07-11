@@ -8,6 +8,7 @@ localhost origins, no auth, no multi-tenant concerns (see Phase 3.5.3b for that,
 Run from within this directory: uvicorn server:app --reload --port 8000
 """
 
+import logging
 import threading
 from pathlib import Path
 from typing import List, Optional
@@ -19,6 +20,10 @@ from pydantic import BaseModel
 import agent
 import live_stats
 import replay_ingest
+import logging_config
+
+logging_config.configure_logging()
+logger = logging.getLogger(__name__)
 
 app = FastAPI()
 
