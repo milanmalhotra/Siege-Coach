@@ -17,9 +17,9 @@ from dotenv import load_dotenv
 
 from siege_coach_backend.clients.anthropic_client import ask_model
 from siege_coach_backend.data.connection import get_conn, get_agent_conn
-from siege_coach_backend.schema_context import get_schema_context
+from siege_coach_backend.data.schema_context import get_schema_context
 from siege_coach_backend.router import classify_intent
-from siege_coach_backend.live_stats import get_live_stats
+from siege_coach_backend.data.live_stats import get_live_stats
 from siege_coach_backend.replay_ingest import get_coaching_signals, get_match_history, get_match_detail
 import siege_coach_backend.evaluation as evaluation
 import siege_coach_backend.replay_ingest as replay_ingest

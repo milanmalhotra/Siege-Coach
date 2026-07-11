@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 import siege_coach_backend.agent as agent
-import siege_coach_backend.live_stats as live_stats
+import siege_coach_backend.data.live_stats as live_stats
 import siege_coach_backend.replay_ingest as replay_ingest
 import siege_coach_backend.config.logging_config as logging_config
 

@@ -39,7 +39,7 @@ from fastapi.testclient import TestClient
 ROOT = Path(__file__).parent.parent
 import siege_coach_backend.server as server  # noqa: E402
 import siege_coach_backend.clients.r6data_client as live_client  # noqa: E402
-import siege_coach_backend.live_stats as live_stats  # noqa: E402
+import siege_coach_backend.data.live_stats as live_stats  # noqa: E402
 
 from run_live_smoke import (  # noqa: E402  -- same directory (sys.path[0] when run as a script)
     check_expected_answer, check_required_fields, _load_fixture,

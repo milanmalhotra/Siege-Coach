@@ -1,10 +1,10 @@
 import json
 import os
 
-import siege_coach_backend.live_stats as live_stats
+import siege_coach_backend.data.live_stats as live_stats
 
 FIXTURE_PATH = os.path.join(
-    os.path.dirname(__file__), "..", "eval", "live_fixtures", "greasyjam_uplay_operator_stats.json"
+    os.path.dirname(__file__), "..", "..", "eval", "live_fixtures", "greasyjam_uplay_operator_stats.json"
 )
 
 
@@ -34,7 +34,7 @@ def test_operator_stats_existing_fields_unchanged():
 
 
 SEASON_HISTORY_FIXTURE_PATH = os.path.join(
-    os.path.dirname(__file__), "..", "eval", "live_fixtures", "greasyjam_uplay_season_history.json"
+    os.path.dirname(__file__), "..", "..", "eval", "live_fixtures", "greasyjam_uplay_season_history.json"
 )
 
 
