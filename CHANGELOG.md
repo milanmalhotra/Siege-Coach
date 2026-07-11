@@ -1,5 +1,73 @@
 # Changelog
 
+## v3.28 — Backend Package Restructure: `agent/` → `siege_coach_backend/`, Six-Tier Layout (#26, #28, #30)
+**Full test suite: 249/249 (unchanged count, fully relocated: `tests/` now mirrors the new
+`siege_coach_backend/` package tree — `agents/`, `clients/`, `data/`, `domain/`, `db/`, `eval/`,
+plus top-level `test_dispatch.py`, `test_router.py`, `test_server.py`, `test_logging.py`).
+Historical eval: 49/49 (100%, unchanged). Live smoke: 33/33 (100%, unchanged). API eval: 7/7
+(100%, unchanged). Fresh-install verification passed: `pip uninstall siege-coach-backend` →
+`pip install -e .` → full suite still 249/249, proving the package installs cleanly from a
+clean slate, not just that it happened to keep working incrementally through 18 tasks.**
+
+### What changed
+- **Two directory renames**: `agent/` → `siege_coach_backend/`, `frontend/` →
+  `siege_coach_frontend/`. The backend is now an installable package (`pyproject.toml`, `pip
+  install -e .`) rather than a script directory imported via `sys.path` hacks — `eval/`'s three
+  runner scripts and every test file now import `siege_coach_backend.*` directly and no longer
+  need to run with `agent/`-relative `cwd` or `sys.path.insert(0, ...)` shims.
+- **The flat `agent/` module list reorganized into a six-tier package**: `agents/` (the five
+  intent-specific answer paths — `sql.py`, `live.py`, `evaluation_flow.py`, `match_detail.py`,
+  `narration.py`), `clients/` (`anthropic_client.py` — formerly `model.py`; `r6data_client.py` —
+  formerly `live_client.py`), `data/` (`connection.py`, `replay_ingest.py`, `live_stats.py`,
+  `live_budget.py`, `schema_context.py`), `domain/` (`impact_score.py` — formerly
+  `evaluation.py`), `config/` (`logging_config.py`), plus `dispatch.py`, `cli.py`, `router.py`,
+  and `server.py` staying at the package root.
+- **`agent.py`'s 916 lines split into `dispatch.py` + `cli.py` + five new `agents/*.py`
+  modules.** `dispatch.py` keeps the single `answer()` choke point both the CLI and
+  `/api/ask` call through; `cli.py` keeps the terminal entrypoint (`main()`); each of the five
+  intent-specific answer functions (`answer_sql`/historical, `answer_live`, `answer_evaluation`,
+  `answer_match_detail`, `narrate_rows`/`_attach_narration`) moved into its own `agents/`
+  module, callable and testable in isolation instead of as one monolithic file.
+- **9 duplicated `get_conn()` definitions consolidated into one, in `data/connection.py`**
+  (#28) — every module that previously defined its own copy now imports the shared function
+  instead.
+- **`tests/` mirrors the new package tree** — `tests/agents/`, `tests/clients/`, `tests/data/`,
+  `tests/domain/`, plus new `tests/db/` and `tests/eval/` subtrees mirroring `db/`'s and
+  `eval/`'s own test files (previously flat in `tests/`), each with their own `conftest.py`
+  where fixtures needed adjusting for the new location.
+- **Two file relocations out of the runtime package**: the test fixture
+  `_replay_response.json` moved to `tests/fixtures/` (it's test data, not runtime code), and
+  `embed_schema.py` (Phase 2 RAG schema-chunk embedding — a one-off script, not something
+  imported by the running agent) moved to `scripts/`.
+- **Dev scripts and docs updated**: `scripts/dev.ps1` and `scripts/dev-backend.ps1` now target
+  `siege_coach_backend`/`siege_coach_frontend`; a repo-wide sweep caught stray
+  `agent/agent.py`/`agent/server.py`-era path references left in eval docstrings, the `eval`
+  skill doc, README's CLI example, `cli.py`'s own usage string, a test docstring, and (caught
+  by a follow-up commit after the main sweep's grep missed two lines) two path comments in
+  `db/schema.sql` naming where `derive_engagements()` and `get_match_history()` live. `CLAUDE.md`
+  (gitignored, lives outside the repo) was updated separately by hand.
+- **Two fixes caught during task-scoped review, not part of the plan as written**: Task 14's
+  extraction of `agents/match_detail.py` left two dead imports (`Dict`, `ask_model`) that the
+  review step flagged and a follow-up commit removed; Task 17's `agent/`-path grep swept most of
+  the repo but missed two live pointers in `db/schema.sql` (lines 213, 233), fixed in a
+  dedicated follow-up commit (`eb28371`).
+
+### Why
+Before this version, `agent/` had grown to 916 lines in `agent.py` alone plus a flat list of
+~15 sibling modules with no internal grouping, and `get_conn()` was independently redefined in
+9 different files — real maintenance drag flagged across GitHub issues #26 (directory rename +
+installable package), #28 (`get_conn()` duplication), and #30 (the `agent.py` split), all
+addressed together since the module reorganization made natural boundaries for both the split
+and the consolidation. Design spec:
+`docs/superpowers/specs/2026-07-11-backend-package-restructure-design.md`.
+
+### Status
+This version is a pure reorganization — no behavior, schema, or eval-case change. The whole
+point is round-tripping all three eval suites and the full pytest run at identical scores
+before and after (they held: 249/249, 49/49, 33/33, 7/7), plus a from-scratch
+`pip uninstall` → `pip install -e .` verification, to prove the 17-task restructure introduced
+zero regressions across the entire backend.
+
 ## v3.27 — Match Detail: Rich Single-Match Replay Answers
 **Full test suite: 249/249 (see "Follow-ups" below for the count above the original 194 this
 version shipped with). Historical eval: 49/49 (100%, unchanged). Live smoke: 33/33 (100%,
