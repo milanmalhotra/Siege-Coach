@@ -164,6 +164,31 @@ def _check_explanation(case: dict, result: dict) -> Tuple[bool, str]:
     return True, ""
 
 
+def check_match_detail_response(case: dict, result: dict) -> Tuple[bool, str]:
+    """Checks a match-detail response's "match_detail"/"explanation" shape, since these cases
+    don't return "rows" the way every other live case does (mirrors check_evaluation_response's
+    pattern for the same reason). Deliberately structural, not exact-value: the local replay DB
+    is expected to keep growing from normal use, so pinning an exact map/round count would go
+    stale the same way the local_db list-mode cases did before their v3.22 re-seed."""
+    detail = result.get("match_detail")
+    if not detail:
+        return False, "expected a 'match_detail' dict, got none"
+
+    expected_map = case.get("expected_map")
+    if expected_map and detail.get("map") != expected_map:
+        return False, f"expected map {expected_map!r}, got {detail.get('map')!r}"
+
+    expected_min_rounds = case.get("expected_min_rounds")
+    rounds = detail.get("rounds", [])
+    if expected_min_rounds is not None and len(rounds) < expected_min_rounds:
+        return False, f"expected at least {expected_min_rounds} round(s), got {len(rounds)}"
+
+    if case.get("explanation_must_mention") is not None:
+        return _check_explanation(case, result)
+
+    return True, ""
+
+
 def check_case(case: dict, result: dict) -> Tuple[bool, str]:
     expected_source = case.get("expected_source") or (
         "live" if case["expected_intent"] == "live_player" else "sql")
@@ -185,6 +210,9 @@ def check_case(case: dict, result: dict) -> Tuple[bool, str]:
 
     if case.get("check_evaluation"):
         return check_evaluation_response(case, result)
+
+    if case.get("check_match_detail"):
+        return check_match_detail_response(case, result)
 
     rows = result.get("rows") or []
     if not rows:
