@@ -1,31 +1,79 @@
 """
 Thin wrapper around the Anthropic API.
-All LLM calls go through ask_model() so swapping models or adding caching
-is a one-file change.
+All LLM calls go through ask_model() so swapping models, tuning retry/timeout behavior,
+or adding accounting is a one-file change.
+
+Retry behavior is the SDK's own (anthropic >= 0.40): exponential backoff on connection
+errors and 408/409/429/5xx responses, up to MAX_RETRIES attempts per call. A request that
+still fails after retries raises -- every caller in this codebase already folds exceptions
+into its own never-raise error contract.
+
+temperature defaults to 0.0 because most call sites are decision steps (intent
+classification, SQL generation, row shaping, follow-up resolution) that the eval suites
+score against exact expected values -- determinism is the point. Prose call sites
+(narration, coach explanations) explicitly pass temperature=1.0.
 """
 
 import os
+import threading
 from typing import Optional
 import anthropic
 from dotenv import load_dotenv
 
 load_dotenv()
 
+DEFAULT_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-6")
+MAX_RETRIES = int(os.getenv("ANTHROPIC_MAX_RETRIES", "4"))
+TIMEOUT_SECS = float(os.getenv("ANTHROPIC_TIMEOUT_SECS", "60"))
+
 _client = None
+
+# Process-lifetime usage counters. Guarded by a lock because the FastAPI server runs
+# handlers in a threadpool, so concurrent ask_model() calls are possible. Only successful
+# calls are counted -- a call that raises never produced a usage block to read.
+_usage_lock = threading.Lock()
+_usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
 
 
 def _get_client():
     global _client
     if _client is None:
-        _client = anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+        _client = anthropic.Anthropic(
+            api_key=os.getenv("ANTHROPIC_API_KEY"),
+            max_retries=MAX_RETRIES,
+            timeout=TIMEOUT_SECS,
+        )
     return _client
 
 
-def ask_model(prompt: str, system: Optional[str] = None, model: str = "claude-sonnet-4-6") -> str:
-    """Send a prompt and return the text response."""
+def get_usage() -> dict:
+    """Returns a copy of the process-lifetime counters:
+    {"calls", "input_tokens", "output_tokens"}."""
+    with _usage_lock:
+        return dict(_usage)
+
+
+def reset_usage() -> None:
+    with _usage_lock:
+        _usage.update(calls=0, input_tokens=0, output_tokens=0)
+
+
+def _record_usage(response) -> None:
+    usage = getattr(response, "usage", None)
+    with _usage_lock:
+        _usage["calls"] += 1
+        _usage["input_tokens"] += getattr(usage, "input_tokens", 0) or 0
+        _usage["output_tokens"] += getattr(usage, "output_tokens", 0) or 0
+
+
+def ask_model(prompt: str, system: Optional[str] = None, model: Optional[str] = None,
+              temperature: float = 0.0) -> str:
+    """Send a prompt and return the text response. model=None uses DEFAULT_MODEL."""
     messages = [{"role": "user", "content": prompt}]
-    kwargs = {"model": model, "max_tokens": 2048, "messages": messages}
+    kwargs = {"model": model or DEFAULT_MODEL, "max_tokens": 2048,
+              "temperature": temperature, "messages": messages}
     if system:
         kwargs["system"] = system
     response = _get_client().messages.create(**kwargs)
+    _record_usage(response)
     return response.content[0].text

@@ -394,19 +394,19 @@
     "notes": "v3.18: 'last N matches' must route to local replay data (source assertion), return exactly 3 rows (--seed writes expected_row_count), and match the view's ground truth. Rows come straight from get_match_history() with no LLM shaping, so exact matching is safe.",
     "expected_answer": [
       {
-        "map": "Nighthaven Labs (Y10)",
-        "kills": 2,
-        "deaths": 2
+        "map": "Theme Park",
+        "kills": 0,
+        "deaths": 0
       },
       {
-        "map": "Coastline",
+        "map": "Consulate",
         "kills": 1,
         "deaths": 1
       },
       {
         "map": "Fortress",
-        "kills": 0,
-        "deaths": 2
+        "kills": 2,
+        "deaths": 0
       }
     ],
     "expected_row_count": 3
@@ -421,6 +421,81 @@
     "seed_sql": "SELECT map, kills, deaths FROM replay_match_player_summary WHERE LOWER(username) = LOWER('GreasyJam') AND mode ILIKE '%quick%' ORDER BY played_at DESC",
     "notes": "v3.18 mode filter. Uses quick-match (matches the DB's 'QuickMatchBomb' mode label via MODE_PATTERNS['quick-match'] = '%quick%') instead of the spec's 'ranked' example -- the local DB has no ranked-mode replays, which would seed empty ground truth. If the router extracts a spurious match_count from this phrasing, the row-count check fails; adjust phrasing once if needed and note it.",
     "expected_answer": [
+      {
+        "map": "Theme Park",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "Consulate",
+        "kills": 1,
+        "deaths": 1
+      },
+      {
+        "map": "Fortress",
+        "kills": 2,
+        "deaths": 0
+      },
+      {
+        "map": "Chalet",
+        "kills": 0,
+        "deaths": 2
+      },
+      {
+        "map": "Bank (Y10)",
+        "kills": 1,
+        "deaths": 0
+      },
+      {
+        "map": "Unknown(439976373310)",
+        "kills": 1,
+        "deaths": 0
+      },
+      {
+        "map": "Theme Park",
+        "kills": 1,
+        "deaths": 1
+      },
+      {
+        "map": "Oregon",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "Kafe Dostoyevsky (Y10)",
+        "kills": 0,
+        "deaths": 1
+      },
+      {
+        "map": "Unknown(439976373310)",
+        "kills": 1,
+        "deaths": 0
+      },
+      {
+        "map": "Chalet",
+        "kills": 1,
+        "deaths": 0
+      },
+      {
+        "map": "Fortress",
+        "kills": 5,
+        "deaths": 1
+      },
+      {
+        "map": "Lair (Y10)",
+        "kills": 0,
+        "deaths": 1
+      },
+      {
+        "map": "Kafe Dostoyevsky (Y10)",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "Bank (Y10)",
+        "kills": 2,
+        "deaths": 1
+      },
       {
         "map": "Nighthaven Labs (Y10)",
         "kills": 2,
@@ -492,7 +567,7 @@
         "deaths": 1
       }
     ],
-    "expected_row_count": 14
+    "expected_row_count": 29
   },
   {
     "id": "live_match_history_all",
@@ -504,6 +579,81 @@
     "seed_sql": "SELECT map, kills, deaths FROM replay_match_player_summary WHERE LOWER(username) = LOWER('GreasyJam') ORDER BY played_at DESC",
     "notes": "v3.18: no N named -> all ingested matches for the player (12 at seeding time; --seed keeps the count current).",
     "expected_answer": [
+      {
+        "map": "Theme Park",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "Consulate",
+        "kills": 1,
+        "deaths": 1
+      },
+      {
+        "map": "Fortress",
+        "kills": 2,
+        "deaths": 0
+      },
+      {
+        "map": "Chalet",
+        "kills": 0,
+        "deaths": 2
+      },
+      {
+        "map": "Bank (Y10)",
+        "kills": 1,
+        "deaths": 0
+      },
+      {
+        "map": "Unknown(439976373310)",
+        "kills": 1,
+        "deaths": 0
+      },
+      {
+        "map": "Theme Park",
+        "kills": 1,
+        "deaths": 1
+      },
+      {
+        "map": "Oregon",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "Kafe Dostoyevsky (Y10)",
+        "kills": 0,
+        "deaths": 1
+      },
+      {
+        "map": "Unknown(439976373310)",
+        "kills": 1,
+        "deaths": 0
+      },
+      {
+        "map": "Chalet",
+        "kills": 1,
+        "deaths": 0
+      },
+      {
+        "map": "Fortress",
+        "kills": 5,
+        "deaths": 1
+      },
+      {
+        "map": "Lair (Y10)",
+        "kills": 0,
+        "deaths": 1
+      },
+      {
+        "map": "Kafe Dostoyevsky (Y10)",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "Bank (Y10)",
+        "kills": 2,
+        "deaths": 1
+      },
       {
         "map": "Nighthaven Labs (Y10)",
         "kills": 2,
@@ -590,7 +740,7 @@
         "deaths": 1
       }
     ],
-    "expected_row_count": 17
+    "expected_row_count": 32
   },
   {
     "id": "live_match_history_two_players_error",
@@ -639,9 +789,9 @@
     "notes": "v3.19's hand-verified end-to-end flow ('How did I do in my last match?' + signed-in gamertag -> replay_match_history), now scored: backfill and match-history routing composed.",
     "expected_answer": [
       {
-        "map": "Nighthaven Labs (Y10)",
-        "kills": 2,
-        "deaths": 2
+        "map": "Theme Park",
+        "kills": 0,
+        "deaths": 0
       }
     ],
     "expected_row_count": 1

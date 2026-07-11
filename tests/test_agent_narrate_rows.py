@@ -59,6 +59,14 @@ def test_narrate_rows_returns_none_when_model_raises():
     assert result is None
 
 
+def test_narrate_rows_uses_prose_temperature():
+    """Prose calls must explicitly opt up to temperature=1.0 -- ask_model()'s default
+    is 0.0 (decision-step determinism), which would silently chill the coach voice."""
+    with patch.object(agent, "ask_model", return_value="A fine answer.") as mock_ask:
+        agent.narrate_rows("How did I do?", [{"kills": 5}])
+    assert mock_ask.call_args.kwargs.get("temperature") == 1.0
+
+
 def test_narrate_rows_caps_prompt_at_30_rows_and_mentions_total():
     many_rows = [{"operator": f"op{i}", "rounds": i} for i in range(50)]
     with patch.object(agent, "ask_model", return_value="Plenty of operators.") as mock_ask_model:
