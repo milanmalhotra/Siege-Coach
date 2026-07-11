@@ -7,6 +7,7 @@ else in this file (get_conn, _ingest_one_folder, sync_replays, get_coaching_sign
 does real DB/filesystem/API work.
 """
 
+import logging
 import os
 from collections import Counter
 from pathlib import Path
@@ -15,6 +16,8 @@ from typing import Dict, List, Optional, Set
 import psycopg2
 
 import live_client
+
+logger = logging.getLogger(__name__)
 
 ENGAGEMENT_WINDOW_SECS = 5.0
 
@@ -175,6 +178,7 @@ def _ingest_one_folder(conn, folder: Path) -> int:
         return 0
 
     inserted = 0
+    match_id = None
     try:
         response = live_client.upload_replay(round_files)
 
@@ -229,6 +233,8 @@ def _ingest_one_folder(conn, folder: Path) -> int:
         conn.commit()
         return inserted
     except Exception:
+        logger.exception("_ingest_one_folder failed for folder=%s match_id=%s",
+                          folder.name, match_id)
         conn.rollback()
         cur.execute(
             """
@@ -260,7 +266,7 @@ def sync_replays_with_progress(replay_dir_str: Optional[str], progress_cb) -> No
             progress_cb({"matches_done": done, "matches_total": total,
                          "rounds_ingested": rounds})
         except Exception:
-            pass
+            logger.warning("sync_replays_with_progress: progress_cb raised, continuing")
 
     try:
         folders = scan_match_folders(Path(replay_dir_str))
@@ -299,8 +305,8 @@ def sync_replays_with_progress(replay_dir_str: Optional[str], progress_cb) -> No
                     _report(done, total, rounds)
         finally:
             conn.close()
-    except Exception as e:
-        print(f"[replay ingestion skipped: {e}]")
+    except Exception:
+        logger.exception("sync_replays_with_progress failed for replay_dir=%s", replay_dir_str)
 
 
 def sync_replays(replay_dir_str: Optional[str]) -> None:
@@ -448,6 +454,7 @@ def get_coaching_signals(username: str) -> Optional[dict]:
         finally:
             conn.close()
     except Exception:
+        logger.exception("get_coaching_signals failed for username=%s", username)
         return None
 
 
@@ -509,4 +516,6 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str]) -> L
         finally:
             conn.close()
     except Exception:
+        logger.exception("get_match_history failed for username=%s n=%r mode=%r",
+                          username, n, mode)
         return []

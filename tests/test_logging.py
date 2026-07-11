@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import logging_config
 import agent
+import replay_ingest
 
 
 # --- logging_config ---------------------------------------------------------
@@ -92,3 +93,18 @@ def test_answer_logs_summary_line_for_out_of_scope_source(caplog):
     assert "source=out_of_scope" in line
     assert "classify_ms=" in line
     assert "total_ms=" in line
+
+
+# --- replay_ingest.py ---------------------------------------------------------
+
+def test_get_coaching_signals_logs_exception_on_db_error(caplog, monkeypatch):
+    def raise_db_error():
+        raise Exception("DB down")
+    monkeypatch.setattr(replay_ingest, "get_conn", raise_db_error)
+
+    with caplog.at_level(logging.ERROR):
+        result = replay_ingest.get_coaching_signals("AnyUser")
+
+    assert result is None
+    assert any("get_coaching_signals" in r.message for r in caplog.records)
+    assert any(r.levelno == logging.ERROR for r in caplog.records)
