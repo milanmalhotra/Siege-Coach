@@ -4,6 +4,7 @@ see docs/superpowers/specs/2026-07-11-logging-design.md."""
 import logging
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 import logging_config
@@ -160,4 +161,22 @@ def test_get_live_stats_logs_exception_on_api_error(caplog, monkeypatch):
 
     assert result["error"] is not None
     assert any("get_live_stats" in r.message for r in caplog.records)
+    assert any(r.levelno == logging.ERROR for r in caplog.records)
+
+
+# --- live_client.py --------------------------------------------------------
+
+def test_request_logs_exception_on_network_error(caplog, monkeypatch):
+    monkeypatch.setenv("R6DATA_API_KEY", "fake-key")
+
+    def raise_network_error(*args, **kwargs):
+        import requests
+        raise requests.RequestException("connection refused")
+    monkeypatch.setattr(live_client.requests, "get", raise_network_error)
+
+    with caplog.at_level(logging.ERROR):
+        with pytest.raises(live_client.R6DataAPIError):
+            live_client._request({"type": "accountInfo"})
+
+    assert any("_request" in r.message for r in caplog.records)
     assert any(r.levelno == logging.ERROR for r in caplog.records)
