@@ -9,7 +9,7 @@ call in this codebase -- never a separate Anthropic client.
 import json
 import logging
 import re
-from siege_coach_backend.model import ask_model
+from siege_coach_backend.clients.anthropic_client import ask_model
 
 logger = logging.getLogger(__name__)
 

@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-import siege_coach_backend.model as model
+import siege_coach_backend.clients.anthropic_client as model
 
 
 def _fake_response(text="hello", input_tokens=10, output_tokens=5):

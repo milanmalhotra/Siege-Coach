@@ -15,7 +15,7 @@ import psycopg2
 import psycopg2.extras
 from dotenv import load_dotenv
 
-from siege_coach_backend.model import ask_model
+from siege_coach_backend.clients.anthropic_client import ask_model
 from siege_coach_backend.schema_context import get_schema_context
 from siege_coach_backend.router import classify_intent
 from siege_coach_backend.live_stats import get_live_stats
