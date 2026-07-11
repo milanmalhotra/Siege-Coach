@@ -16,12 +16,19 @@ import psycopg2.extras
 from dotenv import load_dotenv
 
 from siege_coach_backend.clients.anthropic_client import ask_model
-from siege_coach_backend.data.connection import get_conn, get_agent_conn
+from siege_coach_backend.data.connection import get_conn
 from siege_coach_backend.data.schema_context import get_schema_context
 from siege_coach_backend.router import classify_intent
 from siege_coach_backend.data.live_stats import get_live_stats
 from siege_coach_backend.data.replay_ingest import get_coaching_signals, get_match_history, get_match_detail
 from siege_coach_backend.agents.narration import narrate_rows, _attach_narration
+from siege_coach_backend.agents.sql import (
+    extract_sql,
+    validate_generated_sql,
+    run_query,
+    build_retry_prompt,
+    SYSTEM_PROMPT,
+)
 import siege_coach_backend.domain.impact_score as evaluation
 import siege_coach_backend.data.replay_ingest as replay_ingest
 import siege_coach_backend.config.logging_config as logging_config
@@ -42,13 +49,6 @@ Respond with ONLY a JSON array containing the selected row(s), no markdown fence
 explanation. Copy each selected row EXACTLY as given -- do not add, remove, or modify any
 field or value. If no row(s) clearly answer the question, return the full original list
 unchanged."""
-
-SYSTEM_PROMPT = """You are a SQL expert helping answer questions about Rainbow Six Siege match data.
-You will be given a database schema and a natural-language question.
-Respond with ONLY a single valid PostgreSQL SELECT query — no explanation, no markdown fences.
-The query must end with a semicolon.
-When a query produces a decimal aggregation (AVG, ratios, percentages, etc.), wrap it in
-ROUND(..., 2) rather than returning the raw unrounded value."""
 
 DEFAULT_LIVE_PLATFORM = "uplay"  # PC; assumed when a live-player question doesn't state one
 DEFAULT_SEASON_PLAYLIST = "ranked"  # "am I improving" in Siege almost always means ranked
@@ -407,65 +407,6 @@ def answer_evaluation(question: str, classification: dict) -> dict:
 
     return {"scores": scores, "explanation": explanation, "error": fetch["error"],
             "retries": 0, "source": "live", "live_meta": live_meta}
-
-
-def extract_sql(text: str) -> str:
-    """Strip markdown fences if the model included them despite instructions."""
-    text = text.strip()
-    # Remove ```sql ... ``` or ``` ... ``` wrappers
-    text = re.sub(r"^```(?:sql)?\s*", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"\s*```$", "", text)
-    return text.strip()
-
-
-_ALLOWED_SQL_STARTS = ("select", "with")
-
-
-def validate_generated_sql(sql: str) -> None:
-    """Guardrail layer 3 (issue #24): reject anything that isn't exactly one
-    SELECT/WITH statement before it reaches the database. Deliberately naive
-    (no SQL parser): a false rejection just raises, and the caller's retry
-    loop feeds the message back to the model, which regenerates. Also blocks
-    the SET statement that could undo the connection's read-only mode."""
-    stripped = sql.strip()
-    if not stripped:
-        raise ValueError("Generated SQL was rejected: it is empty.")
-    body = stripped[:-1].rstrip() if stripped.endswith(";") else stripped
-    if ";" in body:
-        raise ValueError(
-            "Generated SQL was rejected: it must be a single SELECT/WITH "
-            "statement, but more than one statement was found."
-        )
-    if not body:
-        raise ValueError("Generated SQL was rejected: it contains no statement.")
-    first_word = body.split(None, 1)[0].lower()
-    if first_word not in _ALLOWED_SQL_STARTS:
-        raise ValueError(
-            "Generated SQL was rejected: only a single SELECT/WITH query is "
-            f"allowed, got a statement starting with {first_word!r}."
-        )
-
-
-def run_query(sql: str) -> List[Dict]:
-    validate_generated_sql(sql)
-    conn = get_agent_conn()
-    try:
-        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        cur.execute(sql)
-        rows = cur.fetchall()
-        return [dict(r) for r in rows]
-    finally:
-        conn.close()
-
-
-def build_retry_prompt(question: str, schema: str, failed_sql: str, error: str) -> str:
-    return (
-        f"{schema}\n\n"
-        f"Question: {question}\n\n"
-        f"The following SQL query failed:\n{failed_sql}\n\n"
-        f"Postgres error:\n{error}\n\n"
-        f"Fix the query. Respond with ONLY the corrected SQL query — no explanation, no markdown fences."
-    )
 
 
 def _canonical(row: dict) -> str:
