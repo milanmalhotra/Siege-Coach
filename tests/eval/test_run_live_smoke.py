@@ -5,7 +5,7 @@ import importlib.util
 from pathlib import Path
 from unittest.mock import patch
 
-_PATH = Path(__file__).parent.parent / "eval" / "run_live_smoke.py"
+_PATH = Path(__file__).parent.parent.parent / "eval" / "run_live_smoke.py"
 _SPEC = importlib.util.spec_from_file_location("run_live_smoke", _PATH)
 rls = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(rls)
