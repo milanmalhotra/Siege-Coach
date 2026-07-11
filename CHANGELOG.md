@@ -1,7 +1,7 @@
 # Changelog
 
 ## v3.25 — SQL Guardrails: LLM-Generated Queries Can No Longer Write, Hang, or Multi-Statement (#24)
-**Full test suite: 205/205 (29 new on this branch, on top of v3.24's baseline). Historical
+**Full test suite: 206/206 (29 new on this branch, on top of v3.24's 177 baseline). Historical
 eval: 49/49 (100%) — this is the affected path, re-verified after rebasing onto v3.24 (its
 temperature-0 SQL generation now runs behind this version's validator). Live smoke: 33/33
 (100%). A pre-rebase run scored 29/33 because the branch was cut from a stale (unfetched)
