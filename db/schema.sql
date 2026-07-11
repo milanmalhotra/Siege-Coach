@@ -172,6 +172,11 @@ CREATE TABLE IF NOT EXISTS replay_matches (
 ALTER TABLE replay_matches ADD COLUMN IF NOT EXISTS blue_score INTEGER;
 ALTER TABLE replay_matches ADD COLUMN IF NOT EXISTS orange_score INTEGER;
 
+-- Match-detail replay derivation: the full raw r6data replay-upload response, persisted so
+-- future derivation changes never again require re-uploading .rec files against the scarce
+-- replay-upload quota. Populated for future ingestions only; existing matches are not backfilled.
+ALTER TABLE replay_matches ADD COLUMN IF NOT EXISTS raw_response JSONB;
+
 -- One row per player per round. shot_accuracy_pct is NULL (not 0) when shots_fired is 0 --
 -- "fired zero shots" is not the same as "fired shots and hit none".
 CREATE TABLE IF NOT EXISTS replay_operator_round_stats (
@@ -190,6 +195,18 @@ CREATE TABLE IF NOT EXISTS replay_operator_round_stats (
 
 CREATE INDEX IF NOT EXISTS idx_rors_match_id ON replay_operator_round_stats(match_id);
 CREATE INDEX IF NOT EXISTS idx_rors_username ON replay_operator_round_stats(username);
+
+-- Match-detail replay derivation: headshots/headshot_pct follow the same precompute-and-store
+-- convention as the existing shot_accuracy_pct (NULL when shots_hit is 0, not 0 -- "landed zero
+-- shots" is not the same as "landed shots, none to the head"). primary_weapon/secondary_weapon
+-- are plain nullable TEXT (no undefined-denominator case, but also nothing to default to when
+-- a round's loadout data is missing). is_clutch has no undefined-denominator case either, so it
+-- gets a hard default (FALSE) rather than NULL.
+ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS headshots INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS headshot_pct NUMERIC(5,2);
+ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS primary_weapon TEXT;
+ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS secondary_weapon TEXT;
+ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS is_clutch BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE INDEX IF NOT EXISTS idx_rors_operator ON replay_operator_round_stats(operator);
 
 -- One row per kill. first_shooter/winner are a DERIVED HEURISTIC (comparing shot timestamps),
@@ -206,6 +223,10 @@ CREATE TABLE IF NOT EXISTS replay_engagements (
 );
 
 CREATE INDEX IF NOT EXISTS idx_re_match_id ON replay_engagements(match_id);
+
+-- Match-detail replay derivation: always FALSE this pass -- analysis.trades[]'s shape is
+-- undocumented by r6data and unverified against any populated example (see GitHub issue #23).
+ALTER TABLE replay_engagements ADD COLUMN IF NOT EXISTS is_trade BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- One row per (match_id, username): a per-player summary of one ingested match, joining match
 -- metadata with an aggregate over that player's rounds. Backs get_match_history() in

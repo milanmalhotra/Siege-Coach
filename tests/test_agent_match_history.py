@@ -71,3 +71,99 @@ def test_answer_dispatches_match_history_stat_type_to_answer_match_history():
     mock_fn.assert_called_once()
     assert result["source"] == "replay_match_history"
     assert result["narration"] == "Some prose."
+
+
+DETAIL_FIXTURE = {
+    "match_id": "m1", "played_at": "2026-01-01T00:00:00Z", "map": "Bank", "mode": "QuickMatchBomb",
+    "blue_score": 5, "orange_score": 2,
+    "rounds": [{"round_number": 0, "side": "Attacker", "operator": "Ash", "kills": 1,
+                "deaths": 0, "headshots": 1, "headshot_pct": 100.0, "is_clutch": True}],
+    "engagements": [],
+    "play_by_play": ["GreasyJam killed Bot1"],
+}
+
+
+def test_explain_match_detail_calls_run_explanation_model():
+    with patch.object(agent, "_run_explanation_model", return_value="Great match!") as mock_fn:
+        result = agent._explain_match_detail("How did I do?", DETAIL_FIXTURE)
+
+    assert result == "Great match!"
+    mock_fn.assert_called_once()
+    args, _ = mock_fn.call_args
+    prompt, system = args
+    assert "Bank" in prompt
+    assert "GreasyJam killed Bot1" in prompt
+    assert system == agent.MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT
+
+
+def test_explain_match_detail_returns_none_on_explanation_failure():
+    with patch.object(agent, "_run_explanation_model", return_value=None):
+        result = agent._explain_match_detail("How did I do?", DETAIL_FIXTURE)
+
+    assert result is None
+
+
+DETAIL_RESULT = {
+    "match_id": "m1", "played_at": "2026-01-01T00:00:00Z", "map": "Bank", "mode": "QuickMatchBomb",
+    "blue_score": 5, "orange_score": 2, "rounds": [], "engagements": [], "play_by_play": [],
+}
+
+
+def test_answer_match_detail_happy_path():
+    with patch.object(agent, "get_match_detail", return_value=DETAIL_RESULT) as mock_get, \
+         patch.object(agent, "_explain_match_detail", return_value="Nice win!") as mock_explain:
+        result = agent.answer_match_detail("How did I do in my last match?", "GreasyJam")
+
+    assert result["error"] is None
+    assert result["source"] == "replay_match_detail"
+    assert result["match_detail"] == DETAIL_RESULT
+    assert result["explanation"] == "Nice win!"
+    assert result["rows"] == []
+    mock_get.assert_called_once_with("GreasyJam")
+    mock_explain.assert_called_once_with("How did I do in my last match?", DETAIL_RESULT)
+
+
+def test_answer_match_detail_no_data_is_an_error():
+    with patch.object(agent, "get_match_detail", return_value=None), \
+         patch.object(agent, "_explain_match_detail") as mock_explain:
+        result = agent.answer_match_detail("How did I do in my last match?", "NobodyReal")
+
+    assert result["match_detail"] is None
+    assert result["error"] == "No ingested match history found for NobodyReal."
+    mock_explain.assert_not_called()
+
+
+def test_answer_match_history_dispatches_to_detail_when_match_count_is_one():
+    with patch.object(agent, "answer_match_detail", return_value={"source": "replay_match_detail"}) as mock_fn, \
+         patch.object(agent, "get_match_history") as mock_history:
+        result = agent.answer_match_history(
+            "How did I do in my last match?", _classification(match_count=1),
+        )
+
+    assert result == {"source": "replay_match_detail"}
+    mock_fn.assert_called_once_with("How did I do in my last match?", "GreasyJam")
+    mock_history.assert_not_called()
+
+
+def test_answer_match_history_does_not_dispatch_to_detail_when_mode_is_also_named():
+    # match_count=1 combined with a mode filter keeps today's thin-list behavior, since
+    # get_match_detail() has no mode filter of its own -- avoids silently dropping the filter.
+    with patch.object(agent, "answer_match_detail") as mock_detail, \
+         patch.object(agent, "get_match_history", return_value=MATCH_ROWS) as mock_history:
+        agent.answer_match_history(
+            "How did my last ranked match go?", _classification(match_count=1, mode="ranked"),
+        )
+
+    mock_detail.assert_not_called()
+    mock_history.assert_called_once_with("GreasyJam", 1, "ranked")
+
+
+def test_answer_match_history_still_dispatches_to_list_for_multiple_matches():
+    with patch.object(agent, "answer_match_detail") as mock_detail, \
+         patch.object(agent, "get_match_history", return_value=MATCH_ROWS) as mock_history:
+        agent.answer_match_history(
+            "How did my last 3 matches go?", _classification(match_count=3),
+        )
+
+    mock_detail.assert_not_called()
+    mock_history.assert_called_once_with("GreasyJam", 3, None)

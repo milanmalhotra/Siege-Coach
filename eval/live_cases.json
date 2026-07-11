@@ -783,18 +783,11 @@
     "mode": "local_db",
     "default_username": "GreasyJam",
     "expected_intent": "live_player",
-    "expected_source": "replay_match_history",
+    "expected_source": "replay_match_detail",
     "expect_error": false,
-    "seed_sql": "SELECT map, kills, deaths FROM replay_match_player_summary WHERE LOWER(username) = LOWER('GreasyJam') ORDER BY played_at DESC LIMIT 1",
-    "notes": "v3.19's hand-verified end-to-end flow ('How did I do in my last match?' + signed-in gamertag -> replay_match_history), now scored: backfill and match-history routing composed.",
-    "expected_answer": [
-      {
-        "map": "Theme Park",
-        "kills": 0,
-        "deaths": 0
-      }
-    ],
-    "expected_row_count": 1
+    "check_match_detail": true,
+    "expected_min_rounds": 1,
+    "notes": "v3.19's hand-verified end-to-end flow ('How did I do in my last match?' + signed-in gamertag), now routes to the rich match-detail path instead of the old thin per-match summary (match_count==1, no mode named, per the match-detail-replay-derivation feature). Deliberately does not pin an exact map/round count, since the local replay DB is expected to keep growing from normal use (same lesson as v3.22's local_db re-seed) -- checks structure (a real match_detail dict with >=1 round) instead of exact values."
   },
   {
     "id": "live_named_player_beats_backfill",

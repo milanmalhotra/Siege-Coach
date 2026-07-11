@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set
 
 import psycopg2
+import psycopg2.extras
 
 import live_client
 
@@ -31,11 +32,53 @@ MIN_ROUNDS_PER_MAP = 3
 TREND_STABLE_THRESHOLD_PCT = 3.0
 
 
+def derive_clutches(round_data: dict) -> Dict[str, bool]:
+    """
+    Given one round's raw dict, returns {username: is_clutch} for every player who was ever
+    the sole living member of their team during the round -- True only if they were also alive
+    at the round's end AND their team won; False if they became the sole survivor but then died,
+    or their team lost. A player who never became a lone survivor is absent from the returned
+    dict entirely -- callers must treat absence as False.
+    """
+    analysis = round_data["analysis"]
+    players = analysis["players"]
+    team_of = {p["username"]: p["teamIndex"] for p in players}
+    team_size = Counter(team_of.values())
+    winning_team = analysis["outcome"]["winningTeam"]
+
+    deaths_in_order = sorted(analysis["deathTimings"], key=lambda d: d["timeSecs"])
+    all_who_die = {d["username"] for d in deaths_in_order}
+    dead_so_far: Dict[int, set] = {}
+    result: Dict[str, bool] = {}
+
+    for death in deaths_in_order:
+        team = team_of[death["username"]]
+        dead_so_far.setdefault(team, set()).add(death["username"])
+        alive_count = team_size[team] - len(dead_so_far[team])
+        if alive_count == 1:
+            survivor = next(
+                u for u, t in team_of.items() if t == team and u not in dead_so_far[team]
+            )
+            enemies_alive = any(
+                t != team and u not in dead_so_far.get(t, set())
+                for u, t in team_of.items()
+            )
+            if enemies_alive:
+                result[survivor] = (survivor not in all_who_die) and (team == winning_team)
+
+    return result
+
+
 def derive_operator_round_stats(round_data: dict) -> List[dict]:
     """
     Given one round's raw dict (round_data["analysis"] must contain "players", "shots",
-    "hits"), returns one row per player: {"username", "operator", "side", "shots_fired",
-    "shots_hit", "shot_accuracy_pct", "kills", "deaths"}.
+    "hits", and round_data["header"]["players"] must contain "username"/"loadout"), returns
+    one row per player: {"username", "operator", "side", "shots_fired", "shots_hit",
+    "shot_accuracy_pct", "kills", "deaths", "headshots", "headshot_pct", "primary_weapon",
+    "secondary_weapon", "is_clutch"}. primary_weapon/secondary_weapon are pulled from
+    header.players[].loadout (a sibling of "analysis", not nested under it) and joined to
+    the analysis player list by "username". is_clutch is derived by derive_clutches() (see
+    that function's docstring for the four-condition definition).
     A single bullet connecting can appear twice in "hits" (once as a DBNO event, once as the
     kill-confirmation) with identical shooterIndex/victimIndex/shotTimeSecs -- these are
     deduplicated to one shot before counting shots_hit/kills/deaths, so nothing is double-counted.
@@ -43,11 +86,25 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
     analysis = round_data["analysis"]
     players = analysis["players"]
     shots_fired = Counter(s["playerIndex"] for s in analysis["shots"])
+    header_loadouts = {p["username"]: p.get("loadout", {}) for p in round_data["header"]["players"]}
+    clutches = derive_clutches(round_data)
 
     distinct_hits = {
         (h["shooterIndex"], h["victimIndex"], h["shotTimeSecs"]) for h in analysis["hits"]
     }
     shots_hit = Counter(shooter for shooter, _, _ in distinct_hits)
+
+    # Separate from the kills dedup below: a shot's DBNO and kill-confirmation duplicate
+    # entries always agree on "headshot" but deliberately disagree on "isKill" (confirmed
+    # against the real fixture) -- merging this into the isKill-based dedup would silently
+    # corrupt the kills count.
+    headshot_by_hit = {
+        (h["shooterIndex"], h["victimIndex"], h["shotTimeSecs"]): h["headshot"]
+        for h in analysis["hits"]
+    }
+    headshots = Counter(
+        shooter for (shooter, _, _), is_hs in headshot_by_hit.items() if is_hs
+    )
 
     distinct_kills = {
         (h["shooterIndex"], h["victimIndex"], h["shotTimeSecs"])
@@ -61,6 +118,8 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
         idx = p["playerIndex"]
         fired = shots_fired.get(idx, 0)
         hit = shots_hit.get(idx, 0)
+        hs = headshots.get(idx, 0)
+        loadout = header_loadouts.get(p["username"], {})
         rows.append({
             "username": p["username"],
             "operator": p["operator"],
@@ -70,6 +129,11 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
             "shot_accuracy_pct": round(hit / fired * 100, 2) if fired > 0 else None,
             "kills": kills.get(idx, 0),
             "deaths": deaths.get(idx, 0),
+            "headshots": hs,
+            "headshot_pct": round(hs / hit * 100, 2) if hit > 0 else None,
+            "primary_weapon": loadout.get("primaryWeapon"),
+            "secondary_weapon": loadout.get("secondaryWeapon"),
+            "is_clutch": clutches.get(p["username"], False),
         })
     return rows
 
@@ -77,12 +141,17 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
 def derive_engagements(round_data: dict, window_secs: float = ENGAGEMENT_WINDOW_SECS) -> List[dict]:
     """
     Given one round's raw dict, returns one row per kill: {"player_a" (shooter), "player_b"
-    (victim), "first_shooter", "winner", "outcome"}.
+    (victim), "first_shooter", "winner", "outcome", "is_trade"}. "is_trade" is always False
+    this pass -- see GitHub issue #23.
     "first_shooter" is a DERIVED HEURISTIC, not a value r6data provides directly: it compares
     both players' shot timestamps in the window_secs before the killing shot and picks
     whichever fired first. If the victim has no shots in that window at all, the shooter is
     considered first (no return fire detected). Only validated against the one fixture match
     used in this file's tests so far -- treat as approximate, not authoritative.
+    "outcome" always describes the winner's (player_a's) side of the engagement, and is one of:
+    "shooter_won_no_return_fire" (victim never fired), "shooter_won_after_return_fire" (shooter
+    fired first, victim got a shot back before dying), or "shooter_won_despite_taking_first_shot"
+    (victim fired first / got the drop, shooter still won the trade).
     """
     analysis = round_data["analysis"]
     players = {p["playerIndex"]: p["username"] for p in analysis["players"]}
@@ -106,8 +175,12 @@ def derive_engagements(round_data: dict, window_secs: float = ENGAGEMENT_WINDOW_
         victim_first_shot = min(victim_shots) if victim_shots else None
 
         if victim_first_shot is not None:
-            outcome = "shooter_won_after_return_fire"
-            first_shooter = players[victim_idx] if victim_first_shot < shooter_first_shot else players[shooter_idx]
+            if victim_first_shot < shooter_first_shot:
+                first_shooter = players[victim_idx]
+                outcome = "shooter_won_despite_taking_first_shot"
+            else:
+                first_shooter = players[shooter_idx]
+                outcome = "shooter_won_after_return_fire"
         else:
             outcome = "shooter_won_no_return_fire"
             first_shooter = players[shooter_idx]
@@ -118,6 +191,7 @@ def derive_engagements(round_data: dict, window_secs: float = ENGAGEMENT_WINDOW_
             "first_shooter": first_shooter,
             "winner": players[shooter_idx],
             "outcome": outcome,
+            "is_trade": False,
         })
     return engagements
 
@@ -187,13 +261,15 @@ def _ingest_one_folder(conn, folder: Path) -> int:
         cur.execute(
             """
             INSERT INTO replay_matches
-                (match_id, played_at, map, mode, rounds_count, blue_score, orange_score)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+                (match_id, played_at, map, mode, rounds_count, blue_score, orange_score,
+                 raw_response)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (match_id) DO NOTHING
             """,
             (match_id, match_meta.get("started_at_utc"), match_meta.get("map"),
              match_meta.get("mode"), match_meta.get("rounds_count"),
-             match_meta.get("blue_score"), match_meta.get("orange_score")),
+             match_meta.get("blue_score"), match_meta.get("orange_score"),
+             psycopg2.extras.Json(response)),
         )
 
         for round_number, round_data in enumerate(response["rounds"]):
@@ -202,23 +278,26 @@ def _ingest_one_folder(conn, folder: Path) -> int:
                     """
                     INSERT INTO replay_operator_round_stats
                         (match_id, round_number, username, operator, side, shots_fired,
-                         shots_hit, shot_accuracy_pct, kills, deaths)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                         shots_hit, shot_accuracy_pct, kills, deaths, headshots, headshot_pct,
+                         primary_weapon, secondary_weapon, is_clutch)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (match_id, round_number, row["username"], row["operator"], row["side"],
                      row["shots_fired"], row["shots_hit"], row["shot_accuracy_pct"],
-                     row["kills"], row["deaths"]),
+                     row["kills"], row["deaths"], row["headshots"], row["headshot_pct"],
+                     row["primary_weapon"], row["secondary_weapon"], row["is_clutch"]),
                 )
                 inserted += 1
             for eng in derive_engagements(round_data):
                 cur.execute(
                     """
                     INSERT INTO replay_engagements
-                        (match_id, round_number, player_a, player_b, first_shooter, winner, outcome)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                        (match_id, round_number, player_a, player_b, first_shooter, winner,
+                         outcome, is_trade)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (match_id, round_number, eng["player_a"], eng["player_b"],
-                     eng["first_shooter"], eng["winner"], eng["outcome"]),
+                     eng["first_shooter"], eng["winner"], eng["outcome"], eng["is_trade"]),
                 )
 
         cur.execute(
@@ -519,3 +598,104 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str]) -> L
         logger.exception("get_match_history failed for username=%s n=%r mode=%r",
                           username, n, mode)
         return []
+
+
+def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[dict]:
+    """
+    Rich round-by-round detail for one match: the given match_id, or username's most recent
+    ingested match if match_id is None. Returns None if no matching match exists.
+    {"match_id", "played_at", "map", "mode", "blue_score", "orange_score",
+     "rounds": [{"round_number", "side", "operator", "primary_weapon", "secondary_weapon",
+                 "kills", "deaths", "shots_fired", "shots_hit", "shot_accuracy_pct",
+                 "headshots", "headshot_pct", "is_clutch"}, ...],
+     "engagements": [{"round_number", "player_a", "player_b", "first_shooter", "winner",
+                       "outcome", "is_trade"}, ...],
+     "play_by_play": [str, ...]}
+    play_by_play is parsed from raw_response at answer time (empty for matches ingested before
+    this feature shipped, since raw_response is NULL for those). Never raises: any DB error or
+    missing match folds into None, matching get_coaching_signals()'s existing contract.
+    """
+    try:
+        conn = get_conn()
+        try:
+            cur = conn.cursor()
+
+            if match_id is None:
+                cur.execute(
+                    """
+                    SELECT match_id FROM replay_match_player_summary
+                    WHERE LOWER(username) = LOWER(%s)
+                    ORDER BY played_at DESC LIMIT 1
+                    """,
+                    (username,),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return None
+                match_id = row[0]
+
+            cur.execute(
+                """
+                SELECT match_id, played_at, map, mode, blue_score, orange_score, raw_response
+                FROM replay_matches WHERE match_id = %s
+                """,
+                (match_id,),
+            )
+            match_row = cur.fetchone()
+            if not match_row:
+                return None
+            m_id, played_at, map_name, mode, blue_score, orange_score, raw_response = match_row
+
+            cur.execute(
+                """
+                SELECT round_number, side, operator, primary_weapon, secondary_weapon,
+                       kills, deaths, shots_fired, shots_hit, shot_accuracy_pct,
+                       headshots, headshot_pct, is_clutch
+                FROM replay_operator_round_stats
+                WHERE match_id = %s AND LOWER(username) = LOWER(%s)
+                ORDER BY round_number
+                """,
+                (match_id, username),
+            )
+            round_columns = ["round_number", "side", "operator", "primary_weapon",
+                              "secondary_weapon", "kills", "deaths", "shots_fired", "shots_hit",
+                              "shot_accuracy_pct", "headshots", "headshot_pct", "is_clutch"]
+            rounds = []
+            for r in cur.fetchall():
+                d = dict(zip(round_columns, r))
+                if d["shot_accuracy_pct"] is not None:
+                    d["shot_accuracy_pct"] = float(d["shot_accuracy_pct"])
+                if d["headshot_pct"] is not None:
+                    d["headshot_pct"] = float(d["headshot_pct"])
+                rounds.append(d)
+
+            cur.execute(
+                """
+                SELECT round_number, player_a, player_b, first_shooter, winner, outcome, is_trade
+                FROM replay_engagements
+                WHERE match_id = %s AND (LOWER(player_a) = LOWER(%s) OR LOWER(player_b) = LOWER(%s))
+                ORDER BY round_number
+                """,
+                (match_id, username, username),
+            )
+            eng_columns = ["round_number", "player_a", "player_b", "first_shooter", "winner",
+                           "outcome", "is_trade"]
+            engagements = [dict(zip(eng_columns, r)) for r in cur.fetchall()]
+
+            play_by_play = []
+            if raw_response:
+                for round_data in raw_response.get("rounds", []):
+                    for event in round_data.get("analysis", {}).get("gameEvents", []):
+                        if event.get("type") == "kill" and event.get("text"):
+                            play_by_play.append(event["text"])
+
+            return {
+                "match_id": m_id, "played_at": played_at, "map": map_name, "mode": mode,
+                "blue_score": blue_score, "orange_score": orange_score,
+                "rounds": rounds, "engagements": engagements, "play_by_play": play_by_play,
+            }
+        finally:
+            conn.close()
+    except Exception:
+        logger.exception("get_match_detail failed for username=%s match_id=%r", username, match_id)
+        return None

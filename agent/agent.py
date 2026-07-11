@@ -19,7 +19,7 @@ from model import ask_model
 from schema_context import get_schema_context
 from router import classify_intent
 from live_stats import get_live_stats
-from replay_ingest import get_coaching_signals, get_match_history
+from replay_ingest import get_coaching_signals, get_match_history, get_match_detail
 import evaluation
 import replay_ingest
 import logging_config
@@ -119,6 +119,18 @@ Rules:
 - Keep the explanation to 2-5 sentences total.
 
 Respond with ONLY the explanation text, no markdown, no preamble."""
+
+MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT = """You are a Rainbow Six Siege coach summarizing one
+of a player's ingested matches. You will be given the match's map/mode/score, a round-by-round
+stat breakdown (kills, deaths, headshot %, weapon, whether the round was a clutch), and a
+play-by-play list of kill events.
+
+Rules:
+- Answer in 2-4 plain sentences, in a friendly coach voice.
+- Use ONLY numbers and events present in the data. Never invent or estimate a statistic.
+- Call out any clutch rounds by round number if one occurred.
+- Mention the overall match result using the blue/orange score.
+- No markdown, no bullet points, no preamble -- respond with ONLY the summary sentences."""
 
 FOLLOWUP_RESOLUTION_SYSTEM_PROMPT = """You rewrite a follow-up question into a fully
 self-contained standalone question, using the given conversation history for context. Carry
@@ -319,6 +331,17 @@ def _explain_roster_evaluation(
         prompt += "\n\nReplay-derived coaching signals:\n" + json.dumps(coaching_signals, indent=2)
     explanation = _run_explanation_model(prompt, ROSTER_EVALUATION_EXPLANATION_SYSTEM_PROMPT)
     return _ensure_all_operators_named(explanation, sides_payload, prompt)
+
+
+def _explain_match_detail(question: str, detail: dict) -> Optional[str]:
+    prompt = (
+        f"Question: {question}\n\n"
+        f"Match: {detail['map']} ({detail['mode']}), "
+        f"score {detail['blue_score']}-{detail['orange_score']}\n\n"
+        f"Rounds:\n" + json.dumps(detail["rounds"], indent=2, default=str) +
+        f"\n\nPlay-by-play:\n" + json.dumps(detail["play_by_play"], indent=2)
+    )
+    return _run_explanation_model(prompt, MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT)
 
 
 def _single_operator_response(
@@ -650,6 +673,29 @@ def answer_live(question: str, classification: dict) -> dict:
     }
 
 
+def answer_match_detail(question: str, username: str) -> dict:
+    """
+    Returns {"sql": None, "rows": [], "match_detail": dict|None, "explanation": str|None,
+             "error": str|None, "retries": 0, "source": "replay_match_detail"}.
+    Rich round-by-round detail for username's single most recent ingested match, dispatched
+    from answer_match_history() when the question asks about exactly one match. Never raises --
+    matches every other live-data function's contract in this codebase.
+    """
+    detail = get_match_detail(username)
+    if detail is None:
+        return {
+            "sql": None, "rows": [], "match_detail": None, "explanation": None,
+            "retries": 0, "source": "replay_match_detail",
+            "error": f"No ingested match history found for {username}.",
+        }
+
+    explanation = _explain_match_detail(question, detail)
+    return {
+        "sql": None, "rows": [], "match_detail": detail, "explanation": explanation,
+        "error": None, "retries": 0, "source": "replay_match_detail",
+    }
+
+
 def answer_match_history(question: str, classification: dict) -> dict:
     """
     Returns {"sql": None, "rows": [...], "error": str|None, "retries": 0,
@@ -672,6 +718,9 @@ def answer_match_history(question: str, classification: dict) -> dict:
     match_count = classification.get("match_count")
     n = match_count if isinstance(match_count, int) and match_count > 0 else None
     mode = classification.get("mode")
+
+    if n == 1 and mode is None:
+        return answer_match_detail(question, username)
 
     rows = get_match_history(username, n, mode)
 
@@ -909,6 +958,13 @@ def main():
                     print(f"{side_key.capitalize()}: {pick['operator']} -- {pick['total']}/100")
         elif scores:
             print(f"{scores['operator']}: {scores['total']}/100")
+        if result.get("explanation"):
+            print(f"\n{result['explanation']}")
+    elif "match_detail" in result:
+        detail = result["match_detail"]
+        if detail:
+            print(f"{detail['map']} ({detail['mode']}) -- {detail['blue_score']}-{detail['orange_score']}, "
+                  f"{len(detail['rounds'])} round(s) tracked")
         if result.get("explanation"):
             print(f"\n{result['explanation']}")
     else:
