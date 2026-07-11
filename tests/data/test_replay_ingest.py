@@ -5,9 +5,9 @@ from pathlib import Path
 import psycopg2.extras
 import pytest
 
-import siege_coach_backend.replay_ingest as replay_ingest
+import siege_coach_backend.data.replay_ingest as replay_ingest
 
-FIXTURE_PATH = os.path.join(os.path.dirname(__file__), "..", "_replay_response.json")
+FIXTURE_PATH = os.path.join(os.path.dirname(__file__), "..", "..", "_replay_response.json")
 
 
 def _load_round0():
