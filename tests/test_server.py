@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-import server
+import siege_coach_backend.server as server
 
 client = TestClient(server.app)
 

@@ -96,9 +96,8 @@ def seed_expected_answers():
 
 def run_eval():
     """Run the agent against all cases and print a score."""
-    sys.path.insert(0, str(ROOT / "agent"))
     try:
-        from agent import answer
+        from siege_coach_backend.agent import answer
     except ImportError as e:
         print(f"Could not import agent: {e}")
         print("Make sure agent/agent.py is implemented and dependencies are installed.")

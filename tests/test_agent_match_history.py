@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-import agent
+import siege_coach_backend.agent as agent
 
 MATCH_ROWS = [
     {"match_id": "m3", "played_at": "2026-01-03T00:00:00Z", "map": "Bank", "mode": "QuickMatchBomb",

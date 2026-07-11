@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-import agent
+import siege_coach_backend.agent as agent
 
 
 # --- validate_generated_sql -------------------------------------------------

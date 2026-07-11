@@ -15,8 +15,8 @@ import psycopg2
 import psycopg2.extras
 from dotenv import load_dotenv
 
-import live_client
-import live_budget
+import siege_coach_backend.live_client as live_client
+import siege_coach_backend.live_budget as live_budget
 
 load_dotenv()
 

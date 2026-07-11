@@ -1,7 +1,7 @@
 import json
 import os
 
-import live_stats
+import siege_coach_backend.live_stats as live_stats
 
 FIXTURE_PATH = os.path.join(
     os.path.dirname(__file__), "..", "eval", "live_fixtures", "greasyjam_uplay_operator_stats.json"

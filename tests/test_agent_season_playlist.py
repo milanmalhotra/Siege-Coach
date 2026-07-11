@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-import agent
+import siege_coach_backend.agent as agent
 
 SEASON_ROWS = [
     {"season": 42, "season_name": "Y9S2", "playlist": "ranked", "kd_ratio": 1.1},

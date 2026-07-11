@@ -1,4 +1,4 @@
-import evaluation
+import siege_coach_backend.evaluation as evaluation
 
 
 def test_win_rate_tier_bands():
