@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 import siege_coach_backend.config.logging_config as logging_config
 import siege_coach_backend.agent as agent
+import siege_coach_backend.agents.live as live
 import siege_coach_backend.data.replay_ingest as replay_ingest
 import siege_coach_backend.router as router
 import siege_coach_backend.server as server
@@ -65,9 +66,9 @@ def test_fetch_operator_roles_logs_exception_on_db_error(caplog, monkeypatch):
 
 def test_shape_live_rows_logs_warning_with_parse_error_detail(caplog):
     rows = [{"a": 1}, {"a": 2}]
-    with patch.object(agent, "ask_model", return_value="not json"):
+    with patch.object(live, "ask_model", return_value="not json"):
         with caplog.at_level(logging.WARNING):
-            result = agent.shape_live_rows("question", rows)
+            result = live.shape_live_rows("question", rows)
 
     assert result == rows
     assert any("shape_live_rows" in r.message for r in caplog.records)
