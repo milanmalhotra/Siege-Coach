@@ -2,7 +2,7 @@
 One-time script: embed schema chunks and store in the schema_embeddings table.
 Run once after setting up the DB, or whenever the schema description changes.
 
-Usage: python agent/embed_schema.py
+Usage: python scripts/embed_schema.py
 """
 
 import os

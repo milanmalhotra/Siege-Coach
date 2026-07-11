@@ -2,7 +2,7 @@
 Smoke test for the live-player data path (router.py / live_stats.py / live_client.py).
 
 Two kinds of cases, marked by "mode":
-  - "snapshot" (default runner behavior): mocks agent/live_client.py's fetch_* functions to
+  - "snapshot" (default runner behavior): mocks siege_coach_backend/clients/r6data_client.py's fetch_* functions to
     return frozen raw API responses from eval/live_fixtures/ instead of hitting the real API.
     Classification, caching, and normalization all still run for real against the frozen data
     -- only the actual HTTP call is faked. This lets most cases check *exact* expected values

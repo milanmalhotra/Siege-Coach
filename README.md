@@ -57,7 +57,7 @@ python db/load.py
 python eval/run_eval.py --seed
 
 # 6. Run the agent on a question
-python agent/agent.py "Which operator had the most wins on Clubhouse?"
+python -m siege_coach_backend.cli "Which operator had the most wins on Clubhouse?"
 
 # 7. Score the agent
 python eval/run_eval.py

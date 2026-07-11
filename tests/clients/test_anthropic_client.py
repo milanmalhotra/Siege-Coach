@@ -1,5 +1,5 @@
 """
-Unit tests for agent/model.py -- the single-door Anthropic wrapper.
+Unit tests for siege_coach_backend/clients/anthropic_client.py -- the single-door Anthropic wrapper.
 Every test mocks the client; no real API call is ever made.
 """
 
