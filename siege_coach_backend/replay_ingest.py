@@ -16,7 +16,7 @@ from typing import Dict, List, Optional, Set
 import psycopg2
 import psycopg2.extras
 
-import siege_coach_backend.live_client as live_client
+import siege_coach_backend.clients.r6data_client as live_client
 
 logger = logging.getLogger(__name__)
 

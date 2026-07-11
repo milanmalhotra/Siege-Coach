@@ -241,7 +241,7 @@ def _load_fixture(username: str, api_type: str) -> dict:
 def run_snapshot_cases(cases: List[dict], answer) -> List[dict]:
     """Runs cases with live_client's fetchers mocked to return frozen fixture data, and the
     local cache-check bypassed so a real cached row never shadows the fixture."""
-    import siege_coach_backend.live_client as live_client
+    import siege_coach_backend.clients.r6data_client as live_client
     import siege_coach_backend.live_stats as live_stats
 
     with patch.object(live_client, "fetch_stats", lambda u, p, platform_family="pc": _load_fixture(u, "stats")), \
@@ -264,7 +264,7 @@ def run_local_db_cases(cases: List[dict], answer) -> List[dict]:
     API' from a docstring into a hard eval assertion. Cases whose ground truth hasn't been
     seeded yet (seed_sql present, expected_answer absent) are reported as skipped, mirroring
     run_eval.py's SKIP semantics."""
-    import siege_coach_backend.live_client as live_client
+    import siege_coach_backend.clients.r6data_client as live_client
 
     fetcher_names = ["fetch_stats", "fetch_operator_stats", "fetch_account_info",
                      "fetch_is_banned", "fetch_seasons_stats"]

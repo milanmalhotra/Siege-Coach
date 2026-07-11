@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 FIXTURES_DIR = ROOT / "eval" / "live_fixtures"
 
-import siege_coach_backend.live_client as live_client
+import siege_coach_backend.clients.r6data_client as live_client
 
 TARGETS = [
     ("greasyjam", "uplay", "stats", lambda u, p: live_client.fetch_stats(u, p, platform_family="pc")),
