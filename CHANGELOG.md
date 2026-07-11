@@ -1,5 +1,57 @@
 # Changelog
 
+## v3.25 — SQL Guardrails: LLM-Generated Queries Can No Longer Write, Hang, or Multi-Statement (#24)
+**Full test suite: 206/206 (29 new on this branch, on top of v3.24's 177 baseline). Historical
+eval: 49/49 (100%) — this is the affected path, re-verified after rebasing onto v3.24 (its
+temperature-0 SQL generation now runs behind this version's validator). Live smoke: 33/33
+(100%). A pre-rebase run scored 29/33 because the branch was cut from a stale (unfetched)
+`origin/master` at v3.23, before v3.24's local_db re-seed — paper trail on #36; never a
+regression.**
+
+### What changed
+Three independent guardrail layers around `run_query()` (`agent/agent.py`) — the one place
+LLM-generated SQL executes — per the architecture review's §3.1 (issue #24). The
+SQL-generation prompt is unchanged; every rejection folds into the existing error/retry loop.
+
+- **Layer 1 — SELECT-only Postgres role (the real backstop).** New idempotent
+  `db/setup_agent_role.py` creates/updates role `siege_agent_ro`: `CONNECT`, `USAGE` on schema
+  `public`, `SELECT ON ALL TABLES`, plus `ALTER DEFAULT PRIVILEGES ... GRANT SELECT ON TABLES`
+  so future tables are covered without re-running. Role name and password live in one place —
+  the new `AGENT_DATABASE_URL` env var (see `.env.example`) — parsed by the script, used by the
+  runtime.
+- **Layer 2 — session limits at connection time.** New `get_agent_conn()` connects with
+  `options="-c statement_timeout=15000 -c default_transaction_read_only=on"`, so a runaway
+  cross join dies at 15s (`QueryCanceled` → retry loop) and writes fail even if layer 1 is
+  missing. When `AGENT_DATABASE_URL` is unset (fresh clone), it falls back to `DATABASE_URL`
+  with a one-time logged warning — layers 2+3 still hold. Trusted internal queries
+  (`get_conn()`) keep full privileges, unchanged.
+- **Layer 3 — single-SELECT pre-check.** `validate_generated_sql()` rejects anything that
+  isn't exactly one statement starting with `SELECT`/`WITH` (deliberately naive, no parser
+  dependency — a false rejection just regenerates via the retry loop). This also closes the
+  loophole where a `SET default_transaction_read_only = off` could undo layer 2.
+
+### Why
+`run_query()` executed whatever the model returned on a connection that owns every table — no
+statement check, no timeout — while the model's prompt contains untrusted user text
+("...also run `DROP TABLE round_performance;`" is a real input class), and the retry loop
+re-feeds failures. The replay tables are irreplaceable (quota-limited uploads). Defense in
+depth because each layer alone has a hole: the pre-check is naive (a writable CTE like
+`WITH x AS (INSERT ...) SELECT` passes it), the session setting is undoable by `SET` (blocked
+only by the pre-check), and the role could be misconfigured — but a bypass of any one layer
+still leaves the other two standing.
+
+### Verified end-to-end against the real DB
+As `siege_agent_ro`: plain SELECT over 4M `round_performance` rows works; `UPDATE` blocked by
+read-only transaction; `INSERT` blocked by role grants alone (probed on a connection *without*
+the read-only option); `run_query("DROP TABLE maps;")` rejected before any connection opens;
+`SELECT pg_sleep(20)` cancelled by the 15s timeout. Setup script confirmed idempotent (second
+run takes the `ALTER ROLE` path cleanly).
+
+### One-time setup (already done on this machine)
+1. Add `AGENT_DATABASE_URL=postgresql://siege_agent_ro:<password>@localhost:5433/siege_coach`
+   to `.env` (match `DATABASE_URL`'s host/port — note this machine's Postgres runs on **5433**,
+   not the default 5432).
+2. Run `venv/Scripts/python db/setup_agent_role.py`.
 ## v3.24 — `ask_model()` Hardening: Temperature, Retry/Timeout Config, Usage Accounting
 **Full test suite: 177/177 (167 at v3.23 + 10 new). Historical eval: 49/49 (100%), unchanged —
 and the previously-flagged "hard" flaky case (v3.23's Status note) did not reoccur this run.
