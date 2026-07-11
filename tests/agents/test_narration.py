@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 import siege_coach_backend.agent as agent
+import siege_coach_backend.agents.narration as narration
 
 ROWS = [
     {"season": 42, "season_name": "System Override", "matches_played": 32,
@@ -12,8 +13,8 @@ ROWS = [
 
 def test_narrate_rows_returns_model_prose():
     prose = "You went 15-17 in System Override with a 1.05 K/D, down from 44-36 in Silent Hunt."
-    with patch.object(agent, "ask_model", return_value=prose) as mock_ask_model:
-        result = agent.narrate_rows("how did i perform in my last couple games?", ROWS)
+    with patch.object(narration, "ask_model", return_value=prose) as mock_ask_model:
+        result = narration.narrate_rows("how did i perform in my last couple games?", ROWS)
 
     assert result == prose
     mock_ask_model.assert_called_once()
@@ -23,38 +24,38 @@ def test_narrate_rows_returns_model_prose():
 
 
 def test_narrate_rows_returns_none_for_empty_rows_without_calling_model():
-    with patch.object(agent, "ask_model") as mock_ask_model:
-        result = agent.narrate_rows("any question", [])
+    with patch.object(narration, "ask_model") as mock_ask_model:
+        result = narration.narrate_rows("any question", [])
 
     assert result is None
     mock_ask_model.assert_not_called()
 
 
 def test_narrate_rows_returns_none_when_model_returns_empty_string():
-    with patch.object(agent, "ask_model", return_value="   "):
-        result = agent.narrate_rows("any question", ROWS)
+    with patch.object(narration, "ask_model", return_value="   "):
+        result = narration.narrate_rows("any question", ROWS)
 
     assert result is None
 
 
 def test_narrate_rows_returns_none_when_model_output_too_long():
-    with patch.object(agent, "ask_model", return_value="x" * 601):
-        result = agent.narrate_rows("any question", ROWS)
+    with patch.object(narration, "ask_model", return_value="x" * 601):
+        result = narration.narrate_rows("any question", ROWS)
 
     assert result is None
 
 
 def test_narrate_rows_accepts_output_at_exactly_600_chars():
     prose = "x" * 600
-    with patch.object(agent, "ask_model", return_value=prose):
-        result = agent.narrate_rows("any question", ROWS)
+    with patch.object(narration, "ask_model", return_value=prose):
+        result = narration.narrate_rows("any question", ROWS)
 
     assert result == prose
 
 
 def test_narrate_rows_returns_none_when_model_raises():
-    with patch.object(agent, "ask_model", side_effect=RuntimeError("API down")):
-        result = agent.narrate_rows("any question", ROWS)
+    with patch.object(narration, "ask_model", side_effect=RuntimeError("API down")):
+        result = narration.narrate_rows("any question", ROWS)
 
     assert result is None
 
@@ -62,15 +63,15 @@ def test_narrate_rows_returns_none_when_model_raises():
 def test_narrate_rows_uses_prose_temperature():
     """Prose calls must explicitly opt up to temperature=1.0 -- ask_model()'s default
     is 0.0 (decision-step determinism), which would silently chill the coach voice."""
-    with patch.object(agent, "ask_model", return_value="A fine answer.") as mock_ask:
-        agent.narrate_rows("How did I do?", [{"kills": 5}])
+    with patch.object(narration, "ask_model", return_value="A fine answer.") as mock_ask:
+        narration.narrate_rows("How did I do?", [{"kills": 5}])
     assert mock_ask.call_args.kwargs.get("temperature") == 1.0
 
 
 def test_narrate_rows_caps_prompt_at_30_rows_and_mentions_total():
     many_rows = [{"operator": f"op{i}", "rounds": i} for i in range(50)]
-    with patch.object(agent, "ask_model", return_value="Plenty of operators.") as mock_ask_model:
-        result = agent.narrate_rows("which operators do i play?", many_rows)
+    with patch.object(narration, "ask_model", return_value="Plenty of operators.") as mock_ask_model:
+        result = narration.narrate_rows("which operators do i play?", many_rows)
 
     assert result == "Plenty of operators."
     prompt_arg = mock_ask_model.call_args[0][0]
@@ -89,7 +90,7 @@ def test_answer_attaches_narration_for_live_rows_result():
                    "source": "live", "live_meta": {}}
     with patch.object(agent, "classify_intent", return_value=_live_classification()), \
          patch.object(agent, "answer_live", return_value=live_result), \
-         patch.object(agent, "narrate_rows", return_value="Coach prose.") as mock_narrate:
+         patch.object(narration, "narrate_rows", return_value="Coach prose.") as mock_narrate:
         result = agent.answer("how did i perform?")
 
     assert result["narration"] == "Coach prose."
@@ -103,7 +104,7 @@ def test_answer_attaches_narration_for_sql_rows_result():
                                     "platform": None, "stat_type": None}), \
          patch.object(agent, "ask_model", return_value="SELECT 1;"), \
          patch.object(agent, "run_query", return_value=sql_rows), \
-         patch.object(agent, "narrate_rows", return_value="Ash prose.") as mock_narrate:
+         patch.object(narration, "narrate_rows", return_value="Ash prose.") as mock_narrate:
         result = agent.answer("most played operator?")
 
     assert result["source"] == "sql"
@@ -114,7 +115,7 @@ def test_answer_attaches_narration_for_sql_rows_result():
 def test_answer_skips_narration_for_out_of_scope():
     with patch.object(agent, "classify_intent",
                       return_value={"intent": "out_of_scope"}), \
-         patch.object(agent, "narrate_rows") as mock_narrate:
+         patch.object(narration, "narrate_rows") as mock_narrate:
         result = agent.answer("what's the weather?")
 
     assert "narration" not in result
@@ -127,7 +128,7 @@ def test_answer_skips_narration_for_evaluation():
     classification = {**_live_classification(), "stat_type": "evaluation"}
     with patch.object(agent, "classify_intent", return_value=classification), \
          patch.object(agent, "answer_evaluation", return_value=eval_result), \
-         patch.object(agent, "narrate_rows") as mock_narrate:
+         patch.object(narration, "narrate_rows") as mock_narrate:
         result = agent.answer("evaluate me")
 
     assert "narration" not in result
@@ -139,7 +140,7 @@ def test_answer_skips_narration_for_errored_live_result():
                "source": "live", "live_meta": {}}
     with patch.object(agent, "classify_intent", return_value=_live_classification()), \
          patch.object(agent, "answer_live", return_value=errored), \
-         patch.object(agent, "narrate_rows") as mock_narrate:
+         patch.object(narration, "narrate_rows") as mock_narrate:
         result = agent.answer("how did i perform?")
 
     assert "narration" not in result
@@ -151,7 +152,7 @@ def test_answer_narrate_false_skips_narration_for_live_rows_result():
                    "source": "live", "live_meta": {}}
     with patch.object(agent, "classify_intent", return_value=_live_classification()), \
          patch.object(agent, "answer_live", return_value=live_result), \
-         patch.object(agent, "narrate_rows") as mock_narrate:
+         patch.object(narration, "narrate_rows") as mock_narrate:
         result = agent.answer("how did i perform?", narrate=False)
 
     assert "narration" not in result

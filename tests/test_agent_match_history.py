@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 import siege_coach_backend.agent as agent
+import siege_coach_backend.agents.narration as narration
 
 MATCH_ROWS = [
     {"match_id": "m3", "played_at": "2026-01-03T00:00:00Z", "map": "Bank", "mode": "QuickMatchBomb",
@@ -65,7 +66,7 @@ def test_answer_dispatches_match_history_stat_type_to_answer_match_history():
          patch.object(agent, "answer_match_history",
                       return_value={"sql": None, "rows": MATCH_ROWS, "error": None,
                                     "retries": 0, "source": "replay_match_history"}) as mock_fn, \
-         patch.object(agent, "narrate_rows", return_value="Some prose."):
+         patch.object(narration, "narrate_rows", return_value="Some prose."):
         result = agent.answer("How did GreasyJam do in his last 5 matches?", narrate=True)
 
     mock_fn.assert_called_once()
