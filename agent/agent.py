@@ -202,6 +202,7 @@ def _fetch_operator_roles(operator_names: List[str]) -> Dict[str, dict]:
         finally:
             conn.close()
     except Exception:
+        logger.exception("_fetch_operator_roles failed for operators=%r", names)
         return {}
 
 
@@ -209,6 +210,7 @@ def _run_explanation_model(prompt: str, system: str) -> Optional[str]:
     try:
         explanation = ask_model(prompt, system=system, temperature=1.0).strip()
     except Exception:
+        logger.exception("_run_explanation_model failed")
         return None
 
     lowered = explanation.lower()
@@ -515,6 +517,8 @@ def shape_live_rows(question: str, rows: List[Dict]) -> List[Dict]:
             return rows  # model altered/invented a row -- don't trust it
         return shaped
     except (json.JSONDecodeError, ValueError, TypeError):
+        logger.warning("shape_live_rows: model output failed to parse/validate, "
+                        "falling back to original rows")
         return rows
 
 
@@ -543,6 +547,7 @@ def narrate_rows(question: str, rows: List[Dict]) -> Optional[str]:
             return None
         return narration
     except Exception:
+        logger.exception("narrate_rows failed")
         return None
 
 
@@ -789,6 +794,7 @@ def resolve_followup(history: List[Dict[str, str]], question: str) -> str:
             return question
         return resolved
     except Exception:
+        logger.exception("resolve_followup failed")
         return question
 
 
