@@ -229,6 +229,14 @@ def test_answer_evaluation_explanation_failure_falls_back_gracefully():
     assert result["error"] is None
 
 
+def test_run_explanation_model_uses_prose_temperature():
+    """All three explanation prompts flow through _run_explanation_model -- it must pass
+    temperature=1.0 so explanations keep their pre-hardening sampling behavior."""
+    with patch.object(agent, "ask_model", return_value="Solid performance.") as mock_ask:
+        agent._run_explanation_model("some prompt", "some system prompt")
+    assert mock_ask.call_args.kwargs.get("temperature") == 1.0
+
+
 def test_fetch_operator_roles_db_failure_returns_empty_dict():
     with patch.object(agent, "get_conn", side_effect=Exception("DB down")):
         result = agent._fetch_operator_roles(["Ace"])
@@ -310,7 +318,7 @@ def test_answer_evaluation_includes_coaching_signals_in_single_operator_explanat
     }
     captured = {}
 
-    def fake_ask_model(prompt, system):
+    def fake_ask_model(prompt, system, temperature=None):
         captured["prompt"] = prompt
         return "You're improving on Attack, especially on Bank."
 
@@ -339,7 +347,7 @@ def test_answer_evaluation_includes_coaching_signals_in_roster_explanation():
     }
     captured = {}
 
-    def fake_ask_model(prompt, system):
+    def fake_ask_model(prompt, system, temperature=None):
         captured["prompt"] = prompt
         # Names both operators so the name-mention guard (see
         # test_explain_roster_evaluation_* below) stays inert -- this test is about the
@@ -369,7 +377,7 @@ def test_explain_roster_evaluation_no_retry_when_both_names_present():
     """Guard is inert when the model already names both operators -- exactly one ask_model call."""
     calls = []
 
-    def fake_ask_model(prompt, system):
+    def fake_ask_model(prompt, system, temperature=None):
         calls.append(prompt)
         return "Ace leads on Attack, Thorn leads on Defense."
 
@@ -387,7 +395,7 @@ def test_explain_roster_evaluation_retries_when_operator_name_missing():
     explanation once it names both."""
     calls = []
 
-    def fake_ask_model(prompt, system):
+    def fake_ask_model(prompt, system, temperature=None):
         calls.append(prompt)
         if len(calls) == 1:
             return "Ace is struggling badly on Attack with a low entry success rate."
@@ -410,7 +418,7 @@ def test_explain_roster_evaluation_falls_back_when_retry_still_missing_name():
     must terminate (exactly one retry, never an infinite loop)."""
     calls = []
 
-    def fake_ask_model(prompt, system):
+    def fake_ask_model(prompt, system, temperature=None):
         calls.append(prompt)
         return "Ace is struggling badly on Attack with a low entry success rate."
 
@@ -429,7 +437,7 @@ def test_explain_roster_evaluation_single_side_skips_name_guard():
     scores = {"attacker": ROSTER_SCORES_BOTH_SIDES["attacker"], "defender": None}
     calls = []
 
-    def fake_ask_model(prompt, system):
+    def fake_ask_model(prompt, system, temperature=None):
         calls.append(prompt)
         return "Solid performance overall, no real weaknesses yet."
 
@@ -445,7 +453,7 @@ def test_answer_evaluation_omits_coaching_signals_section_when_none():
                        "stat_type": "evaluation", "operator": "Ace"}
     captured = {}
 
-    def fake_ask_model(prompt, system):
+    def fake_ask_model(prompt, system, temperature=None):
         captured["prompt"] = prompt
         return "You're solid on Ace, mainly from a strong win rate."
 

@@ -175,7 +175,7 @@ def _fetch_operator_roles(operator_names: List[str]) -> Dict[str, dict]:
 
 def _run_explanation_model(prompt: str, system: str) -> Optional[str]:
     try:
-        explanation = ask_model(prompt, system=system).strip()
+        explanation = ask_model(prompt, system=system, temperature=1.0).strip()
     except Exception:
         return None
 
@@ -477,7 +477,7 @@ def narrate_rows(question: str, rows: List[Dict]) -> Optional[str]:
     prompt = f"Question: {question}\n\nRows:\n{json.dumps(shown, default=str)}{note}"
 
     try:
-        narration = ask_model(prompt, system=NARRATION_SYSTEM_PROMPT).strip()
+        narration = ask_model(prompt, system=NARRATION_SYSTEM_PROMPT, temperature=1.0).strip()
         if not narration or len(narration) > NARRATION_MAX_CHARS:
             return None
         return narration
