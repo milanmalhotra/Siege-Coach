@@ -3,6 +3,7 @@ import sys
 from unittest.mock import patch
 
 import siege_coach_backend.agent as agent
+import siege_coach_backend.agents.evaluation_flow as evaluation_flow
 
 
 ACE_ROW = {
@@ -54,11 +55,11 @@ FAKE_ROLES = {"Ace": {"name": "Ace", "roles": ["Front Line"], "side": "attacker"
 def test_answer_evaluation_single_named_operator():
     classification = {"usernames": ["GreasyJam"], "platform": "uplay",
                        "stat_type": "evaluation", "operator": "Ace"}
-    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
-         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
-         patch.object(agent, "get_coaching_signals", return_value=None), \
-         patch.object(agent, "ask_model", return_value="You're solid on Ace, mainly from a strong win rate."):
-        result = agent.answer_evaluation("What's GreasyJam's Impact Score on Ace?", classification)
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(evaluation_flow, "ask_model", return_value="You're solid on Ace, mainly from a strong win rate."):
+        result = evaluation_flow.answer_evaluation("What's GreasyJam's Impact Score on Ace?", classification)
 
     assert result["error"] is None
     assert result["source"] == "live"
@@ -71,11 +72,11 @@ def test_answer_evaluation_single_named_operator():
 def test_answer_evaluation_named_defender_operator_excludes_entry_success_rate():
     classification = {"usernames": ["GreasyJam"], "platform": "uplay",
                        "stat_type": "evaluation", "operator": "Thorn"}
-    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
-         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
-         patch.object(agent, "get_coaching_signals", return_value=None), \
-         patch.object(agent, "ask_model", return_value="Thorn is a strong all-around defender."):
-        result = agent.answer_evaluation("What's GreasyJam's Impact Score on Thorn?", classification)
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(evaluation_flow, "ask_model", return_value="Thorn is a strong all-around defender."):
+        result = evaluation_flow.answer_evaluation("What's GreasyJam's Impact Score on Thorn?", classification)
 
     assert result["scores"]["operator"] == "Thorn"
     assert result["scores"]["total"] == 61.26
@@ -86,11 +87,11 @@ def test_answer_evaluation_named_defender_operator_excludes_entry_success_rate()
 def test_answer_evaluation_roster_wide_best():
     classification = {"usernames": ["GreasyJam"], "platform": "uplay",
                        "stat_type": "evaluation", "operator": None}
-    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
-         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
-         patch.object(agent, "get_coaching_signals", return_value=None), \
-         patch.object(agent, "ask_model", return_value="Ace leads on Attack, Thorn leads on Defense."):
-        result = agent.answer_evaluation("Which operator is GreasyJam best with?", classification)
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(evaluation_flow, "ask_model", return_value="Ace leads on Attack, Thorn leads on Defense."):
+        result = evaluation_flow.answer_evaluation("Which operator is GreasyJam best with?", classification)
 
     assert result["scores"]["attacker"]["operator"] == "Ace"
     assert result["scores"]["attacker"]["total"] == 54.43
@@ -101,11 +102,11 @@ def test_answer_evaluation_roster_wide_best():
 def test_answer_evaluation_roster_wide_weakness():
     classification = {"usernames": ["GreasyJam"], "platform": "uplay",
                        "stat_type": "evaluation", "operator": None}
-    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
-         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
-         patch.object(agent, "get_coaching_signals", return_value=None), \
-         patch.object(agent, "ask_model", return_value="Sledge is weakest on Attack, Castle on Defense."):
-        result = agent.answer_evaluation("What's GreasyJam's biggest weakness?", classification)
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(evaluation_flow, "ask_model", return_value="Sledge is weakest on Attack, Castle on Defense."):
+        result = evaluation_flow.answer_evaluation("What's GreasyJam's biggest weakness?", classification)
 
     # Maverick (19 rounds) is excluded by the sample-size gate on both sides.
     assert result["scores"]["attacker"]["operator"] == "Sledge"
@@ -117,11 +118,11 @@ def test_answer_evaluation_roster_wide_weakness():
 def test_answer_evaluation_side_specific_attacker_question():
     classification = {"usernames": ["GreasyJam"], "platform": "uplay",
                        "stat_type": "evaluation", "operator": None}
-    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
-         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
-         patch.object(agent, "get_coaching_signals", return_value=None), \
-         patch.object(agent, "ask_model", return_value="Ace is your best attacker."):
-        result = agent.answer_evaluation("Who's GreasyJam's best attacker?", classification)
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(evaluation_flow, "ask_model", return_value="Ace is your best attacker."):
+        result = evaluation_flow.answer_evaluation("Who's GreasyJam's best attacker?", classification)
 
     # Flat shape, same as a named-operator answer -- not the {"attacker", "defender"} shape.
     assert result["scores"]["operator"] == "Ace"
@@ -133,11 +134,11 @@ def test_answer_evaluation_side_specific_attacker_question():
 def test_answer_evaluation_side_specific_defender_weakness_question():
     classification = {"usernames": ["GreasyJam"], "platform": "uplay",
                        "stat_type": "evaluation", "operator": None}
-    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
-         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
-         patch.object(agent, "get_coaching_signals", return_value=None), \
-         patch.object(agent, "ask_model", return_value="Castle is your weakest defender."):
-        result = agent.answer_evaluation("What's GreasyJam's weakest defender?", classification)
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(evaluation_flow, "ask_model", return_value="Castle is your weakest defender."):
+        result = evaluation_flow.answer_evaluation("What's GreasyJam's weakest defender?", classification)
 
     assert result["scores"]["operator"] == "Castle"
     assert result["scores"]["total"] == 25.54
@@ -146,10 +147,10 @@ def test_answer_evaluation_side_specific_defender_weakness_question():
 def test_answer_evaluation_side_specific_no_eligible_operators():
     classification = {"usernames": ["GreasyJam"], "platform": "uplay",
                        "stat_type": "evaluation", "operator": None}
-    with patch.object(agent, "get_live_stats", return_value=ATTACKER_ONLY_FETCH_RESULT), \
-         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
-         patch.object(agent, "get_coaching_signals", return_value=None):
-        result = agent.answer_evaluation("Who's GreasyJam's best defender?", classification)
+    with patch.object(evaluation_flow, "get_live_stats", return_value=ATTACKER_ONLY_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None):
+        result = evaluation_flow.answer_evaluation("Who's GreasyJam's best defender?", classification)
 
     assert result["scores"] is None
     assert "Defender" in result["error"]
@@ -158,11 +159,11 @@ def test_answer_evaluation_side_specific_no_eligible_operators():
 def test_answer_evaluation_roster_wide_one_side_missing():
     classification = {"usernames": ["GreasyJam"], "platform": "uplay",
                        "stat_type": "evaluation", "operator": None}
-    with patch.object(agent, "get_live_stats", return_value=ATTACKER_ONLY_FETCH_RESULT), \
-         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
-         patch.object(agent, "get_coaching_signals", return_value=None), \
-         patch.object(agent, "ask_model", return_value="Ace is your best -- no defender data yet."):
-        result = agent.answer_evaluation("Which operator is GreasyJam best with?", classification)
+    with patch.object(evaluation_flow, "get_live_stats", return_value=ATTACKER_ONLY_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(evaluation_flow, "ask_model", return_value="Ace is your best -- no defender data yet."):
+        result = evaluation_flow.answer_evaluation("Which operator is GreasyJam best with?", classification)
 
     assert result["error"] is None
     assert result["scores"]["attacker"]["operator"] == "Ace"
@@ -172,10 +173,10 @@ def test_answer_evaluation_roster_wide_one_side_missing():
 def test_answer_evaluation_roster_wide_neither_side_eligible():
     classification = {"usernames": ["GreasyJam"], "platform": "uplay",
                        "stat_type": "evaluation", "operator": None}
-    with patch.object(agent, "get_live_stats", return_value=NO_ELIGIBLE_FETCH_RESULT), \
-         patch.object(agent, "_fetch_operator_roles", return_value={}), \
-         patch.object(agent, "get_coaching_signals", return_value=None):
-        result = agent.answer_evaluation("Which operator is GreasyJam best with?", classification)
+    with patch.object(evaluation_flow, "get_live_stats", return_value=NO_ELIGIBLE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value={}), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None):
+        result = evaluation_flow.answer_evaluation("Which operator is GreasyJam best with?", classification)
 
     assert result["scores"] is None
     assert "not enough rounds" in result["error"].lower()
@@ -184,11 +185,11 @@ def test_answer_evaluation_roster_wide_neither_side_eligible():
 def test_answer_evaluation_low_sample_flag():
     classification = {"usernames": ["GreasyJam"], "platform": "uplay",
                        "stat_type": "evaluation", "operator": "Maverick"}
-    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
-         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
-         patch.object(agent, "get_coaching_signals", return_value=None), \
-         patch.object(agent, "ask_model", return_value="Small sample, but here's Maverick."):
-        result = agent.answer_evaluation("What's GreasyJam's Impact Score on Maverick?", classification)
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(evaluation_flow, "ask_model", return_value="Small sample, but here's Maverick."):
+        result = evaluation_flow.answer_evaluation("What's GreasyJam's Impact Score on Maverick?", classification)
 
     assert result["scores"]["operator"] == "Maverick"
     assert result["scores"]["total"] == 26.49
@@ -197,7 +198,7 @@ def test_answer_evaluation_low_sample_flag():
 
 def test_answer_evaluation_no_identity_asks_clarifying_question():
     classification = {"usernames": [], "platform": None, "stat_type": "evaluation", "operator": None}
-    result = agent.answer_evaluation("What's my Impact Score?", classification)
+    result = evaluation_flow.answer_evaluation("What's my Impact Score?", classification)
 
     assert result["scores"] is None
     assert "gamertag" in result["error"].lower()
@@ -206,10 +207,10 @@ def test_answer_evaluation_no_identity_asks_clarifying_question():
 def test_answer_evaluation_operator_not_found():
     classification = {"usernames": ["GreasyJam"], "platform": "uplay",
                        "stat_type": "evaluation", "operator": "Rook"}
-    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
-         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
-         patch.object(agent, "get_coaching_signals", return_value=None):
-        result = agent.answer_evaluation("What's GreasyJam's Impact Score on Rook?", classification)
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None):
+        result = evaluation_flow.answer_evaluation("What's GreasyJam's Impact Score on Rook?", classification)
 
     assert result["scores"] is None
     assert "Rook" in result["error"]
@@ -218,11 +219,11 @@ def test_answer_evaluation_operator_not_found():
 def test_answer_evaluation_explanation_failure_falls_back_gracefully():
     classification = {"usernames": ["GreasyJam"], "platform": "uplay",
                        "stat_type": "evaluation", "operator": "Ace"}
-    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
-         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
-         patch.object(agent, "get_coaching_signals", return_value=None), \
-         patch.object(agent, "ask_model", side_effect=RuntimeError("API down")):
-        result = agent.answer_evaluation("What's GreasyJam's Impact Score on Ace?", classification)
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(evaluation_flow, "ask_model", side_effect=RuntimeError("API down")):
+        result = evaluation_flow.answer_evaluation("What's GreasyJam's Impact Score on Ace?", classification)
 
     assert result["scores"]["total"] == 54.43
     assert result["explanation"] is None
@@ -232,14 +233,14 @@ def test_answer_evaluation_explanation_failure_falls_back_gracefully():
 def test_run_explanation_model_uses_prose_temperature():
     """All three explanation prompts flow through _run_explanation_model -- it must pass
     temperature=1.0 so explanations keep their pre-hardening sampling behavior."""
-    with patch.object(agent, "ask_model", return_value="Solid performance.") as mock_ask:
-        agent._run_explanation_model("some prompt", "some system prompt")
+    with patch.object(evaluation_flow, "ask_model", return_value="Solid performance.") as mock_ask:
+        evaluation_flow._run_explanation_model("some prompt", "some system prompt")
     assert mock_ask.call_args.kwargs.get("temperature") == 1.0
 
 
 def test_fetch_operator_roles_db_failure_returns_empty_dict():
-    with patch.object(agent, "get_conn", side_effect=Exception("DB down")):
-        result = agent._fetch_operator_roles(["Ace"])
+    with patch.object(evaluation_flow, "get_conn", side_effect=Exception("DB down")):
+        result = evaluation_flow._fetch_operator_roles(["Ace"])
 
     assert result == {}
 
@@ -247,12 +248,12 @@ def test_fetch_operator_roles_db_failure_returns_empty_dict():
 def test_answer_evaluation_explanation_with_forbidden_term_is_discarded():
     classification = {"usernames": ["GreasyJam"], "platform": "uplay",
                        "stat_type": "evaluation", "operator": "Ace"}
-    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
-         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
-         patch.object(agent, "get_coaching_signals", return_value=None), \
-         patch.object(agent, "ask_model",
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(evaluation_flow, "ask_model",
                        return_value="Your KOST is great and your win rate is solid."):
-        result = agent.answer_evaluation("What's GreasyJam's Impact Score on Ace?", classification)
+        result = evaluation_flow.answer_evaluation("What's GreasyJam's Impact Score on Ace?", classification)
 
     assert result["explanation"] is None
     assert result["scores"]["operator"] == "Ace"
@@ -322,11 +323,11 @@ def test_answer_evaluation_includes_coaching_signals_in_single_operator_explanat
         captured["prompt"] = prompt
         return "You're improving on Attack, especially on Bank."
 
-    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
-         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
-         patch.object(agent, "get_coaching_signals", return_value=coaching_signals), \
-         patch.object(agent, "ask_model", side_effect=fake_ask_model):
-        result = agent.answer_evaluation("What's GreasyJam's Impact Score on Ace?", classification)
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=coaching_signals), \
+         patch.object(evaluation_flow, "ask_model", side_effect=fake_ask_model):
+        result = evaluation_flow.answer_evaluation("What's GreasyJam's Impact Score on Ace?", classification)
 
     assert result["explanation"] == "You're improving on Attack, especially on Bank."
     assert "coaching signals" in captured["prompt"].lower()
@@ -354,11 +355,11 @@ def test_answer_evaluation_includes_coaching_signals_in_roster_explanation():
         # coaching-signals prompt content, not the naming guard.
         return "You win far more often when you shoot first, whether on Ace or Thorn."
 
-    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
-         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
-         patch.object(agent, "get_coaching_signals", return_value=coaching_signals), \
-         patch.object(agent, "ask_model", side_effect=fake_ask_model):
-        result = agent.answer_evaluation("What have I been doing wrong?", classification)
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=coaching_signals), \
+         patch.object(evaluation_flow, "ask_model", side_effect=fake_ask_model):
+        result = evaluation_flow.answer_evaluation("What have I been doing wrong?", classification)
 
     assert result["explanation"] == "You win far more often when you shoot first, whether on Ace or Thorn."
     assert "first_shooter" in captured["prompt"]
@@ -381,8 +382,8 @@ def test_explain_roster_evaluation_no_retry_when_both_names_present():
         calls.append(prompt)
         return "Ace leads on Attack, Thorn leads on Defense."
 
-    with patch.object(agent, "ask_model", side_effect=fake_ask_model):
-        explanation = agent._explain_roster_evaluation(
+    with patch.object(evaluation_flow, "ask_model", side_effect=fake_ask_model):
+        explanation = evaluation_flow._explain_roster_evaluation(
             "Which operator is GreasyJam best with?", ROSTER_SCORES_BOTH_SIDES, {})
 
     assert len(calls) == 1
@@ -401,8 +402,8 @@ def test_explain_roster_evaluation_retries_when_operator_name_missing():
             return "Ace is struggling badly on Attack with a low entry success rate."
         return "Ace struggles on Attack, while Thorn is a much stronger defender by comparison."
 
-    with patch.object(agent, "ask_model", side_effect=fake_ask_model):
-        explanation = agent._explain_roster_evaluation(
+    with patch.object(evaluation_flow, "ask_model", side_effect=fake_ask_model):
+        explanation = evaluation_flow._explain_roster_evaluation(
             "What's GreasyJam's biggest weakness?", ROSTER_SCORES_BOTH_SIDES, {})
 
     assert len(calls) == 2
@@ -422,8 +423,8 @@ def test_explain_roster_evaluation_falls_back_when_retry_still_missing_name():
         calls.append(prompt)
         return "Ace is struggling badly on Attack with a low entry success rate."
 
-    with patch.object(agent, "ask_model", side_effect=fake_ask_model):
-        explanation = agent._explain_roster_evaluation(
+    with patch.object(evaluation_flow, "ask_model", side_effect=fake_ask_model):
+        explanation = evaluation_flow._explain_roster_evaluation(
             "What's GreasyJam's biggest weakness?", ROSTER_SCORES_BOTH_SIDES, {})
 
     assert len(calls) == 2
@@ -441,8 +442,8 @@ def test_explain_roster_evaluation_single_side_skips_name_guard():
         calls.append(prompt)
         return "Solid performance overall, no real weaknesses yet."
 
-    with patch.object(agent, "ask_model", side_effect=fake_ask_model):
-        explanation = agent._explain_roster_evaluation("q", scores, {})
+    with patch.object(evaluation_flow, "ask_model", side_effect=fake_ask_model):
+        explanation = evaluation_flow._explain_roster_evaluation("q", scores, {})
 
     assert len(calls) == 1
     assert explanation == "Solid performance overall, no real weaknesses yet."
@@ -457,10 +458,10 @@ def test_answer_evaluation_omits_coaching_signals_section_when_none():
         captured["prompt"] = prompt
         return "You're solid on Ace, mainly from a strong win rate."
 
-    with patch.object(agent, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
-         patch.object(agent, "_fetch_operator_roles", return_value=FAKE_ROLES), \
-         patch.object(agent, "get_coaching_signals", return_value=None), \
-         patch.object(agent, "ask_model", side_effect=fake_ask_model):
-        agent.answer_evaluation("What's GreasyJam's Impact Score on Ace?", classification)
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(evaluation_flow, "ask_model", side_effect=fake_ask_model):
+        evaluation_flow.answer_evaluation("What's GreasyJam's Impact Score on Ace?", classification)
 
     assert "coaching signals" not in captured["prompt"].lower()
