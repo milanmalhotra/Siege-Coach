@@ -192,7 +192,7 @@
       "Ram",
       "Thorn"
     ],
-    "notes": "Resolved via the Siege Coach Impact Score, split by side since Attacker and Defender operators play fundamentally different roles. 'Best' means the highest-scoring operator among the player's 10 most-played operators on each side. Entry Success Rate is excluded from the Defender formula (it's an attacker-framed metric). Expected values hand-verified against the frozen GreasyJam fixture and agent/evaluation.py's formula."
+    "notes": "Resolved via the Siege Coach Impact Score, split by side since Attacker and Defender operators play fundamentally different roles. 'Best' means the highest-scoring operator among the player's 10 most-played operators on each side. Entry Success Rate is excluded from the Defender formula (it's an attacker-framed metric). Expected values hand-verified against the frozen GreasyJam fixture and siege_coach_backend/domain/impact_score.py's formula."
   },
   {
     "id": "live_weakness_greasyjam",
@@ -258,7 +258,7 @@
     "explanation_must_mention": [
       "Ace"
     ],
-    "notes": "Direct single-operator score request. Expected total hand-verified against the real fixture and agent/evaluation.py's formula (see tests/test_evaluation.py's ACE_ROW case)."
+    "notes": "Direct single-operator score request. Expected total hand-verified against the real fixture and siege_coach_backend/domain/impact_score.py's formula (see tests/domain/test_impact_score.py's ACE_ROW case)."
   },
   {
     "id": "live_evaluation_low_sample_greasyjam",

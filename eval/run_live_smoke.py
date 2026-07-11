@@ -2,7 +2,7 @@
 Smoke test for the live-player data path (router.py / live_stats.py / live_client.py).
 
 Two kinds of cases, marked by "mode":
-  - "snapshot" (default runner behavior): mocks agent/live_client.py's fetch_* functions to
+  - "snapshot" (default runner behavior): mocks siege_coach_backend/clients/r6data_client.py's fetch_* functions to
     return frozen raw API responses from eval/live_fixtures/ instead of hitting the real API.
     Classification, caching, and normalization all still run for real against the frozen data
     -- only the actual HTTP call is faked. This lets most cases check *exact* expected values
@@ -34,17 +34,14 @@ import psycopg2
 import psycopg2.extras
 from dotenv import load_dotenv
 
+from siege_coach_backend.data.connection import get_conn
+
 load_dotenv()
 
 ROOT = Path(__file__).parent.parent
 CASES_PATH = ROOT / "eval" / "live_cases.json"
 RESULTS_DIR = ROOT / "eval" / "results"
 FIXTURES_DIR = ROOT / "eval" / "live_fixtures"
-
-
-def get_conn():
-    url = os.getenv("DATABASE_URL", "postgresql://localhost/siege_coach")
-    return psycopg2.connect(url)
 
 
 def run_sql(sql: str) -> List[Dict]:
@@ -241,9 +238,8 @@ def _load_fixture(username: str, api_type: str) -> dict:
 def run_snapshot_cases(cases: List[dict], answer) -> List[dict]:
     """Runs cases with live_client's fetchers mocked to return frozen fixture data, and the
     local cache-check bypassed so a real cached row never shadows the fixture."""
-    sys.path.insert(0, str(ROOT / "agent"))
-    import live_client
-    import live_stats
+    import siege_coach_backend.clients.r6data_client as live_client
+    import siege_coach_backend.data.live_stats as live_stats
 
     with patch.object(live_client, "fetch_stats", lambda u, p, platform_family="pc": _load_fixture(u, "stats")), \
          patch.object(live_client, "fetch_operator_stats", lambda u, p: _load_fixture(u, "operator_stats")), \
@@ -265,8 +261,7 @@ def run_local_db_cases(cases: List[dict], answer) -> List[dict]:
     API' from a docstring into a hard eval assertion. Cases whose ground truth hasn't been
     seeded yet (seed_sql present, expected_answer absent) are reported as skipped, mirroring
     run_eval.py's SKIP semantics."""
-    sys.path.insert(0, str(ROOT / "agent"))
-    import live_client
+    import siege_coach_backend.clients.r6data_client as live_client
 
     fetcher_names = ["fetch_stats", "fetch_operator_stats", "fetch_account_info",
                      "fetch_is_banned", "fetch_seasons_stats"]
@@ -325,9 +320,8 @@ def _run_one(case: dict, answer) -> dict:
 
 
 def run_live_smoke(include_canary: bool):
-    sys.path.insert(0, str(ROOT / "agent"))
     try:
-        from agent import answer
+        from siege_coach_backend.dispatch import answer
     except ImportError as e:
         print(f"Could not import agent: {e}")
         sys.exit(1)

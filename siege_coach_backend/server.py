@@ -1,0 +1,141 @@
+"""
+FastAPI backend for the personal local chat UI (Phase 3.5.3a). Wraps the existing, unchanged
+dispatch.answer() pipeline behind one endpoint. Stateless per-request -- the browser holds the
+running conversation and resends it every turn, consistent with how every other function in
+this codebase avoids cross-request state. Personal/local use only: CORS is restricted to
+localhost origins, no auth, no multi-tenant concerns (see Phase 3.5.3b for that, not yet built).
+
+Run from the repo root: uvicorn siege_coach_backend.server:app --reload --port 8000
+"""
+
+import logging
+import threading
+from pathlib import Path
+from typing import List, Optional
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from siege_coach_backend.dispatch import answer, resolve_followup
+import siege_coach_backend.data.live_stats as live_stats
+import siege_coach_backend.data.replay_ingest as replay_ingest
+import siege_coach_backend.config.logging_config as logging_config
+
+logging_config.configure_logging()
+logger = logging.getLogger(__name__)
+
+app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
+)
+
+
+class Turn(BaseModel):
+    question: str
+    answer: str
+
+
+class AskRequest(BaseModel):
+    question: str
+    history: List[Turn] = []
+    gamertag: Optional[str] = None
+
+
+@app.post("/api/ask")
+def ask(request: AskRequest) -> dict:
+    try:
+        history = [{"question": t.question, "answer": t.answer} for t in request.history]
+        resolved_question = resolve_followup(history, request.question)
+        return answer(resolved_question, default_username=request.gamertag)
+    except Exception as e:
+        logger.exception("/api/ask failed for question=%r", request.question)
+        return {"error": str(e)}
+
+
+GAMERTAG_ERROR = "Gamertag not found on Ubisoft servers"
+FOLDER_ERROR = "Folder not found or contains no .rec files"
+
+
+class SetupRequest(BaseModel):
+    gamertag: str
+    replay_dir: str
+    platform: str = "uplay"
+
+
+_INGEST_LOCK = threading.Lock()
+_INGEST_STATE = {"state": "idle", "matches_done": 0, "matches_total": 0,
+                 "rounds_ingested": 0}
+
+
+def _reset_ingest_state_for_tests() -> None:
+    with _INGEST_LOCK:
+        _INGEST_STATE.update(state="idle", matches_done=0, matches_total=0,
+                             rounds_ingested=0)
+
+
+def _run_ingestion(replay_dir: str) -> None:
+    def cb(progress: dict) -> None:
+        with _INGEST_LOCK:
+            _INGEST_STATE.update(progress)
+
+    try:
+        replay_ingest.sync_replays_with_progress(replay_dir, cb)  # documented never-raise
+    except Exception:
+        logger.exception("_run_ingestion failed for replay_dir=%s", replay_dir)
+        with _INGEST_LOCK:
+            _INGEST_STATE["state"] = "error"
+        return
+    with _INGEST_LOCK:
+        _INGEST_STATE["state"] = "done"
+
+
+@app.get("/api/ingest-status")
+def ingest_status() -> dict:
+    with _INGEST_LOCK:
+        return dict(_INGEST_STATE)
+
+
+@app.post("/api/setup")
+def setup(request: SetupRequest) -> dict:
+    """Validates both welcome-screen inputs and reports field-level errors together
+    (the UI shows them independently). Never raises -- any unexpected failure is
+    reported as that field's validation error. Known simplification: a transient
+    r6data outage also renders as "not found" -- acceptable for a personal local
+    tool, the user just retries. On success, starts a single background daemon
+    thread that runs replay ingestion and reports progress via /api/ingest-status
+    -- a second setup call while one is already running does not start another."""
+    errors = {"gamertag": None, "replay_dir": None}
+
+    try:
+        if not replay_ingest.scan_match_folders(Path(request.replay_dir)):
+            errors["replay_dir"] = FOLDER_ERROR
+    except Exception as e:
+        logger.warning("/api/setup: replay_dir validation failed for replay_dir=%r (%s)",
+                       request.replay_dir, e)
+        errors["replay_dir"] = FOLDER_ERROR
+
+    try:
+        fetch = live_stats.get_live_stats(request.gamertag, request.platform, "stats")
+        if fetch["error"] or not fetch["rows"]:
+            errors["gamertag"] = GAMERTAG_ERROR
+    except Exception as e:
+        logger.warning("/api/setup: gamertag validation failed for gamertag=%r (%s)",
+                       request.gamertag, e)
+        errors["gamertag"] = GAMERTAG_ERROR
+
+    if not any(errors.values()):
+        with _INGEST_LOCK:
+            already_running = _INGEST_STATE["state"] == "running"
+            if not already_running:
+                _INGEST_STATE.update(state="running", matches_done=0,
+                                     matches_total=0, rounds_ingested=0)
+        if not already_running:
+            threading.Thread(target=_run_ingestion, args=(request.replay_dir,),
+                             daemon=True).start()
+
+    return {"ok": not any(errors.values()), "errors": errors}
