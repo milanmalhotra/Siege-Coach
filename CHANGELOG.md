@@ -1,5 +1,92 @@
 # Changelog
 
+## v3.27 — Match Detail: Rich Single-Match Replay Answers
+**Full test suite: 249/249 (see "Follow-ups" below for the count above the original 194 this
+version shipped with). Historical eval: 49/49 (100%, unchanged). Live smoke: 33/33 (100%,
+unchanged pass count — `live_my_last_match_backfill` now exercises the new match-detail response
+shape via a new checker). API eval: 7/7 (100%, unchanged). Re-verified after rebasing onto
+master's v3.24–v3.26 (#27 ask_model hardening, #24 SQL guardrails, #25 backend logging) — this
+branch was cut at v3.23 and had drifted 28 commits behind; `eval/live_cases.json` and
+`CHANGELOG.md` were the only conflicts, both resolved in favor of this branch's content
+(`live_my_last_match_backfill`'s match-detail shape supersedes v3.24's local_db re-seed of the
+same case; this entry renumbered from a colliding v3.24 to v3.27). `db/schema.sql` had zero
+drift between the branch point and master.**
+
+### What changed
+- **Replay ingestion now derives three new per-round stats that were already flowing through
+  the r6data replay parse but previously discarded**: headshot count/percentage, per-round
+  clutch detection (sole-survivor-who-then-wins), and per-round primary/secondary weapon (read
+  from the replay header's loadout). All three are computed in `agent/replay_ingest.py` at
+  ingestion time and persisted onto `replay_operator_round_stats` via new columns added in
+  `db/schema.sql`.
+- **`raw_response` persistence, going forward only.** Each ingested match's full raw r6data
+  replay-parse JSON is now stored on `replay_matches.raw_response`, enabling later reconstruction
+  of round-by-round narrative detail without re-fetching from the API. This is **not backfilled**
+  for matches ingested before this version — `raw_response` is `NULL` for anything already in the
+  database, and `get_match_detail()` degrades gracefully (empty play-by-play) when it's absent.
+- **New `get_match_detail()` (`agent/replay_ingest.py`) and `answer_match_detail()`
+  (`agent/agent.py`)** — a rich, single-match answer path that surfaces the new derived stats
+  (and play-by-play from `raw_response` when available) for one specific match, with an LLM
+  explanation step layered on top of deterministically-computed data, consistent with this
+  project's live-data-is-deterministic rule. It defaults to the player's most recent match when
+  no match is named.
+- **New routing rule**: `match_history` questions where the router resolves to exactly one
+  matching match (`match_count == 1`) and no game mode was named route to `answer_match_detail()`
+  instead of the existing multi-match `answer_match_history()` table view — "how did I do in my
+  last match" now gets the rich single-match detail path automatically, while multi-match and
+  mode-filtered questions are unaffected.
+- **`is_trade` ships as always-`FALSE` this pass**, tracked as GitHub issue #23. Trade-kill
+  detection (a kill occurring shortly after a teammate's death, avenging it) needs a real
+  timing/positional heuristic against `replay_engagements` that wasn't in scope for this feature;
+  the column exists so the schema doesn't need another migration once that heuristic is built.
+- **Eval harness updates (Task 11)**: `eval/live_cases.json`'s `live_my_last_match_backfill` was
+  updated to expect the new match-detail response shape instead of the old match-history table
+  row, and `eval/run_live_smoke.py` gained a new `check_match_detail_response` checker (min
+  rounds present, optional expected-map check) alongside the existing row-subset checker.
+- 27 new tests across `tests/test_replay_ingest.py` (headshot/clutch/weapon derivation,
+  `raw_response` persistence, `get_match_detail()` shape and edge cases),
+  `tests/test_run_live_smoke_match_detail.py` (the new checker), and
+  `tests/test_agent_match_history.py` (the `match_count == 1` routing rule).
+
+### Follow-ups (shipped on this branch after the above, before merge)
+- **`get_match_detail()` skips malformed `gameEvents` entries instead of discarding the whole
+  response.** A single unparseable event previously took down the entire match-detail answer;
+  now that one entry is skipped and the rest of the response is still used. +1 test.
+- **`derive_engagements()`'s `outcome` field was mislabeled**, collapsing two distinct cases into
+  `"shooter_won_after_return_fire"`: the shooter firing first and taking a return shot before
+  winning, vs. the victim firing first (getting the drop) but still losing the trade. Only the
+  second case was wrong — `first_shooter`/`player_a`/`player_b` were already correct. Fixed to a
+  real 3-way value (`shooter_won_no_return_fire` / `shooter_won_after_return_fire` /
+  `shooter_won_despite_taking_first_shot`), +2 tests. Since `outcome` is computed once at
+  ingestion time and stored, not recomputed on read, existing rows needed a one-time data
+  backfill: `db/backfill_engagement_outcomes.py` (already run against the local DB — 9 rows
+  corrected), +1 test.
+- **Chat UI now renders `match_detail` results.** `frontend/src/App.jsx`'s `renderAnswer()` was
+  missing a branch for `match_detail`-source results, so they fell through to the raw
+  `JSON.stringify(result.rows)` fallback in the browser even though the CLI already displayed
+  them correctly (this version's own `024e60b`/`f193a55`-equivalent commit).
+
+### Why
+The richer match-detail feature was explicitly flagged as out-of-scope future work in v3.23's
+CHANGELOG entry (round-by-round operator/K/D/headshot%/clutch detail, toggleable table/chart UI)
+pending its own design brainstorm. That brainstorm resolved the open questions noted then —
+headshot data is available from r6data's replay parse (it just wasn't being extracted), and a
+clutch is defined here as the round's sole survivor going on to win it — and produced
+`docs/superpowers/specs/2026-07-05-match-detail-replay-derivation-design.md`, which this version
+implements in full across 12 tasks (schema, derivation, persistence, the new answer path,
+routing, CLI display, and eval coverage).
+
+### Status
+All three eval suites hold at their expected scores with this feature touching only the
+replay-ingestion/match-history path: historical (49/49) and API (7/7) are byte-for-byte
+unchanged, and live smoke stays at 33/33 with one case's expectations rewritten rather than a
+new case added. No regressions found in the full pytest run (249/249, including the follow-ups
+above and everything picked up from the v3.24–v3.26 rebase). Remaining known gaps,
+both deliberate and tracked: `is_trade` (GitHub issue #23) and `raw_response` backfill for
+pre-existing matches (not filed as an issue — the graceful-degradation path is considered
+sufficient for now, since backfilling would require re-fetching from the API's replay-upload
+endpoint per match).
+
 ## v3.26 — Backend Logging: Every Swallow Point Now Diagnosable, Per-`answer()` Timing Summary (#25)
 **Full test suite: 216/216 (206 at v3.25 + 10 new in `tests/test_logging.py`). Historical eval:
 49/49 (100%). Live smoke: 33/33 (100%). API eval: 7/7 (100%). All three scores unchanged from
@@ -166,93 +253,6 @@ in the path at all. The 4 cases were then re-seeded via the runner's documented 
 v3.22's open structural question — whether `local_db`-mode cases should pin exact rows at all
 given the replay data keeps growing from normal use — remains open; this is now the second
 re-seed that drift class has required.
-
-## v3.27 — Match Detail: Rich Single-Match Replay Answers
-**Full test suite: 249/249 (see "Follow-ups" below for the count above the original 194 this
-version shipped with). Historical eval: 49/49 (100%, unchanged). Live smoke: 33/33 (100%,
-unchanged pass count — `live_my_last_match_backfill` now exercises the new match-detail response
-shape via a new checker). API eval: 7/7 (100%, unchanged). Re-verified after rebasing onto
-master's v3.24–v3.26 (#27 ask_model hardening, #24 SQL guardrails, #25 backend logging) — this
-branch was cut at v3.23 and had drifted 28 commits behind; `eval/live_cases.json` and
-`CHANGELOG.md` were the only conflicts, both resolved in favor of this branch's content
-(`live_my_last_match_backfill`'s match-detail shape supersedes v3.24's local_db re-seed of the
-same case; this entry renumbered from a colliding v3.24 to v3.27). `db/schema.sql` had zero
-drift between the branch point and master.**
-
-### What changed
-- **Replay ingestion now derives three new per-round stats that were already flowing through
-  the r6data replay parse but previously discarded**: headshot count/percentage, per-round
-  clutch detection (sole-survivor-who-then-wins), and per-round primary/secondary weapon (read
-  from the replay header's loadout). All three are computed in `agent/replay_ingest.py` at
-  ingestion time and persisted onto `replay_operator_round_stats` via new columns added in
-  `db/schema.sql`.
-- **`raw_response` persistence, going forward only.** Each ingested match's full raw r6data
-  replay-parse JSON is now stored on `replay_matches.raw_response`, enabling later reconstruction
-  of round-by-round narrative detail without re-fetching from the API. This is **not backfilled**
-  for matches ingested before this version — `raw_response` is `NULL` for anything already in the
-  database, and `get_match_detail()` degrades gracefully (empty play-by-play) when it's absent.
-- **New `get_match_detail()` (`agent/replay_ingest.py`) and `answer_match_detail()`
-  (`agent/agent.py`)** — a rich, single-match answer path that surfaces the new derived stats
-  (and play-by-play from `raw_response` when available) for one specific match, with an LLM
-  explanation step layered on top of deterministically-computed data, consistent with this
-  project's live-data-is-deterministic rule. It defaults to the player's most recent match when
-  no match is named.
-- **New routing rule**: `match_history` questions where the router resolves to exactly one
-  matching match (`match_count == 1`) and no game mode was named route to `answer_match_detail()`
-  instead of the existing multi-match `answer_match_history()` table view — "how did I do in my
-  last match" now gets the rich single-match detail path automatically, while multi-match and
-  mode-filtered questions are unaffected.
-- **`is_trade` ships as always-`FALSE` this pass**, tracked as GitHub issue #23. Trade-kill
-  detection (a kill occurring shortly after a teammate's death, avenging it) needs a real
-  timing/positional heuristic against `replay_engagements` that wasn't in scope for this feature;
-  the column exists so the schema doesn't need another migration once that heuristic is built.
-- **Eval harness updates (Task 11)**: `eval/live_cases.json`'s `live_my_last_match_backfill` was
-  updated to expect the new match-detail response shape instead of the old match-history table
-  row, and `eval/run_live_smoke.py` gained a new `check_match_detail_response` checker (min
-  rounds present, optional expected-map check) alongside the existing row-subset checker.
-- 27 new tests across `tests/test_replay_ingest.py` (headshot/clutch/weapon derivation,
-  `raw_response` persistence, `get_match_detail()` shape and edge cases),
-  `tests/test_run_live_smoke_match_detail.py` (the new checker), and
-  `tests/test_agent_match_history.py` (the `match_count == 1` routing rule).
-
-### Follow-ups (shipped on this branch after the above, before merge)
-- **`get_match_detail()` skips malformed `gameEvents` entries instead of discarding the whole
-  response.** A single unparseable event previously took down the entire match-detail answer;
-  now that one entry is skipped and the rest of the response is still used. +1 test.
-- **`derive_engagements()`'s `outcome` field was mislabeled**, collapsing two distinct cases into
-  `"shooter_won_after_return_fire"`: the shooter firing first and taking a return shot before
-  winning, vs. the victim firing first (getting the drop) but still losing the trade. Only the
-  second case was wrong — `first_shooter`/`player_a`/`player_b` were already correct. Fixed to a
-  real 3-way value (`shooter_won_no_return_fire` / `shooter_won_after_return_fire` /
-  `shooter_won_despite_taking_first_shot`), +2 tests. Since `outcome` is computed once at
-  ingestion time and stored, not recomputed on read, existing rows needed a one-time data
-  backfill: `db/backfill_engagement_outcomes.py` (already run against the local DB — 9 rows
-  corrected), +1 test.
-- **Chat UI now renders `match_detail` results.** `frontend/src/App.jsx`'s `renderAnswer()` was
-  missing a branch for `match_detail`-source results, so they fell through to the raw
-  `JSON.stringify(result.rows)` fallback in the browser even though the CLI already displayed
-  them correctly (this version's own `024e60b`/`f193a55`-equivalent commit).
-
-### Why
-The richer match-detail feature was explicitly flagged as out-of-scope future work in v3.23's
-CHANGELOG entry (round-by-round operator/K/D/headshot%/clutch detail, toggleable table/chart UI)
-pending its own design brainstorm. That brainstorm resolved the open questions noted then —
-headshot data is available from r6data's replay parse (it just wasn't being extracted), and a
-clutch is defined here as the round's sole survivor going on to win it — and produced
-`docs/superpowers/specs/2026-07-05-match-detail-replay-derivation-design.md`, which this version
-implements in full across 12 tasks (schema, derivation, persistence, the new answer path,
-routing, CLI display, and eval coverage).
-
-### Status
-All three eval suites hold at their expected scores with this feature touching only the
-replay-ingestion/match-history path: historical (49/49) and API (7/7) are byte-for-byte
-unchanged, and live smoke stays at 33/33 with one case's expectations rewritten rather than a
-new case added. No regressions found in the full pytest run (249/249, including the follow-ups
-above and everything picked up from the v3.24–v3.26 rebase). Remaining known gaps,
-both deliberate and tracked: `is_trade` (GitHub issue #23) and `raw_response` backfill for
-pre-existing matches (not filed as an issue — the graceful-degradation path is considered
-sufficient for now, since backfilling would require re-fetching from the API's replay-upload
-endpoint per match).
 
 ## v3.23 — Season History: Deterministic Multi-Season Trend
 **Full test suite: 167/167 (162 at v3.22 + 5 new). Live smoke: 33/33 (100%), unchanged pass

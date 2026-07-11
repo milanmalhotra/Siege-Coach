@@ -697,4 +697,5 @@ def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[
         finally:
             conn.close()
     except Exception:
+        logger.exception("get_match_detail failed for username=%s match_id=%r", username, match_id)
         return None
