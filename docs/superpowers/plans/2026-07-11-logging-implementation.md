@@ -679,7 +679,7 @@ ENGAGEMENT_WINDOW_SECS = 5.0
             progress_cb({"matches_done": done, "matches_total": total,
                          "rounds_ingested": rounds})
         except Exception:
-            logger.warning("sync_replays_with_progress: progress_cb raised, continuing", exc_info=True)
+            logger.warning("sync_replays_with_progress: progress_cb raised, continuing")
 ```
 
 `agent/replay_ingest.py:300-303` (`sync_replays_with_progress`, top-level `except`) — replace:
@@ -815,7 +815,7 @@ blocks inside it:
             errors["replay_dir"] = FOLDER_ERROR
     except Exception:
         logger.warning("/api/setup: replay_dir validation failed for replay_dir=%r",
-                       request.replay_dir, exc_info=True)
+                       request.replay_dir)
         errors["replay_dir"] = FOLDER_ERROR
 
     try:
@@ -824,7 +824,7 @@ blocks inside it:
             errors["gamertag"] = GAMERTAG_ERROR
     except Exception:
         logger.warning("/api/setup: gamertag validation failed for gamertag=%r",
-                       request.gamertag, exc_info=True)
+                       request.gamertag)
         errors["gamertag"] = GAMERTAG_ERROR
 ```
 
