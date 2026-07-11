@@ -52,3 +52,46 @@ def test_run_query_rejects_before_opening_a_connection():
         with pytest.raises(ValueError):
             agent.run_query("DROP TABLE round_performance;")
     mock_conn_factory.assert_not_called()
+
+
+# --- get_agent_conn ----------------------------------------------------------
+
+def test_agent_conn_uses_agent_url_with_guardrail_options(monkeypatch):
+    monkeypatch.setenv("AGENT_DATABASE_URL", "postgresql://siege_agent_ro:pw@localhost/siege_coach")
+    with patch.object(agent.psycopg2, "connect", return_value=MagicMock()) as mock_connect:
+        agent.get_agent_conn()
+    mock_connect.assert_called_once_with(
+        "postgresql://siege_agent_ro:pw@localhost/siege_coach",
+        options="-c statement_timeout=15000 -c default_transaction_read_only=on",
+    )
+
+
+def test_agent_conn_falls_back_to_database_url_with_options(monkeypatch):
+    monkeypatch.delenv("AGENT_DATABASE_URL", raising=False)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/siege_coach")
+    monkeypatch.setattr(agent, "_warned_missing_agent_url", False)
+    with patch.object(agent.psycopg2, "connect", return_value=MagicMock()) as mock_connect:
+        agent.get_agent_conn()
+    mock_connect.assert_called_once_with(
+        "postgresql://localhost/siege_coach",
+        options="-c statement_timeout=15000 -c default_transaction_read_only=on",
+    )
+
+
+def test_agent_conn_fallback_warns_exactly_once(monkeypatch, caplog):
+    monkeypatch.delenv("AGENT_DATABASE_URL", raising=False)
+    monkeypatch.setattr(agent, "_warned_missing_agent_url", False)
+    with patch.object(agent.psycopg2, "connect", return_value=MagicMock()):
+        with caplog.at_level("WARNING"):
+            agent.get_agent_conn()
+            agent.get_agent_conn()
+    warnings = [r for r in caplog.records if "AGENT_DATABASE_URL" in r.message]
+    assert len(warnings) == 1
+
+
+def test_plain_get_conn_has_no_guardrail_options(monkeypatch):
+    """Trusted internal queries must keep full privileges -- no options kwarg."""
+    monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/siege_coach")
+    with patch.object(agent.psycopg2, "connect", return_value=MagicMock()) as mock_connect:
+        agent.get_conn()
+    mock_connect.assert_called_once_with("postgresql://localhost/siege_coach")
