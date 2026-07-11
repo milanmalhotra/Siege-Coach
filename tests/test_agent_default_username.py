@@ -1,4 +1,4 @@
-import agent
+import siege_coach_backend.agent as agent
 
 
 def test_default_username_backfills_empty_live_classification(monkeypatch):

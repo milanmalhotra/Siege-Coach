@@ -2,7 +2,7 @@ import json
 import sys
 from unittest.mock import patch
 
-import agent
+import siege_coach_backend.agent as agent
 
 
 ACE_ROW = {

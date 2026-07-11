@@ -7,13 +7,13 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-import logging_config
-import agent
-import replay_ingest
-import router
-import server
-import live_stats
-import live_client
+import siege_coach_backend.logging_config as logging_config
+import siege_coach_backend.agent as agent
+import siege_coach_backend.replay_ingest as replay_ingest
+import siege_coach_backend.router as router
+import siege_coach_backend.server as server
+import siege_coach_backend.live_stats as live_stats
+import siege_coach_backend.live_client as live_client
 
 
 # --- logging_config ---------------------------------------------------------

@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-import agent
+import siege_coach_backend.agent as agent
 
 
 def test_resolve_followup_returns_question_unchanged_when_history_empty():

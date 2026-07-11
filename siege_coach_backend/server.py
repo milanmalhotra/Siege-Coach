@@ -17,10 +17,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-import agent
-import live_stats
-import replay_ingest
-import logging_config
+import siege_coach_backend.agent as agent
+import siege_coach_backend.live_stats as live_stats
+import siege_coach_backend.replay_ingest as replay_ingest
+import siege_coach_backend.logging_config as logging_config
 
 logging_config.configure_logging()
 logger = logging.getLogger(__name__)
