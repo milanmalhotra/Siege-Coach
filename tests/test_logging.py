@@ -2,6 +2,7 @@
 per-answer() timing summary line. Representative coverage per module, not per site --
 see docs/superpowers/specs/2026-07-11-logging-design.md."""
 import logging
+from unittest.mock import patch
 
 import logging_config
 import agent
@@ -52,3 +53,42 @@ def test_fetch_operator_roles_logs_exception_on_db_error(caplog, monkeypatch):
     assert result == {}
     assert any("_fetch_operator_roles" in r.message for r in caplog.records)
     assert any(r.levelno == logging.ERROR for r in caplog.records)
+
+
+# --- answer() summary line ---------------------------------------------------
+
+def test_answer_logs_summary_line_for_sql_source(caplog):
+    fake_classification = {"intent": "historical"}
+    with patch.object(agent, "classify_intent", return_value=fake_classification), \
+         patch.object(agent, "get_schema_context", return_value="schema"), \
+         patch.object(agent, "ask_model", return_value="SELECT 1;"), \
+         patch.object(agent, "run_query", return_value=[{"x": 1}]):
+        with caplog.at_level(logging.INFO):
+            result = agent.answer("How many rounds?", narrate=False)
+
+    assert result["source"] == "sql"
+    summary_lines = [r.message for r in caplog.records if r.message.startswith("answer ")]
+    assert len(summary_lines) == 1
+    line = summary_lines[0]
+    assert "intent=historical" in line
+    assert "source=sql" in line
+    assert "retries=0" in line
+    assert "classify_ms=" in line
+    assert "fetch_ms=" in line
+    assert "total_ms=" in line
+
+
+def test_answer_logs_summary_line_for_out_of_scope_source(caplog):
+    fake_classification = {"intent": "out_of_scope"}
+    with patch.object(agent, "classify_intent", return_value=fake_classification):
+        with caplog.at_level(logging.INFO):
+            result = agent.answer("What's the weather?")
+
+    assert result["source"] == "out_of_scope"
+    summary_lines = [r.message for r in caplog.records if r.message.startswith("answer ")]
+    assert len(summary_lines) == 1
+    line = summary_lines[0]
+    assert "intent=out_of_scope" in line
+    assert "source=out_of_scope" in line
+    assert "classify_ms=" in line
+    assert "total_ms=" in line
