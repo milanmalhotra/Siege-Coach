@@ -21,6 +21,7 @@ from live_stats import get_live_stats
 from replay_ingest import get_coaching_signals, get_match_history
 import evaluation
 import replay_ingest
+import logging_config
 
 load_dotenv()
 
@@ -793,6 +794,7 @@ def resolve_followup(history: List[Dict[str, str]], question: str) -> str:
 
 def main():
     import sys
+    logging_config.configure_logging()
     if len(sys.argv) < 2:
         print("Usage: python agent/agent.py \"your question here\"")
         sys.exit(1)
