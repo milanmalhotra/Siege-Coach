@@ -6,6 +6,7 @@ a real, quota-consuming request (confirmed: even error responses decrement the A
 rate-limit counters, so callers must account for failed attempts too, not just successes).
 """
 
+import logging
 import os
 import json
 import requests
@@ -14,6 +15,8 @@ from typing import List
 from dotenv import load_dotenv
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.r6data.com/api/stats"
 REPLAY_UPLOAD_URL = "https://r6data.com/api/replays/api/upload"
@@ -59,6 +62,7 @@ def _request(params: dict) -> dict:
     try:
         r = requests.get(BASE_URL, headers=headers, params=params, timeout=15)
     except requests.RequestException as e:
+        logger.exception("_request failed for params=%r", params)
         raise R6DataAPIError(0, str(e))
 
     if r.status_code == 401 or r.status_code == 403:
@@ -115,6 +119,7 @@ def upload_replay(file_paths: List[Path]) -> dict:
         try:
             r = requests.post(REPLAY_UPLOAD_URL, headers=headers, files=files, timeout=60)
         except requests.RequestException as e:
+            logger.exception("upload_replay failed for %d file(s)", len(file_paths))
             raise R6DataAPIError(0, str(e))
     finally:
         for fh in opened:

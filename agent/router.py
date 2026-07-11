@@ -7,8 +7,11 @@ call in this codebase -- never a separate Anthropic client.
 """
 
 import json
+import logging
 import re
 from model import ask_model
+
+logger = logging.getLogger(__name__)
 
 CLASSIFY_SYSTEM_PROMPT = """You classify a question about Rainbow Six Siege as one of three
 intents: "historical" (the aggregate Season 5 ranked dataset or encyclopedia data),
@@ -133,6 +136,8 @@ def classify_intent(question: str) -> dict:
     try:
         result = _extract_json(raw)
     except (json.JSONDecodeError, ValueError):
+        logger.warning("classify_intent: model response failed to parse as JSON, "
+                        "falling back to historical intent. raw=%r", raw)
         return {"intent": "historical", "usernames": [], "platform": None, "stat_type": None,
                 "operator": None, "playlist": None, "match_count": None, "mode": None}
 

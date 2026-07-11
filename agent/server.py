@@ -8,6 +8,7 @@ localhost origins, no auth, no multi-tenant concerns (see Phase 3.5.3b for that,
 Run from within this directory: uvicorn server:app --reload --port 8000
 """
 
+import logging
 import threading
 from pathlib import Path
 from typing import List, Optional
@@ -19,6 +20,10 @@ from pydantic import BaseModel
 import agent
 import live_stats
 import replay_ingest
+import logging_config
+
+logging_config.configure_logging()
+logger = logging.getLogger(__name__)
 
 app = FastAPI()
 
@@ -48,6 +53,7 @@ def ask(request: AskRequest) -> dict:
         resolved_question = agent.resolve_followup(history, request.question)
         return agent.answer(resolved_question, default_username=request.gamertag)
     except Exception as e:
+        logger.exception("/api/ask failed for question=%r", request.question)
         return {"error": str(e)}
 
 
@@ -80,6 +86,7 @@ def _run_ingestion(replay_dir: str) -> None:
     try:
         replay_ingest.sync_replays_with_progress(replay_dir, cb)  # documented never-raise
     except Exception:
+        logger.exception("_run_ingestion failed for replay_dir=%s", replay_dir)
         with _INGEST_LOCK:
             _INGEST_STATE["state"] = "error"
         return
@@ -107,14 +114,18 @@ def setup(request: SetupRequest) -> dict:
     try:
         if not replay_ingest.scan_match_folders(Path(request.replay_dir)):
             errors["replay_dir"] = FOLDER_ERROR
-    except Exception:
+    except Exception as e:
+        logger.warning("/api/setup: replay_dir validation failed for replay_dir=%r (%s)",
+                       request.replay_dir, e)
         errors["replay_dir"] = FOLDER_ERROR
 
     try:
         fetch = live_stats.get_live_stats(request.gamertag, request.platform, "stats")
         if fetch["error"] or not fetch["rows"]:
             errors["gamertag"] = GAMERTAG_ERROR
-    except Exception:
+    except Exception as e:
+        logger.warning("/api/setup: gamertag validation failed for gamertag=%r (%s)",
+                       request.gamertag, e)
         errors["gamertag"] = GAMERTAG_ERROR
 
     if not any(errors.values()):
