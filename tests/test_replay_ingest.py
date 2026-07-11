@@ -104,6 +104,49 @@ def test_derive_engagements_no_return_fire():
     assert match["outcome"] == "shooter_won_no_return_fire"
 
 
+def test_derive_engagements_outcome_when_victim_shoots_first():
+    # mona.lyssa fires within the window before GreasyJam's kill shot but still dies --
+    # first_shooter is the loser here, which is a distinct outcome from a clean kill or from
+    # the winner taking return fire after shooting first (GitHub issue reported by user).
+    round0 = _load_round0()
+    engagements = replay_ingest.derive_engagements(round0)
+    match = next(e for e in engagements if e["player_b"] == "mona.lyssa")
+    assert match["player_a"] == "GreasyJam"
+    assert match["first_shooter"] == "mona.lyssa"
+    assert match["winner"] == "GreasyJam"
+    assert match["outcome"] == "shooter_won_despite_taking_first_shot"
+
+
+# Hand-built round data for the one outcome branch the real fixture doesn't contain: the
+# eventual winner fires first, the victim gets a shot back before dying, and the winner still
+# wins. Same hand-built pattern as CLUTCH_ROUND below.
+RETURN_FIRE_ROUND = {
+    "analysis": {
+        "players": [
+            {"playerIndex": 0, "username": "Shooter"},
+            {"playerIndex": 1, "username": "Victim"},
+        ],
+        "shots": [
+            {"playerIndex": 0, "timeInSeconds": 1.0},
+            {"playerIndex": 1, "timeInSeconds": 2.0},
+            {"playerIndex": 0, "timeInSeconds": 3.0},
+        ],
+        "hits": [
+            {"shooterIndex": 0, "victimIndex": 1, "shotTimeSecs": 3.0, "isKill": True, "headshot": False},
+        ],
+    }
+}
+
+
+def test_derive_engagements_outcome_when_shooter_shoots_first_and_takes_return_fire():
+    engagements = replay_ingest.derive_engagements(RETURN_FIRE_ROUND)
+    assert len(engagements) == 1
+    match = engagements[0]
+    assert match["first_shooter"] == "Shooter"
+    assert match["winner"] == "Shooter"
+    assert match["outcome"] == "shooter_won_after_return_fire"
+
+
 def test_derive_engagements_returns_one_row_per_kill():
     round0 = _load_round0()
     engagements = replay_ingest.derive_engagements(round0)

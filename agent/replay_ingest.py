@@ -148,6 +148,10 @@ def derive_engagements(round_data: dict, window_secs: float = ENGAGEMENT_WINDOW_
     whichever fired first. If the victim has no shots in that window at all, the shooter is
     considered first (no return fire detected). Only validated against the one fixture match
     used in this file's tests so far -- treat as approximate, not authoritative.
+    "outcome" always describes the winner's (player_a's) side of the engagement, and is one of:
+    "shooter_won_no_return_fire" (victim never fired), "shooter_won_after_return_fire" (shooter
+    fired first, victim got a shot back before dying), or "shooter_won_despite_taking_first_shot"
+    (victim fired first / got the drop, shooter still won the trade).
     """
     analysis = round_data["analysis"]
     players = {p["playerIndex"]: p["username"] for p in analysis["players"]}
@@ -171,8 +175,12 @@ def derive_engagements(round_data: dict, window_secs: float = ENGAGEMENT_WINDOW_
         victim_first_shot = min(victim_shots) if victim_shots else None
 
         if victim_first_shot is not None:
-            outcome = "shooter_won_after_return_fire"
-            first_shooter = players[victim_idx] if victim_first_shot < shooter_first_shot else players[shooter_idx]
+            if victim_first_shot < shooter_first_shot:
+                first_shooter = players[victim_idx]
+                outcome = "shooter_won_despite_taking_first_shot"
+            else:
+                first_shooter = players[shooter_idx]
+                outcome = "shooter_won_after_return_fire"
         else:
             outcome = "shooter_won_no_return_fire"
             first_shooter = players[shooter_idx]
