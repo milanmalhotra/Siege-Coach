@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 import logging_config
 import agent
 import replay_ingest
+import router
 import server
 
 
@@ -127,3 +128,15 @@ def test_setup_logs_warning_on_gamertag_validation_failure(caplog, monkeypatch, 
     assert response.status_code == 200
     assert response.json()["ok"] is False
     assert any("gamertag" in r.message.lower() for r in caplog.records)
+
+
+# --- router.py ------------------------------------------------------------
+
+def test_classify_intent_logs_warning_on_unparseable_response(caplog):
+    with patch.object(router, "ask_model", return_value="not json at all"):
+        with caplog.at_level(logging.WARNING):
+            result = router.classify_intent("What's my K/D?")
+
+    assert result["intent"] == "historical"
+    assert any("classify_intent" in r.message for r in caplog.records)
+    assert any(r.levelno == logging.WARNING for r in caplog.records)
