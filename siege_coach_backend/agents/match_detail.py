@@ -2,9 +2,8 @@
 
 import json
 import logging
-from typing import Dict, Optional
+from typing import Optional
 
-from siege_coach_backend.clients.anthropic_client import ask_model
 from siege_coach_backend.data.replay_ingest import get_match_detail, get_match_history
 from siege_coach_backend.agents.evaluation_flow import _run_explanation_model
 
