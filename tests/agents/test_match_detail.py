@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-import siege_coach_backend.agent as agent
+import siege_coach_backend.dispatch as dispatch
 import siege_coach_backend.agents.match_detail as match_detail
 import siege_coach_backend.agents.narration as narration
 
@@ -63,12 +63,12 @@ def test_answer_match_history_zero_matches_is_an_error_not_empty_success():
 
 def test_answer_dispatches_match_history_stat_type_to_answer_match_history():
     classification = _classification(match_count=5)
-    with patch.object(agent, "classify_intent", return_value=classification), \
-         patch.object(agent, "answer_match_history",
+    with patch.object(dispatch, "classify_intent", return_value=classification), \
+         patch.object(dispatch, "answer_match_history",
                       return_value={"sql": None, "rows": MATCH_ROWS, "error": None,
                                     "retries": 0, "source": "replay_match_history"}) as mock_fn, \
          patch.object(narration, "narrate_rows", return_value="Some prose."):
-        result = agent.answer("How did GreasyJam do in his last 5 matches?", narrate=True)
+        result = dispatch.answer("How did GreasyJam do in his last 5 matches?", narrate=True)
 
     mock_fn.assert_called_once()
     assert result["source"] == "replay_match_history"

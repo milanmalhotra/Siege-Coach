@@ -1,21 +1,12 @@
-"""
-Text-to-SQL agent for Siege Coach.
-Takes a natural-language question, generates SQL via Claude, runs it, returns results.
+"""The orchestrator: classify_intent() -> pick an agent -> time it -> log a summary line."""
 
-v1: naive — schema stuffed in prompt, no retry loop.
-"""
-
-import os
 import time
 import logging
-from typing import List, Dict, Optional
-from dotenv import load_dotenv
+from typing import Dict, List, Optional
 
 from siege_coach_backend.clients.anthropic_client import ask_model
-from siege_coach_backend.data.schema_context import get_schema_context
 from siege_coach_backend.router import classify_intent
-from siege_coach_backend.agents.narration import narrate_rows, _attach_narration
-from siege_coach_backend.agents.live import shape_live_rows, answer_live
+from siege_coach_backend.data.schema_context import get_schema_context
 from siege_coach_backend.agents.sql import (
     extract_sql,
     validate_generated_sql,
@@ -24,11 +15,9 @@ from siege_coach_backend.agents.sql import (
     SYSTEM_PROMPT,
 )
 from siege_coach_backend.agents.evaluation_flow import answer_evaluation
+from siege_coach_backend.agents.live import answer_live
 from siege_coach_backend.agents.match_detail import answer_match_detail, answer_match_history
-import siege_coach_backend.data.replay_ingest as replay_ingest
-import siege_coach_backend.config.logging_config as logging_config
-
-load_dotenv()
+from siege_coach_backend.agents.narration import _attach_narration
 
 logger = logging.getLogger(__name__)
 
@@ -216,66 +205,3 @@ def resolve_followup(history: List[Dict[str, str]], question: str) -> str:
     except Exception:
         logger.exception("resolve_followup failed")
         return question
-
-
-def main():
-    import sys
-    logging_config.configure_logging()
-    if len(sys.argv) < 2:
-        print("Usage: python agent/agent.py \"your question here\"")
-        sys.exit(1)
-
-    replay_ingest.sync_replays(os.getenv("R6_REPLAY_DIR"))
-
-    question = " ".join(sys.argv[1:])
-    print(f"Question: {question}\n")
-
-    result = answer(question, verbose=True)
-
-    if result.get("source") == "out_of_scope":
-        print(result["error"])
-        return
-
-    if result.get("source") == "live":
-        meta = result["live_meta"]
-        note = f"[live: {', '.join(meta['usernames'])}@{meta['platform']}"
-        if meta["platform_assumed"]:
-            note += " (assumed)"
-        note += f", cache_hit={meta['cache_hit']}, stale={meta['stale']}]"
-        print(note)
-    elif result["retries"]:
-        print(f"(self-corrected after {result['retries']} retry attempt(s))")
-
-    if result["error"]:
-        print(f"Error: {result['error']}")
-    elif "scores" in result:
-        scores = result["scores"]
-        if scores and ("attacker" in scores or "defender" in scores):
-            for side_key in ("attacker", "defender"):
-                pick = scores.get(side_key)
-                if pick:
-                    print(f"{side_key.capitalize()}: {pick['operator']} -- {pick['total']}/100")
-        elif scores:
-            print(f"{scores['operator']}: {scores['total']}/100")
-        if result.get("explanation"):
-            print(f"\n{result['explanation']}")
-    elif "match_detail" in result:
-        detail = result["match_detail"]
-        if detail:
-            print(f"{detail['map']} ({detail['mode']}) -- {detail['blue_score']}-{detail['orange_score']}, "
-                  f"{len(detail['rounds'])} round(s) tracked")
-        if result.get("explanation"):
-            print(f"\n{result['explanation']}")
-    else:
-        if result.get("narration"):
-            print(f"{result['narration']}\n")
-        rows = result["rows"]
-        print(f"{len(rows)} row(s) returned:")
-        for row in rows[:20]:
-            print(" ", row)
-        if len(rows) > 20:
-            print(f"  ... and {len(rows) - 20} more")
-
-
-if __name__ == "__main__":
-    main()

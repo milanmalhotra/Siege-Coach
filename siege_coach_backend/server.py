@@ -1,6 +1,6 @@
 """
 FastAPI backend for the personal local chat UI (Phase 3.5.3a). Wraps the existing, unchanged
-agent.answer() pipeline behind one endpoint. Stateless per-request -- the browser holds the
+dispatch.answer() pipeline behind one endpoint. Stateless per-request -- the browser holds the
 running conversation and resends it every turn, consistent with how every other function in
 this codebase avoids cross-request state. Personal/local use only: CORS is restricted to
 localhost origins, no auth, no multi-tenant concerns (see Phase 3.5.3b for that, not yet built).
@@ -17,7 +17,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-import siege_coach_backend.agent as agent
+from siege_coach_backend.dispatch import answer, resolve_followup
 import siege_coach_backend.data.live_stats as live_stats
 import siege_coach_backend.data.replay_ingest as replay_ingest
 import siege_coach_backend.config.logging_config as logging_config
@@ -50,8 +50,8 @@ class AskRequest(BaseModel):
 def ask(request: AskRequest) -> dict:
     try:
         history = [{"question": t.question, "answer": t.answer} for t in request.history]
-        resolved_question = agent.resolve_followup(history, request.question)
-        return agent.answer(resolved_question, default_username=request.gamertag)
+        resolved_question = resolve_followup(history, request.question)
+        return answer(resolved_question, default_username=request.gamertag)
     except Exception as e:
         logger.exception("/api/ask failed for question=%r", request.question)
         return {"error": str(e)}
