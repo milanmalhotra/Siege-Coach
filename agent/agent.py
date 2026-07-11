@@ -169,7 +169,10 @@ def get_agent_conn():
     SELECT-only role from AGENT_DATABASE_URL when configured (falls back to
     DATABASE_URL with a one-time warning so a fresh clone still works), and
     always applies a 15s statement timeout plus read-only transaction mode via
-    connection options, so both are active before the first query runs."""
+    connection options, so both are active before the first query runs. The
+    session settings are only trustworthy because run_query() opens a fresh
+    connection per statement and executes exactly one statement on it -- do
+    not pool or reuse this connection."""
     global _warned_missing_agent_url
     url = os.getenv("AGENT_DATABASE_URL")
     if not url:
@@ -450,7 +453,9 @@ def validate_generated_sql(sql: str) -> None:
             "Generated SQL was rejected: it must be a single SELECT/WITH "
             "statement, but more than one statement was found."
         )
-    first_word = body.split(None, 1)[0].lower() if body else ""
+    if not body:
+        raise ValueError("Generated SQL was rejected: it contains no statement.")
+    first_word = body.split(None, 1)[0].lower()
     if first_word not in _ALLOWED_SQL_STARTS:
         raise ValueError(
             "Generated SQL was rejected: only a single SELECT/WITH query is "

@@ -54,6 +54,18 @@ def test_run_query_rejects_before_opening_a_connection():
     mock_conn_factory.assert_not_called()
 
 
+def test_run_query_executes_accepted_sql_on_the_agent_conn():
+    """Pins that accepted SQL executes via the guardrailed connection -- a revert to
+    get_conn() must fail this test."""
+    conn = MagicMock()
+    conn.cursor.return_value.fetchall.return_value = []
+    with patch.object(agent, "get_agent_conn", return_value=conn) as mock_conn_factory:
+        agent.run_query("SELECT 1;")
+    mock_conn_factory.assert_called_once()
+    conn.cursor.return_value.execute.assert_called_once_with("SELECT 1;")
+    conn.close.assert_called_once()
+
+
 # --- get_agent_conn ----------------------------------------------------------
 
 def test_agent_conn_uses_agent_url_with_guardrail_options(monkeypatch):

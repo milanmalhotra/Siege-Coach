@@ -41,6 +41,8 @@ def test_creates_role_and_grants_select_when_missing(monkeypatch):
     executed = " || ".join(_executed_sql(cursor))
     assert "CREATE ROLE" in executed
     assert "ALTER ROLE" not in executed
+    assert "GRANT CONNECT ON DATABASE" in executed
+    assert "GRANT USAGE ON SCHEMA public" in executed
     assert "GRANT SELECT ON ALL TABLES IN SCHEMA public" in executed
     assert "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES" in executed
     assert conn.autocommit is True
