@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 
 import siege_coach_backend.clients.r6data_client as live_client
 import siege_coach_backend.live_budget as live_budget
+from siege_coach_backend.data.connection import get_conn
 
 load_dotenv()
 
@@ -32,11 +33,6 @@ FETCHERS = {
     "season_history": lambda u, p: live_client.fetch_seasons_stats(u, p),
     "playtime": lambda u, p: live_client.fetch_operator_stats(u, p),
 }
-
-
-def get_conn():
-    url = os.getenv("DATABASE_URL", "postgresql://localhost/siege_coach")
-    return psycopg2.connect(url)
 
 
 def _get_cached(username: str, platform: str, stat_type: str) -> Optional[dict]:

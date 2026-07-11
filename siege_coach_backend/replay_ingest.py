@@ -3,7 +3,7 @@ Match replay ingestion (Phase 3.5.5). derive_operator_round_stats()/derive_engag
 pure functions (no DB/API/LLM calls, mirrors evaluation.py's pattern) that turn one round's raw
 r6data replay analysis into the specific metrics Siege Coach tracks over time (shot accuracy,
 engagement first-shooter/winner). scan_match_folders()/plan_ingestion() are also pure. Everything
-else in this file (get_conn, _ingest_one_folder, sync_replays, get_coaching_signals)
+else in this file (_ingest_one_folder, sync_replays, get_coaching_signals)
 does real DB/filesystem/API work.
 """
 
@@ -17,6 +17,7 @@ import psycopg2
 import psycopg2.extras
 
 import siege_coach_backend.clients.r6data_client as live_client
+from siege_coach_backend.data.connection import get_conn
 
 logger = logging.getLogger(__name__)
 
@@ -219,11 +220,6 @@ def plan_ingestion(folders: List[Path], already_seen: Set[str], is_first_run: bo
         action = "skip_backlog" if is_first_run else "ingest"
         plan.append({"folder": folder, "action": action})
     return plan
-
-
-def get_conn():
-    url = os.getenv("DATABASE_URL", "postgresql://localhost/siege_coach")
-    return psycopg2.connect(url)
 
 
 def _ingest_one_folder(conn, folder: Path) -> int:

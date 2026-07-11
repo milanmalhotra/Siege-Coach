@@ -22,16 +22,13 @@ import psycopg2
 import psycopg2.extras
 from dotenv import load_dotenv
 
+from siege_coach_backend.data.connection import get_conn
+
 load_dotenv()
 
 ROOT = Path(__file__).parent.parent
 CASES_PATH = ROOT / "eval" / "cases.json"
 RESULTS_DIR = ROOT / "eval" / "results"
-
-
-def get_conn():
-    url = os.getenv("DATABASE_URL", "postgresql://localhost/siege_coach")
-    return psycopg2.connect(url)
 
 
 def run_sql(sql: str) -> List[Dict]:

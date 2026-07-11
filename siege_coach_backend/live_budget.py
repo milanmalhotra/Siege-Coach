@@ -9,8 +9,9 @@ Caps confirmed from the API's own X-RateLimit-*-Limit response headers (not assu
 
 import os
 from datetime import datetime, timezone
-import psycopg2
 from dotenv import load_dotenv
+
+from siege_coach_backend.data.connection import get_conn
 
 load_dotenv()
 
@@ -22,11 +23,6 @@ CAPS = {
 
 # Fraction of each cap we're willing to use before refusing further calls.
 SAFETY_FRACTION = float(os.getenv("LIVE_API_SAFETY_FRACTION", "0.95"))
-
-
-def get_conn():
-    url = os.getenv("DATABASE_URL", "postgresql://localhost/siege_coach")
-    return psycopg2.connect(url)
 
 
 def _bucket_keys(now=None) -> dict:
