@@ -21,7 +21,7 @@ from siege_coach_backend.data.schema_context import get_schema_context
 from siege_coach_backend.router import classify_intent
 from siege_coach_backend.data.live_stats import get_live_stats
 from siege_coach_backend.data.replay_ingest import get_coaching_signals, get_match_history, get_match_detail
-import siege_coach_backend.evaluation as evaluation
+import siege_coach_backend.domain.impact_score as evaluation
 import siege_coach_backend.data.replay_ingest as replay_ingest
 import siege_coach_backend.config.logging_config as logging_config
 
