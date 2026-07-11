@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-import siege_coach_backend.agent as agent
+import siege_coach_backend.agents.live as live
 
 SEASON_ROWS = [
     {"season": 42, "season_name": "Y9S2", "playlist": "ranked", "kd_ratio": 1.1},
@@ -28,17 +28,17 @@ def _classification(stat_type="season_history", playlist=None):
 def _run(classification, rows=SEASON_ROWS):
     # shape_live_rows is an LLM row-selection step -- identity-stub it so these tests
     # assert on the deterministic filter alone, with zero API calls.
-    with patch.object(agent, "get_live_stats", return_value=_fake_fetch(rows)), \
-         patch.object(agent, "shape_live_rows", side_effect=lambda q, r: r):
-        return agent.answer_live("test question", classification)
+    with patch.object(live, "get_live_stats", return_value=_fake_fetch(rows)), \
+         patch.object(live, "shape_live_rows", side_effect=lambda q, r: r):
+        return live.answer_live("test question", classification)
 
 
 def _run_tracking_shape_calls(classification, rows):
     """Same as _run, but returns (result, shape_live_rows_mock) so a test can assert on
     whether/how the LLM row-selection step was invoked."""
-    with patch.object(agent, "get_live_stats", return_value=_fake_fetch(rows)), \
-         patch.object(agent, "shape_live_rows", side_effect=lambda q, r: r) as shape_mock:
-        result = agent.answer_live("test question", classification)
+    with patch.object(live, "get_live_stats", return_value=_fake_fetch(rows)), \
+         patch.object(live, "shape_live_rows", side_effect=lambda q, r: r) as shape_mock:
+        result = live.answer_live("test question", classification)
         return result, shape_mock
 
 
@@ -72,7 +72,7 @@ def test_non_season_stat_types_are_not_filtered():
 def test_season_history_caps_at_max_seasons_newest_first():
     result = _run(_classification(playlist="ranked"), rows=MANY_RANKED_SEASONS)
     assert result["error"] is None
-    assert len(result["rows"]) == agent.SEASON_HISTORY_MAX_SEASONS
+    assert len(result["rows"]) == live.SEASON_HISTORY_MAX_SEASONS
     seasons = [r["season"] for r in result["rows"]]
     assert seasons == sorted(seasons, reverse=True)
     assert seasons == [45, 44, 43, 42, 41]  # newest 5 of the 7 available
@@ -111,13 +111,13 @@ def test_season_history_caps_per_player_in_a_comparison():
         rows = greasy_rows if username == "greasyjam" else xquiset_rows
         return _fake_fetch(rows)
 
-    with patch.object(agent, "get_live_stats", side_effect=fake_get_live_stats), \
-         patch.object(agent, "shape_live_rows", side_effect=lambda q, r: r):
-        result = agent.answer_live("who's improved more?", classification)
+    with patch.object(live, "get_live_stats", side_effect=fake_get_live_stats), \
+         patch.object(live, "shape_live_rows", side_effect=lambda q, r: r):
+        result = live.answer_live("who's improved more?", classification)
 
     assert result["error"] is None
     greasy_out = [r for r in result["rows"] if r["player"] == "greasyjam"]
     xquiset_out = [r for r in result["rows"] if r["player"] == "xquiset"]
-    assert len(greasy_out) == agent.SEASON_HISTORY_MAX_SEASONS  # capped from 7
+    assert len(greasy_out) == live.SEASON_HISTORY_MAX_SEASONS  # capped from 7
     assert len(xquiset_out) == 2  # unaffected -- fewer than the cap
     assert [r["season"] for r in greasy_out] == [45, 44, 43, 42, 41]
