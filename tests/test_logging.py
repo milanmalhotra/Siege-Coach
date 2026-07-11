@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 import siege_coach_backend.config.logging_config as logging_config
 import siege_coach_backend.agent as agent
+import siege_coach_backend.agents.evaluation_flow as evaluation_flow
 import siege_coach_backend.agents.live as live
 import siege_coach_backend.data.replay_ingest as replay_ingest
 import siege_coach_backend.router as router
@@ -54,10 +55,10 @@ def test_configure_logging_is_idempotent(monkeypatch):
 def test_fetch_operator_roles_logs_exception_on_db_error(caplog, monkeypatch):
     def raise_db_error():
         raise Exception("DB down")
-    monkeypatch.setattr(agent, "get_conn", raise_db_error)
+    monkeypatch.setattr(evaluation_flow, "get_conn", raise_db_error)
 
     with caplog.at_level(logging.ERROR):
-        result = agent._fetch_operator_roles(["Ash"])
+        result = evaluation_flow._fetch_operator_roles(["Ash"])
 
     assert result == {}
     assert any("_fetch_operator_roles" in r.message for r in caplog.records)
