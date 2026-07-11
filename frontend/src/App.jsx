@@ -20,6 +20,7 @@ function loadProfile() {
 function renderAnswer(result) {
   if (result.error) return result.error
   if ('scores' in result) return result.explanation || 'No explanation available.'
+  if ('match_detail' in result) return result.explanation || 'No match details available.'
   if (result.narration) return result.narration
   return JSON.stringify(result.rows)
 }
