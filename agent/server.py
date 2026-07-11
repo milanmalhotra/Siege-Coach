@@ -114,18 +114,18 @@ def setup(request: SetupRequest) -> dict:
     try:
         if not replay_ingest.scan_match_folders(Path(request.replay_dir)):
             errors["replay_dir"] = FOLDER_ERROR
-    except Exception:
-        logger.warning("/api/setup: replay_dir validation failed for replay_dir=%r",
-                       request.replay_dir)
+    except Exception as e:
+        logger.warning("/api/setup: replay_dir validation failed for replay_dir=%r (%s)",
+                       request.replay_dir, e)
         errors["replay_dir"] = FOLDER_ERROR
 
     try:
         fetch = live_stats.get_live_stats(request.gamertag, request.platform, "stats")
         if fetch["error"] or not fetch["rows"]:
             errors["gamertag"] = GAMERTAG_ERROR
-    except Exception:
-        logger.warning("/api/setup: gamertag validation failed for gamertag=%r",
-                       request.gamertag)
+    except Exception as e:
+        logger.warning("/api/setup: gamertag validation failed for gamertag=%r (%s)",
+                       request.gamertag, e)
         errors["gamertag"] = GAMERTAG_ERROR
 
     if not any(errors.values()):
