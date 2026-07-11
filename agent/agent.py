@@ -8,6 +8,7 @@ v1: naive — schema stuffed in prompt, no retry loop.
 import os
 import re
 import json
+import time
 import logging
 from typing import List, Dict, Optional
 import psycopg2
@@ -21,6 +22,7 @@ from live_stats import get_live_stats
 from replay_ingest import get_coaching_signals, get_match_history
 import evaluation
 import replay_ingest
+import logging_config
 
 load_dotenv()
 
@@ -201,6 +203,7 @@ def _fetch_operator_roles(operator_names: List[str]) -> Dict[str, dict]:
         finally:
             conn.close()
     except Exception:
+        logger.exception("_fetch_operator_roles failed for operators=%r", names)
         return {}
 
 
@@ -208,6 +211,7 @@ def _run_explanation_model(prompt: str, system: str) -> Optional[str]:
     try:
         explanation = ask_model(prompt, system=system, temperature=1.0).strip()
     except Exception:
+        logger.exception("_run_explanation_model failed")
         return None
 
     lowered = explanation.lower()
@@ -513,7 +517,9 @@ def shape_live_rows(question: str, rows: List[Dict]) -> List[Dict]:
         if not all(_canonical(r) in original_by_canonical for r in shaped):
             return rows  # model altered/invented a row -- don't trust it
         return shaped
-    except (json.JSONDecodeError, ValueError, TypeError):
+    except (json.JSONDecodeError, ValueError, TypeError) as e:
+        logger.warning("shape_live_rows: model output failed to parse/validate (%s), "
+                        "falling back to original rows", e)
         return rows
 
 
@@ -542,6 +548,7 @@ def narrate_rows(question: str, rows: List[Dict]) -> Optional[str]:
             return None
         return narration
     except Exception:
+        logger.exception("narrate_rows failed")
         return None
 
 
@@ -693,6 +700,26 @@ def _attach_narration(question: str, result: dict) -> dict:
     return result
 
 
+def _log_answer_summary(question: str, classification: dict, result: dict, *,
+                         classify_ms: int, total_ms: int,
+                         fetch_ms: Optional[int] = None,
+                         narrate_ms: Optional[int] = None) -> None:
+    parts = [f'question="{question[:80]}"', f"intent={classification.get('intent')}"]
+    if classification.get("stat_type"):
+        parts.append(f"stat_type={classification['stat_type']}")
+    parts.append(f"source={result.get('source')}")
+    if "retries" in result:
+        parts.append(f"retries={result['retries']}")
+    parts.append(f"classify_ms={classify_ms}")
+    if fetch_ms is not None:
+        parts.append(f"fetch_ms={fetch_ms}")
+    if narrate_ms is not None:
+        parts.append(f"narrate_ms={narrate_ms}")
+    parts.append(f"total_ms={total_ms}")
+    parts.append(f"error={result.get('error')}")
+    logger.info("answer " + " ".join(parts))
+
+
 def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: bool = True,
            default_username: Optional[str] = None) -> dict:
     """
@@ -709,8 +736,13 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
     and would otherwise pay for a discarded ask_model() call on every case.
     default_username is the chat UI's signed-in gamertag; only consulted when a live_player
     question names nobody -- deterministic backfill, no prompt changes.
+
+    Logs one INFO "answer ..." summary line per call (intent, source, retries, per-phase
+    timing) right before returning -- see docs/superpowers/specs/2026-07-11-logging-design.md.
     """
+    start = time.monotonic()
     classification = classify_intent(question)
+    classify_ms = round((time.monotonic() - start) * 1000)
 
     if (
         classification["intent"] == "live_player"
@@ -722,38 +754,84 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
     if classification["intent"] == "out_of_scope":
         if verbose:
             print(f"\n[routed to OUT OF SCOPE] {classification}\n")
-        return {
+        result = {
             "sql": None, "rows": [], "retries": 0, "source": "out_of_scope",
             "error": "That's outside what I can help with — I only answer questions about "
                      "Rainbow Six Siege stats, operators, weapons, maps, and players.",
         }
+        _log_answer_summary(question, classification, result, classify_ms=classify_ms,
+                             total_ms=round((time.monotonic() - start) * 1000))
+        return result
 
     if classification["intent"] == "live_player":
         if verbose:
             print(f"\n[routed to LIVE player lookup] {classification}\n")
+        fetch_start = time.monotonic()
         if classification.get("stat_type") == "evaluation":
-            return answer_evaluation(question, classification)
+            result = answer_evaluation(question, classification)
+            fetch_ms = round((time.monotonic() - fetch_start) * 1000)
+            _log_answer_summary(question, classification, result, classify_ms=classify_ms,
+                                 fetch_ms=fetch_ms,
+                                 total_ms=round((time.monotonic() - start) * 1000))
+            return result
         if classification.get("stat_type") == "match_history":
             match_result = answer_match_history(question, classification)
-            return _attach_narration(question, match_result) if narrate else match_result
+            fetch_ms = round((time.monotonic() - fetch_start) * 1000)
+            narrate_ms = None
+            if narrate:
+                narrate_start = time.monotonic()
+                match_result = _attach_narration(question, match_result)
+                narrate_ms = round((time.monotonic() - narrate_start) * 1000)
+            _log_answer_summary(question, classification, match_result, classify_ms=classify_ms,
+                                 fetch_ms=fetch_ms, narrate_ms=narrate_ms,
+                                 total_ms=round((time.monotonic() - start) * 1000))
+            return match_result
         live_result = answer_live(question, classification)
-        return _attach_narration(question, live_result) if narrate else live_result
+        fetch_ms = round((time.monotonic() - fetch_start) * 1000)
+        narrate_ms = None
+        if narrate:
+            narrate_start = time.monotonic()
+            live_result = _attach_narration(question, live_result)
+            narrate_ms = round((time.monotonic() - narrate_start) * 1000)
+        _log_answer_summary(question, classification, live_result, classify_ms=classify_ms,
+                             fetch_ms=fetch_ms, narrate_ms=narrate_ms,
+                             total_ms=round((time.monotonic() - start) * 1000))
+        return live_result
 
     schema = get_schema_context(question)
     prompt = f"{schema}\n\nQuestion: {question}"
     generated_sql = extract_sql(ask_model(prompt, system=SYSTEM_PROMPT))
 
+    fetch_start = time.monotonic()
     for attempt in range(max_retries + 1):
         if verbose:
             print(f"\n[SQL attempt {attempt}]\n{generated_sql}\n")
         try:
             rows = run_query(generated_sql)
-            sql_result = {"sql": generated_sql, "rows": rows, "error": None, "retries": attempt, "source": "sql"}
-            return _attach_narration(question, sql_result) if narrate else sql_result
+            fetch_ms = round((time.monotonic() - fetch_start) * 1000)
+            sql_result = {"sql": generated_sql, "rows": rows, "error": None,
+                          "retries": attempt, "source": "sql"}
+            narrate_ms = None
+            if narrate:
+                narrate_start = time.monotonic()
+                sql_result = _attach_narration(question, sql_result)
+                narrate_ms = round((time.monotonic() - narrate_start) * 1000)
+            _log_answer_summary(question, classification, sql_result, classify_ms=classify_ms,
+                                 fetch_ms=fetch_ms, narrate_ms=narrate_ms,
+                                 total_ms=round((time.monotonic() - start) * 1000))
+            return sql_result
         except Exception as e:
             error = str(e)
             if attempt == max_retries:
-                return {"sql": generated_sql, "rows": [], "error": error, "retries": attempt, "source": "sql"}
+                logger.exception("answer(): SQL generation failed after %d retries", attempt)
+                fetch_ms = round((time.monotonic() - fetch_start) * 1000)
+                error_result = {"sql": generated_sql, "rows": [], "error": error,
+                                "retries": attempt, "source": "sql"}
+                _log_answer_summary(question, classification, error_result,
+                                     classify_ms=classify_ms, fetch_ms=fetch_ms,
+                                     total_ms=round((time.monotonic() - start) * 1000))
+                return error_result
+            logger.warning("answer(): SQL attempt %d failed, retrying: %s", attempt, error)
             retry_prompt = build_retry_prompt(question, schema, generated_sql, error)
             generated_sql = extract_sql(ask_model(retry_prompt, system=SYSTEM_PROMPT))
 
@@ -788,11 +866,13 @@ def resolve_followup(history: List[Dict[str, str]], question: str) -> str:
             return question
         return resolved
     except Exception:
+        logger.exception("resolve_followup failed")
         return question
 
 
 def main():
     import sys
+    logging_config.configure_logging()
     if len(sys.argv) < 2:
         print("Usage: python agent/agent.py \"your question here\"")
         sys.exit(1)
