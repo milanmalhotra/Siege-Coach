@@ -1,5 +1,54 @@
 # Changelog
 
+## v3.26 — Backend Logging: Every Swallow Point Now Diagnosable, Per-`answer()` Timing Summary (#25)
+**Full test suite: 216/216 (206 at v3.25 + 10 new in `tests/test_logging.py`). Historical eval:
+49/49 (100%). Live smoke: 33/33 (100%). API eval: 7/7 (100%). All three scores unchanged from
+the pre-change baseline — this version is purely additive, proven by re-running every suite
+with zero code changes beyond what tasks 1-7 already shipped.**
+
+### What changed
+- **New `agent/logging_config.py`** — one `configure_logging()` function, called once at the
+  top of `agent.py`'s CLI `main()` and once at module load in `server.py` (so it's active
+  whether `server:app` runs under `uvicorn` or is imported directly, e.g. by tests). A
+  `_configured` guard makes a second call a no-op. Format: `%(asctime)s %(levelname)s
+  %(name)s: %(message)s` to stderr, level controlled by the new `LOG_LEVEL` env var (default
+  `INFO`, documented in `.env.example`).
+- **All 21 never-raise swallow points across 6 modules now log before falling back** —
+  `agent.py` (6), `replay_ingest.py` (5, including replacing the codebase's one stray `print()`
+  in `sync_replays_with_progress`), `server.py` (4), `router.py` (1), `live_stats.py` (3),
+  `live_client.py` (2). Each site distinguishes a real failure (`logger.exception`, with
+  traceback — DB down, malformed API response, network error) from a routine/expected
+  condition that already has its own well-tested fallback (`logger.warning`, no traceback — a
+  player who doesn't exist, an LLM classification glitch, a bad user-supplied path). No
+  control-flow or return-value change at any site.
+- **One INFO-level summary line per `answer()` call** (`agent/agent.py`), the single choke
+  point both the CLI and `/api/ask` call through: `answer question="..." intent=... source=...
+  retries=... classify_ms=... fetch_ms=... narrate_ms=... total_ms=... error=...`, with fields
+  present depending on the path actually taken (e.g. `out_of_scope` logs almost nothing beyond
+  `intent`/`total_ms`; the `sql` path logs `retries` meaningfully). Verified live against the
+  real API during this version's regression run — e.g. `answer question="What operator has the
+  highest win rate?" intent=historical source=sql retries=0 classify_ms=1758 fetch_ms=416
+  narrate_ms=1753 total_ms=6329 error=None`.
+- **New `tests/test_logging.py`** (10 tests): one per module forcing a representative swallow
+  point to trip and asserting the right log level + identifying context landed via `caplog`
+  (6 tests, not all 21 sites — the existing behavior tests already prove the fallback return
+  values, these only prove logging fires alongside them), plus tests covering the
+  `answer()`-summary line across both the `sql` and `out_of_scope` paths and the
+  `logging_config` module itself.
+
+### Why
+Before this version, the backend had no `logging` usage anywhere except one unused
+`logger = logging.getLogger(__name__)` left over from the sql-guardrails branch. The
+never-raise contract every live-data/replay function follows was implemented as bare
+`except Exception: return None/[]/{}` — a real bug (Postgres down, a malformed API response)
+and a routine, expected condition (a player who doesn't exist, no cached data) produced
+byte-identical silence, with no way to tell which had happened short of reproducing it in a
+debugger. Flagged by the 2026-07-10 architecture review (§3.2) as the last remaining Phase A
+item after #24 (SQL guardrails, v3.25). The `answer()` timing summary is also the concrete
+prerequisite #34 (merging serial LLM calls) needs — real per-step latency data instead of a
+guess — before deciding what to merge. Design spec:
+`docs/superpowers/specs/2026-07-11-logging-design.md`.
+
 ## v3.25 — SQL Guardrails: LLM-Generated Queries Can No Longer Write, Hang, or Multi-Statement (#24)
 **Full test suite: 206/206 (29 new on this branch, on top of v3.24's 177 baseline). Historical
 eval: 49/49 (100%) — this is the affected path, re-verified after rebasing onto v3.24 (its
