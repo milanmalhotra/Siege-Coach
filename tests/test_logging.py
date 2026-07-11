@@ -4,9 +4,12 @@ see docs/superpowers/specs/2026-07-11-logging-design.md."""
 import logging
 from unittest.mock import patch
 
+from fastapi.testclient import TestClient
+
 import logging_config
 import agent
 import replay_ingest
+import server
 
 
 # --- logging_config ---------------------------------------------------------
@@ -108,3 +111,19 @@ def test_get_coaching_signals_logs_exception_on_db_error(caplog, monkeypatch):
     assert result is None
     assert any("get_coaching_signals" in r.message for r in caplog.records)
     assert any(r.levelno == logging.ERROR for r in caplog.records)
+
+
+# --- server.py ----------------------------------------------------------------
+
+def test_setup_logs_warning_on_gamertag_validation_failure(caplog, monkeypatch, tmp_path):
+    def boom(u, p, s):
+        raise RuntimeError("api down")
+    monkeypatch.setattr(server.live_stats, "get_live_stats", boom)
+
+    client = TestClient(server.app)
+    with caplog.at_level(logging.WARNING):
+        response = client.post("/api/setup", json={"gamertag": "x", "replay_dir": ""})
+
+    assert response.status_code == 200
+    assert response.json()["ok"] is False
+    assert any("gamertag" in r.message.lower() for r in caplog.records)
