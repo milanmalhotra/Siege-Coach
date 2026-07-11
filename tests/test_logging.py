@@ -11,6 +11,8 @@ import agent
 import replay_ingest
 import router
 import server
+import live_stats
+import live_client
 
 
 # --- logging_config ---------------------------------------------------------
@@ -140,3 +142,22 @@ def test_classify_intent_logs_warning_on_unparseable_response(caplog):
     assert result["intent"] == "historical"
     assert any("classify_intent" in r.message for r in caplog.records)
     assert any(r.levelno == logging.WARNING for r in caplog.records)
+
+
+# --- live_stats.py --------------------------------------------------------
+
+def test_get_live_stats_logs_exception_on_api_error(caplog, monkeypatch):
+    monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: None)
+    monkeypatch.setattr(live_stats.live_budget, "can_make_call", lambda: True)
+    monkeypatch.setattr(live_stats.live_budget, "record_calls", lambda n: None)
+
+    def raise_api_error(u, p):
+        raise live_client.R6DataAPIError(500, "server error")
+    monkeypatch.setitem(live_stats.FETCHERS, "account_info", raise_api_error)
+
+    with caplog.at_level(logging.ERROR):
+        result = live_stats.get_live_stats("SomePlayer", "uplay", "account_info")
+
+    assert result["error"] is not None
+    assert any("get_live_stats" in r.message for r in caplog.records)
+    assert any(r.levelno == logging.ERROR for r in caplog.records)

@@ -7,6 +7,7 @@ This is the only place that decides whether a real API call happens -- live_clie
 just makes the call, live_budget.py just tracks usage, this module wires them together.
 """
 
+import logging
 import os
 from datetime import datetime, timedelta, timezone
 from typing import List, Dict, Optional
@@ -18,6 +19,8 @@ import live_client
 import live_budget
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 TTL_HOURS = int(os.getenv("LIVE_STATS_TTL_HOURS", "24"))
 
@@ -215,9 +218,13 @@ def get_live_stats(username: str, platform: str, stat_type: str, force_refresh: 
     try:
         raw_json = FETCHERS[stat_type](username, platform)
     except live_client.PlayerNotFoundError as e:
+        logger.warning("get_live_stats: player not found username=%s platform=%s",
+                       username, platform)
         live_budget.record_calls(1)  # confirmed: even not-found responses consume quota
         return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None, "error": str(e)}
     except live_client.R6DataAPIError as e:
+        logger.exception("get_live_stats: r6data API error for username=%s platform=%s "
+                         "stat_type=%s", username, platform, stat_type)
         if e.status_code != 0:
             live_budget.record_calls(1)  # got a real response from their gateway, so it counted
         if cached:
@@ -229,6 +236,8 @@ def get_live_stats(username: str, platform: str, stat_type: str, force_refresh: 
             }
         return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None, "error": str(e)}
     except live_client.R6DataAuthError as e:
+        logger.exception("get_live_stats: r6data auth error for username=%s platform=%s",
+                         username, platform)
         return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None, "error": str(e)}
 
     live_budget.record_calls(1)
