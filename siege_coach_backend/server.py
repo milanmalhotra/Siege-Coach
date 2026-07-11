@@ -5,7 +5,7 @@ running conversation and resends it every turn, consistent with how every other 
 this codebase avoids cross-request state. Personal/local use only: CORS is restricted to
 localhost origins, no auth, no multi-tenant concerns (see Phase 3.5.3b for that, not yet built).
 
-Run from within this directory: uvicorn server:app --reload --port 8000
+Run from the repo root: uvicorn siege_coach_backend.server:app --reload --port 8000
 """
 
 import logging

@@ -1,5 +1,5 @@
 """Unit tests for eval/run_live_smoke.py's checker logic. The runner lives outside the
-agent/ package, so it's loaded by file path rather than plain import."""
+siege_coach_backend/ package, so it's loaded by file path rather than plain import."""
 
 import importlib.util
 from pathlib import Path

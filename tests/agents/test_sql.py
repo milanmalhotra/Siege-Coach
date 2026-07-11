@@ -1,7 +1,7 @@
 """Guardrails for LLM-generated SQL (issue #24): validate_generated_sql() and
 run_query()'s wiring (including its use of get_agent_conn()). No real DB connections
 are made. get_agent_conn()/get_conn()'s own behavior is tested in
-tests/agents/test_connection.py (issue #28)."""
+tests/data/test_connection.py (issue #28)."""
 from unittest.mock import MagicMock, patch
 
 import pytest

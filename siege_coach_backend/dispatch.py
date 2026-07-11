@@ -16,7 +16,7 @@ from siege_coach_backend.agents.sql import (
 )
 from siege_coach_backend.agents.evaluation_flow import answer_evaluation
 from siege_coach_backend.agents.live import answer_live
-from siege_coach_backend.agents.match_detail import answer_match_detail, answer_match_history
+from siege_coach_backend.agents.match_detail import answer_match_history
 from siege_coach_backend.agents.narration import _attach_narration
 
 logger = logging.getLogger(__name__)
