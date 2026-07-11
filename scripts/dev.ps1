@@ -9,5 +9,5 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 
 Start-Process powershell -ArgumentList "-NoExit", "-File", (Join-Path $PSScriptRoot "dev-backend.ps1")
 
-Set-Location (Join-Path $repoRoot "frontend")
+Set-Location (Join-Path $repoRoot "siege_coach_frontend")
 npm run dev

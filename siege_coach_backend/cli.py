@@ -11,7 +11,7 @@ from siege_coach_backend.dispatch import answer
 def main():
     configure_logging()
     if len(sys.argv) < 2:
-        print("Usage: python agent/agent.py \"your question here\"")
+        print("Usage: python -m siege_coach_backend.cli \"your question here\"")
         sys.exit(1)
 
     sync_replays(os.getenv("R6_REPLAY_DIR"))

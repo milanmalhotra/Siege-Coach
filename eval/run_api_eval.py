@@ -1,5 +1,5 @@
 """
-API-layer eval for the FastAPI backend (agent/server.py) -- the third eval suite.
+API-layer eval for the FastAPI backend (siege_coach_backend/server.py) -- the third eval suite.
 
 Drives the app in-process via FastAPI's TestClient: no uvicorn, no port. Two standing
 harness rules (design: docs/superpowers/specs/2026-07-05-eval-expansion-design.md):
