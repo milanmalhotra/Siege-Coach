@@ -35,6 +35,13 @@ with zero code changes beyond what tasks 1-7 already shipped.**
   values, these only prove logging fires alongside them), plus tests covering the
   `answer()`-summary line across both the `sql` and `out_of_scope` paths and the
   `logging_config` module itself.
+- **Follow-up (caught in post-PR review): 3 of the 8 `logger.warning(...)` sites logged only a
+  static message, dropping the actual exception's content** even though `.warning()` deliberately
+  omits the traceback (by design — these are routine conditions, not bugs) — a real gap, not the
+  intended one: `sync_replays_with_progress`'s `_report` callback, `shape_live_rows`'s
+  parse/validate failure, and both `/api/setup` validation warnings now bind `as e` and
+  interpolate `str(e)` into the message. Full suite: 218/218 (2 new tests covering the two
+  previously-untested sites).
 
 ### Why
 Before this version, the backend had no `logging` usage anywhere except one unused

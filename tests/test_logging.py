@@ -63,6 +63,18 @@ def test_fetch_operator_roles_logs_exception_on_db_error(caplog, monkeypatch):
     assert any(r.levelno == logging.ERROR for r in caplog.records)
 
 
+def test_shape_live_rows_logs_warning_with_parse_error_detail(caplog):
+    rows = [{"a": 1}, {"a": 2}]
+    with patch.object(agent, "ask_model", return_value="not json"):
+        with caplog.at_level(logging.WARNING):
+            result = agent.shape_live_rows("question", rows)
+
+    assert result == rows
+    assert any("shape_live_rows" in r.message for r in caplog.records)
+    assert any("Expecting value" in r.message for r in caplog.records)
+    assert any(r.levelno == logging.WARNING for r in caplog.records)
+
+
 # --- answer() summary line ---------------------------------------------------
 
 def test_answer_logs_summary_line_for_sql_source(caplog):
@@ -117,6 +129,17 @@ def test_get_coaching_signals_logs_exception_on_db_error(caplog, monkeypatch):
     assert any(r.levelno == logging.ERROR for r in caplog.records)
 
 
+def test_sync_replays_with_progress_report_logs_warning_with_exception_detail(caplog, tmp_path):
+    def boom(progress):
+        raise RuntimeError("callback exploded")
+
+    with caplog.at_level(logging.WARNING):
+        replay_ingest.sync_replays_with_progress(str(tmp_path), boom)
+
+    assert any("callback exploded" in r.message for r in caplog.records)
+    assert any(r.levelno == logging.WARNING for r in caplog.records)
+
+
 # --- server.py ----------------------------------------------------------------
 
 def test_setup_logs_warning_on_gamertag_validation_failure(caplog, monkeypatch, tmp_path):
@@ -131,6 +154,7 @@ def test_setup_logs_warning_on_gamertag_validation_failure(caplog, monkeypatch, 
     assert response.status_code == 200
     assert response.json()["ok"] is False
     assert any("gamertag" in r.message.lower() for r in caplog.records)
+    assert any("api down" in r.message for r in caplog.records)
 
 
 # --- router.py ------------------------------------------------------------

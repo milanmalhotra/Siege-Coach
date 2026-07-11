@@ -517,9 +517,9 @@ def shape_live_rows(question: str, rows: List[Dict]) -> List[Dict]:
         if not all(_canonical(r) in original_by_canonical for r in shaped):
             return rows  # model altered/invented a row -- don't trust it
         return shaped
-    except (json.JSONDecodeError, ValueError, TypeError):
-        logger.warning("shape_live_rows: model output failed to parse/validate, "
-                        "falling back to original rows")
+    except (json.JSONDecodeError, ValueError, TypeError) as e:
+        logger.warning("shape_live_rows: model output failed to parse/validate (%s), "
+                        "falling back to original rows", e)
         return rows
 
 

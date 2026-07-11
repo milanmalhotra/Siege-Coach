@@ -265,8 +265,8 @@ def sync_replays_with_progress(replay_dir_str: Optional[str], progress_cb) -> No
         try:
             progress_cb({"matches_done": done, "matches_total": total,
                          "rounds_ingested": rounds})
-        except Exception:
-            logger.warning("sync_replays_with_progress: progress_cb raised, continuing")
+        except Exception as e:
+            logger.warning("sync_replays_with_progress: progress_cb raised (%s), continuing", e)
 
     try:
         folders = scan_match_folders(Path(replay_dir_str))
