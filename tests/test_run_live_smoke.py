@@ -79,7 +79,7 @@ def test_run_one_passes_none_when_no_default_username():
 def test_local_db_cases_patch_fetchers_to_raise(tmp_path):
     """Inside run_local_db_cases, any live_client fetcher call must raise -- the
     'match history never touches the external API' contract as a hard assertion."""
-    import siege_coach_backend.live_client as live_client
+    import siege_coach_backend.clients.r6data_client as live_client
 
     seen = {}
 
