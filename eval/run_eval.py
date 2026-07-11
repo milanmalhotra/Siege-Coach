@@ -94,10 +94,10 @@ def seed_expected_answers():
 def run_eval():
     """Run the agent against all cases and print a score."""
     try:
-        from siege_coach_backend.agent import answer
+        from siege_coach_backend.dispatch import answer
     except ImportError as e:
         print(f"Could not import agent: {e}")
-        print("Make sure agent/agent.py is implemented and dependencies are installed.")
+        print("Make sure siege_coach_backend/dispatch.py is implemented and dependencies are installed.")
         sys.exit(1)
 
     cases = json.loads(CASES_PATH.read_text())

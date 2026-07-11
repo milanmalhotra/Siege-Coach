@@ -24,8 +24,8 @@ logger = logging.getLogger(__name__)
 ENGAGEMENT_WINDOW_SECS = 5.0
 
 # Phase 3.5.2: replay-derived coaching signals, an additive enrichment of the existing
-# evaluation/coaching explanation step in agent.py. Thresholds are a starting point, not
-# empirically tuned yet -- easy to adjust once real replay volume is known.
+# evaluation/coaching explanation step in evaluation_flow.py. Thresholds are a starting point,
+# not empirically tuned yet -- easy to adjust once real replay volume is known.
 MIN_COACHING_ROUNDS = 10
 MIN_TREND_ROUNDS_PER_SIDE = 4
 MIN_ENGAGEMENTS_FOR_WIN_RATE = 5

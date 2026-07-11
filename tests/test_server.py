@@ -13,8 +13,8 @@ def test_ask_endpoint_returns_answer_result():
     fake_result = {
         "sql": "SELECT 1;", "rows": [{"x": 1}], "error": None, "retries": 0, "source": "sql",
     }
-    with patch.object(server.agent, "resolve_followup", return_value="What's the K/D of Ash?"), \
-         patch.object(server.agent, "answer", return_value=fake_result):
+    with patch.object(server, "resolve_followup", return_value="What's the K/D of Ash?"), \
+         patch.object(server, "answer", return_value=fake_result):
         response = client.post("/api/ask", json={"question": "What's the K/D of Ash?", "history": []})
 
     assert response.status_code == 200
@@ -29,8 +29,8 @@ def test_ask_endpoint_passes_history_to_resolve_followup():
         captured["question"] = question
         return "resolved question"
 
-    with patch.object(server.agent, "resolve_followup", side_effect=fake_resolve_followup), \
-         patch.object(server.agent, "answer",
+    with patch.object(server, "resolve_followup", side_effect=fake_resolve_followup), \
+         patch.object(server, "answer",
                       return_value={"error": None, "rows": [], "sql": None, "retries": 0, "source": "sql"}):
         client.post("/api/ask", json={
             "question": "What about on defense?",
@@ -48,8 +48,8 @@ def test_ask_endpoint_defaults_history_to_empty_list_when_omitted():
         captured["history"] = history
         return question
 
-    with patch.object(server.agent, "resolve_followup", side_effect=fake_resolve_followup), \
-         patch.object(server.agent, "answer",
+    with patch.object(server, "resolve_followup", side_effect=fake_resolve_followup), \
+         patch.object(server, "answer",
                       return_value={"error": None, "rows": [], "sql": None, "retries": 0, "source": "sql"}):
         response = client.post("/api/ask", json={"question": "What's my K/D on Ash?"})
 
@@ -58,8 +58,8 @@ def test_ask_endpoint_defaults_history_to_empty_list_when_omitted():
 
 
 def test_ask_endpoint_returns_clean_error_on_unexpected_exception():
-    with patch.object(server.agent, "resolve_followup", return_value="question"), \
-         patch.object(server.agent, "answer", side_effect=RuntimeError("boom")):
+    with patch.object(server, "resolve_followup", return_value="question"), \
+         patch.object(server, "answer", side_effect=RuntimeError("boom")):
         response = client.post("/api/ask", json={"question": "question", "history": []})
 
     assert response.status_code == 200
@@ -194,8 +194,8 @@ def test_ask_endpoint_passes_gamertag_as_default_username():
         captured.update(kwargs)
         return {"error": None, "rows": [], "sql": None, "retries": 0, "source": "sql"}
 
-    with patch.object(server.agent, "resolve_followup", return_value="how am I doing?"), \
-         patch.object(server.agent, "answer", side_effect=fake_answer):
+    with patch.object(server, "resolve_followup", return_value="how am I doing?"), \
+         patch.object(server, "answer", side_effect=fake_answer):
         client.post("/api/ask", json={"question": "how am I doing?", "history": [],
                                       "gamertag": "greasyjam"})
 

@@ -2,7 +2,7 @@ import json
 import sys
 from unittest.mock import patch
 
-import siege_coach_backend.agent as agent
+import siege_coach_backend.cli as cli
 import siege_coach_backend.agents.evaluation_flow as evaluation_flow
 
 
@@ -288,9 +288,9 @@ def test_main_prints_flat_evaluation_answer_without_crashing(capsys, monkeypatch
     """Regression test: main() used to assume every non-error result has a "rows" key,
     but answer_evaluation() results never have one -- this crashed with KeyError('rows')
     on every successful Impact Score answer."""
-    monkeypatch.setattr(sys, "argv", ["agent.py", "What's", "GreasyJam's", "Impact", "Score", "on", "Ace?"])
-    with patch.object(agent, "answer", return_value=FLAT_EVALUATION_ANSWER):
-        agent.main()
+    monkeypatch.setattr(sys, "argv", ["cli.py", "What's", "GreasyJam's", "Impact", "Score", "on", "Ace?"])
+    with patch.object(cli, "answer", return_value=FLAT_EVALUATION_ANSWER):
+        cli.main()
 
     out = capsys.readouterr().out
     assert "Ace" in out
@@ -299,9 +299,9 @@ def test_main_prints_flat_evaluation_answer_without_crashing(capsys, monkeypatch
 
 def test_main_prints_nested_evaluation_answer_without_crashing(capsys, monkeypatch):
     """Same regression, but for the roster-wide {"attacker", "defender"} scores shape."""
-    monkeypatch.setattr(sys, "argv", ["agent.py", "Which", "operator", "is", "GreasyJam", "best", "with?"])
-    with patch.object(agent, "answer", return_value=NESTED_EVALUATION_ANSWER):
-        agent.main()
+    monkeypatch.setattr(sys, "argv", ["cli.py", "Which", "operator", "is", "GreasyJam", "best", "with?"])
+    with patch.object(cli, "answer", return_value=NESTED_EVALUATION_ANSWER):
+        cli.main()
 
     out = capsys.readouterr().out
     assert "Ace" in out

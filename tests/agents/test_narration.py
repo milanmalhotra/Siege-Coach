@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-import siege_coach_backend.agent as agent
+import siege_coach_backend.dispatch as dispatch
 import siege_coach_backend.agents.narration as narration
 
 ROWS = [
@@ -88,10 +88,10 @@ def _live_classification():
 def test_answer_attaches_narration_for_live_rows_result():
     live_result = {"sql": None, "rows": ROWS, "error": None, "retries": 0,
                    "source": "live", "live_meta": {}}
-    with patch.object(agent, "classify_intent", return_value=_live_classification()), \
-         patch.object(agent, "answer_live", return_value=live_result), \
+    with patch.object(dispatch, "classify_intent", return_value=_live_classification()), \
+         patch.object(dispatch, "answer_live", return_value=live_result), \
          patch.object(narration, "narrate_rows", return_value="Coach prose.") as mock_narrate:
-        result = agent.answer("how did i perform?")
+        result = dispatch.answer("how did i perform?")
 
     assert result["narration"] == "Coach prose."
     mock_narrate.assert_called_once_with("how did i perform?", ROWS)
@@ -99,13 +99,13 @@ def test_answer_attaches_narration_for_live_rows_result():
 
 def test_answer_attaches_narration_for_sql_rows_result():
     sql_rows = [{"operator": "ash", "rounds": 120}]
-    with patch.object(agent, "classify_intent",
+    with patch.object(dispatch, "classify_intent",
                       return_value={"intent": "historical", "usernames": [],
                                     "platform": None, "stat_type": None}), \
-         patch.object(agent, "ask_model", return_value="SELECT 1;"), \
-         patch.object(agent, "run_query", return_value=sql_rows), \
+         patch.object(dispatch, "ask_model", return_value="SELECT 1;"), \
+         patch.object(dispatch, "run_query", return_value=sql_rows), \
          patch.object(narration, "narrate_rows", return_value="Ash prose.") as mock_narrate:
-        result = agent.answer("most played operator?")
+        result = dispatch.answer("most played operator?")
 
     assert result["source"] == "sql"
     assert result["narration"] == "Ash prose."
@@ -113,10 +113,10 @@ def test_answer_attaches_narration_for_sql_rows_result():
 
 
 def test_answer_skips_narration_for_out_of_scope():
-    with patch.object(agent, "classify_intent",
+    with patch.object(dispatch, "classify_intent",
                       return_value={"intent": "out_of_scope"}), \
          patch.object(narration, "narrate_rows") as mock_narrate:
-        result = agent.answer("what's the weather?")
+        result = dispatch.answer("what's the weather?")
 
     assert "narration" not in result
     mock_narrate.assert_not_called()
@@ -126,10 +126,10 @@ def test_answer_skips_narration_for_evaluation():
     eval_result = {"scores": {"operator": "Ace", "total": 61.0}, "explanation": "…",
                    "error": None, "retries": 0, "source": "live", "live_meta": {}}
     classification = {**_live_classification(), "stat_type": "evaluation"}
-    with patch.object(agent, "classify_intent", return_value=classification), \
-         patch.object(agent, "answer_evaluation", return_value=eval_result), \
+    with patch.object(dispatch, "classify_intent", return_value=classification), \
+         patch.object(dispatch, "answer_evaluation", return_value=eval_result), \
          patch.object(narration, "narrate_rows") as mock_narrate:
-        result = agent.answer("evaluate me")
+        result = dispatch.answer("evaluate me")
 
     assert "narration" not in result
     mock_narrate.assert_not_called()
@@ -138,10 +138,10 @@ def test_answer_skips_narration_for_evaluation():
 def test_answer_skips_narration_for_errored_live_result():
     errored = {"sql": None, "rows": [], "error": "No data returned.", "retries": 0,
                "source": "live", "live_meta": {}}
-    with patch.object(agent, "classify_intent", return_value=_live_classification()), \
-         patch.object(agent, "answer_live", return_value=errored), \
+    with patch.object(dispatch, "classify_intent", return_value=_live_classification()), \
+         patch.object(dispatch, "answer_live", return_value=errored), \
          patch.object(narration, "narrate_rows") as mock_narrate:
-        result = agent.answer("how did i perform?")
+        result = dispatch.answer("how did i perform?")
 
     assert "narration" not in result
     mock_narrate.assert_not_called()
@@ -150,10 +150,10 @@ def test_answer_skips_narration_for_errored_live_result():
 def test_answer_narrate_false_skips_narration_for_live_rows_result():
     live_result = {"sql": None, "rows": ROWS, "error": None, "retries": 0,
                    "source": "live", "live_meta": {}}
-    with patch.object(agent, "classify_intent", return_value=_live_classification()), \
-         patch.object(agent, "answer_live", return_value=live_result), \
+    with patch.object(dispatch, "classify_intent", return_value=_live_classification()), \
+         patch.object(dispatch, "answer_live", return_value=live_result), \
          patch.object(narration, "narrate_rows") as mock_narrate:
-        result = agent.answer("how did i perform?", narrate=False)
+        result = dispatch.answer("how did i perform?", narrate=False)
 
     assert "narration" not in result
     mock_narrate.assert_not_called()

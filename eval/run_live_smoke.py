@@ -321,7 +321,7 @@ def _run_one(case: dict, answer) -> dict:
 
 def run_live_smoke(include_canary: bool):
     try:
-        from siege_coach_backend.agent import answer
+        from siege_coach_backend.dispatch import answer
     except ImportError as e:
         print(f"Could not import agent: {e}")
         sys.exit(1)

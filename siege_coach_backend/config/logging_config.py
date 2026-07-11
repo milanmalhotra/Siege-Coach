@@ -1,4 +1,4 @@
-"""One-time stderr logging setup, called by both entrypoints (agent.py's CLI main() and
+"""One-time stderr logging setup, called by both entrypoints (cli.py's CLI main() and
 server.py's module load) so LOG_LEVEL is honored regardless of which one runs first."""
 import logging
 import os

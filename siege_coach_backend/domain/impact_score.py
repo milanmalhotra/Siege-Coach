@@ -1,7 +1,7 @@
 """
 Deterministic scoring for the Siege Coach Impact Score (Phase 3.5.4).
 Pure functions only -- no DB, API, or LLM calls -- so this module is unit-testable in
-isolation from live_stats.py's fetch/cache logic and agent.py's explanation step.
+isolation from live_stats.py's fetch/cache logic and evaluation_flow.py's explanation step.
 """
 
 from typing import Dict, List, Optional
