@@ -5,9 +5,10 @@ v2: embeds the question via Voyage AI and retrieves the top-k relevant schema ch
 """
 
 import os
-import psycopg2
 import voyageai
 from dotenv import load_dotenv
+
+from siege_coach_backend.data.connection import get_conn
 
 load_dotenv()
 
@@ -21,18 +22,13 @@ def _get_voyage():
     return _voyage_client
 
 
-def _get_conn():
-    url = os.getenv("DATABASE_URL", "postgresql://localhost/siege_coach")
-    return psycopg2.connect(url)
-
-
 def get_schema_context(question: str, top_k: int = 4) -> str:
     """Embed the question and retrieve the top-k most relevant schema chunks."""
     client = _get_voyage()
     result = client.embed([question], model="voyage-3", input_type="query")
     q_vec = result.embeddings[0]
 
-    conn = _get_conn()
+    conn = get_conn()
     try:
         cur = conn.cursor()
         cur.execute(

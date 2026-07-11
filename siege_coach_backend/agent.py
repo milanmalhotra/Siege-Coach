@@ -16,6 +16,7 @@ import psycopg2.extras
 from dotenv import load_dotenv
 
 from siege_coach_backend.clients.anthropic_client import ask_model
+from siege_coach_backend.data.connection import get_conn, get_agent_conn
 from siege_coach_backend.schema_context import get_schema_context
 from siege_coach_backend.router import classify_intent
 from siege_coach_backend.live_stats import get_live_stats
@@ -167,39 +168,6 @@ def _wants_specific_side(question: str) -> Optional[str]:
     if wants_def and not wants_atk:
         return "Defender"
     return None  # neither or both mentioned -> default to a both-sides answer
-
-
-def get_conn():
-    url = os.getenv("DATABASE_URL", "postgresql://localhost/siege_coach")
-    return psycopg2.connect(url)
-
-
-AGENT_CONN_OPTIONS = "-c statement_timeout=15000 -c default_transaction_read_only=on"
-_warned_missing_agent_url = False
-
-
-def get_agent_conn():
-    """Connection used ONLY for LLM-generated SQL (issue #24). Connects as the
-    SELECT-only role from AGENT_DATABASE_URL when configured (falls back to
-    DATABASE_URL with a one-time warning so a fresh clone still works), and
-    always applies a 15s statement timeout plus read-only transaction mode via
-    connection options, so both are active before the first query runs. The
-    session settings are only trustworthy because run_query() opens a fresh
-    connection per statement and executes exactly one statement on it -- do
-    not pool or reuse this connection."""
-    global _warned_missing_agent_url
-    url = os.getenv("AGENT_DATABASE_URL")
-    if not url:
-        if not _warned_missing_agent_url:
-            logger.warning(
-                "AGENT_DATABASE_URL is not set -- LLM-generated SQL is running "
-                "without the read-only role (run db/setup_agent_role.py to add "
-                "it); the statement timeout and read-only transaction mode "
-                "still apply."
-            )
-            _warned_missing_agent_url = True
-        url = os.getenv("DATABASE_URL", "postgresql://localhost/siege_coach")
-    return psycopg2.connect(url, options=AGENT_CONN_OPTIONS)
 
 
 def _fetch_operator_roles(operator_names: List[str]) -> Dict[str, dict]:

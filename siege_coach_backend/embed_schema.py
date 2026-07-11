@@ -11,6 +11,8 @@ import psycopg2.extras
 import voyageai
 from dotenv import load_dotenv
 
+from siege_coach_backend.data.connection import get_conn
+
 load_dotenv()
 
 CHUNKS = [
@@ -161,11 +163,6 @@ CHUNKS = [
         ),
     },
 ]
-
-
-def get_conn():
-    url = os.getenv("DATABASE_URL", "postgresql://localhost/siege_coach")
-    return psycopg2.connect(url)
 
 
 def main():
