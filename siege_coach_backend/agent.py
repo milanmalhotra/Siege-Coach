@@ -21,6 +21,7 @@ from siege_coach_backend.data.schema_context import get_schema_context
 from siege_coach_backend.router import classify_intent
 from siege_coach_backend.data.live_stats import get_live_stats
 from siege_coach_backend.data.replay_ingest import get_coaching_signals, get_match_history, get_match_detail
+from siege_coach_backend.agents.narration import narrate_rows, _attach_narration
 import siege_coach_backend.domain.impact_score as evaluation
 import siege_coach_backend.data.replay_ingest as replay_ingest
 import siege_coach_backend.config.logging_config as logging_config
@@ -41,19 +42,6 @@ Respond with ONLY a JSON array containing the selected row(s), no markdown fence
 explanation. Copy each selected row EXACTLY as given -- do not add, remove, or modify any
 field or value. If no row(s) clearly answer the question, return the full original list
 unchanged."""
-
-NARRATION_MAX_ROWS = 30
-NARRATION_MAX_CHARS = 600
-
-NARRATION_SYSTEM_PROMPT = """You are a Rainbow Six Siege coach answering a player's question
-from a list of data rows (JSON). Answer the question directly in 1-3 plain sentences, in a
-friendly coach voice.
-
-Rules:
-- Use ONLY numbers and values present in the rows. Never invent, estimate, or compute new
-  statistics beyond plainly restating what is there (long decimals may be rounded to 2 places).
-- If a note says the rows shown are a subset of a larger total, mention the total row count.
-- No markdown, no bullet points, no preamble -- respond with ONLY the answer sentences."""
 
 SYSTEM_PROMPT = """You are a SQL expert helping answer questions about Rainbow Six Siege match data.
 You will be given a database schema and a natural-language question.
@@ -514,35 +502,6 @@ def shape_live_rows(question: str, rows: List[Dict]) -> List[Dict]:
         return rows
 
 
-def narrate_rows(question: str, rows: List[Dict]) -> Optional[str]:
-    """
-    Turns already-fetched rows into a 1-3 sentence coach-voice prose answer to the question,
-    using ask_model() as a phrasing step -- never a computation step. Additive: callers attach
-    the result as an extra field and every consumer falls back to rendering the raw rows when
-    this returns None. Never raises: empty model output, output over NARRATION_MAX_CHARS
-    (a ramble or the rows dumped back), or any exception folds into returning None, matching
-    every other LLM-calling function's contract in this codebase. At most NARRATION_MAX_ROWS
-    rows are sent to the model; the prompt states the true total so the model can mention it.
-    """
-    if not rows:
-        return None
-
-    shown = rows[:NARRATION_MAX_ROWS]
-    note = ""
-    if len(rows) > NARRATION_MAX_ROWS:
-        note = f"\n\nNote: these are the first {NARRATION_MAX_ROWS} of {len(rows)} total rows."
-    prompt = f"Question: {question}\n\nRows:\n{json.dumps(shown, default=str)}{note}"
-
-    try:
-        narration = ask_model(prompt, system=NARRATION_SYSTEM_PROMPT, temperature=1.0).strip()
-        if not narration or len(narration) > NARRATION_MAX_CHARS:
-            return None
-        return narration
-    except Exception:
-        logger.exception("narrate_rows failed")
-        return None
-
-
 def answer_live(question: str, classification: dict) -> dict:
     """
     Returns {"sql": None, "rows": [...], "error": str|None, "retries": 0, "source": "live",
@@ -701,20 +660,6 @@ def answer_match_history(question: str, classification: dict) -> dict:
 
     return {"sql": None, "rows": rows, "error": None, "retries": 0,
             "source": "replay_match_history"}
-
-
-def _attach_narration(question: str, result: dict) -> dict:
-    """Additively attach coach-voice prose to rows-type results. Evaluation results carry
-    "scores" (their prose is the existing "explanation") and are skipped; so are errored,
-    empty-rows, and out_of_scope results. Mutates and returns `result` for return-site use."""
-    if (
-        result.get("source") in ("sql", "live", "replay_match_history")
-        and "scores" not in result
-        and result.get("rows")
-        and result.get("error") is None
-    ):
-        result["narration"] = narrate_rows(question, result["rows"])
-    return result
 
 
 def _log_answer_summary(question: str, classification: dict, result: dict, *,

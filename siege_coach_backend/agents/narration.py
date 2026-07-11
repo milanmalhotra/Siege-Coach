@@ -1,0 +1,70 @@
+"""Narration: turns already-fetched rows into coach-voice prose. Shared by every
+rows-returning agent (live, match_detail, sql)."""
+
+import json
+import logging
+from typing import Dict, List, Optional
+
+from siege_coach_backend.clients.anthropic_client import ask_model
+
+logger = logging.getLogger(__name__)
+
+NARRATION_MAX_ROWS = 30
+NARRATION_MAX_CHARS = 600
+
+NARRATION_SYSTEM_PROMPT = """You are a Rainbow Six Siege coach answering a player's question
+from a list of data rows (JSON). Answer the question directly in 1-3 plain sentences, in a
+friendly coach voice.
+
+Rules:
+- Use ONLY numbers and values present in the rows. Never invent, estimate, or compute new
+  statistics beyond plainly restating what is there (long decimals may be rounded to 2 places).
+- If a note says the rows shown are a subset of a larger total, mention the total row count.
+- No markdown, no bullet points, no preamble -- respond with ONLY the answer sentences."""
+
+
+def _canonical(row: dict) -> str:
+    return json.dumps(row, sort_keys=True, default=str)
+
+
+def narrate_rows(question: str, rows: List[Dict]) -> Optional[str]:
+    """
+    Turns already-fetched rows into a 1-3 sentence coach-voice prose answer to the question,
+    using ask_model() as a phrasing step -- never a computation step. Additive: callers attach
+    the result as an extra field and every consumer falls back to rendering the raw rows when
+    this returns None. Never raises: empty model output, output over NARRATION_MAX_CHARS
+    (a ramble or the rows dumped back), or any exception folds into returning None, matching
+    every other LLM-calling function's contract in this codebase. At most NARRATION_MAX_ROWS
+    rows are sent to the model; the prompt states the true total so the model can mention it.
+    """
+    if not rows:
+        return None
+
+    shown = rows[:NARRATION_MAX_ROWS]
+    note = ""
+    if len(rows) > NARRATION_MAX_ROWS:
+        note = f"\n\nNote: these are the first {NARRATION_MAX_ROWS} of {len(rows)} total rows."
+    prompt = f"Question: {question}\n\nRows:\n{json.dumps(shown, default=str)}{note}"
+
+    try:
+        narration = ask_model(prompt, system=NARRATION_SYSTEM_PROMPT, temperature=1.0).strip()
+        if not narration or len(narration) > NARRATION_MAX_CHARS:
+            return None
+        return narration
+    except Exception:
+        logger.exception("narrate_rows failed")
+        return None
+
+
+def _attach_narration(question: str, result: dict) -> dict:
+    """Additively attach coach-voice prose to rows-type results. Evaluation results carry
+    "scores" (their prose is the existing "explanation") and are skipped; so are errored,
+    empty-rows, and out_of_scope results. Mutates and returns `result` for return-site use."""
+    if (
+        result.get("source") in ("sql", "live", "replay_match_history")
+        and "scores" not in result
+        and result.get("rows")
+        and result.get("error") is None
+    ):
+        result["narration"] = narrate_rows(question, result["rows"])
+    return result
