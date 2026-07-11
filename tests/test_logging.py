@@ -7,13 +7,15 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-import logging_config
-import agent
-import replay_ingest
-import router
-import server
-import live_stats
-import live_client
+import siege_coach_backend.config.logging_config as logging_config
+import siege_coach_backend.dispatch as dispatch
+import siege_coach_backend.agents.evaluation_flow as evaluation_flow
+import siege_coach_backend.agents.live as live
+import siege_coach_backend.data.replay_ingest as replay_ingest
+import siege_coach_backend.router as router
+import siege_coach_backend.server as server
+import siege_coach_backend.data.live_stats as live_stats
+import siege_coach_backend.clients.r6data_client as live_client
 
 
 # --- logging_config ---------------------------------------------------------
@@ -48,15 +50,15 @@ def test_configure_logging_is_idempotent(monkeypatch):
         root.handlers[:] = original_handlers
 
 
-# --- agent.py ----------------------------------------------------------------
+# --- dispatch.py --------------------------------------------------------------
 
 def test_fetch_operator_roles_logs_exception_on_db_error(caplog, monkeypatch):
     def raise_db_error():
         raise Exception("DB down")
-    monkeypatch.setattr(agent, "get_conn", raise_db_error)
+    monkeypatch.setattr(evaluation_flow, "get_conn", raise_db_error)
 
     with caplog.at_level(logging.ERROR):
-        result = agent._fetch_operator_roles(["Ash"])
+        result = evaluation_flow._fetch_operator_roles(["Ash"])
 
     assert result == {}
     assert any("_fetch_operator_roles" in r.message for r in caplog.records)
@@ -65,9 +67,9 @@ def test_fetch_operator_roles_logs_exception_on_db_error(caplog, monkeypatch):
 
 def test_shape_live_rows_logs_warning_with_parse_error_detail(caplog):
     rows = [{"a": 1}, {"a": 2}]
-    with patch.object(agent, "ask_model", return_value="not json"):
+    with patch.object(live, "ask_model", return_value="not json"):
         with caplog.at_level(logging.WARNING):
-            result = agent.shape_live_rows("question", rows)
+            result = live.shape_live_rows("question", rows)
 
     assert result == rows
     assert any("shape_live_rows" in r.message for r in caplog.records)
@@ -79,12 +81,12 @@ def test_shape_live_rows_logs_warning_with_parse_error_detail(caplog):
 
 def test_answer_logs_summary_line_for_sql_source(caplog):
     fake_classification = {"intent": "historical"}
-    with patch.object(agent, "classify_intent", return_value=fake_classification), \
-         patch.object(agent, "get_schema_context", return_value="schema"), \
-         patch.object(agent, "ask_model", return_value="SELECT 1;"), \
-         patch.object(agent, "run_query", return_value=[{"x": 1}]):
+    with patch.object(dispatch, "classify_intent", return_value=fake_classification), \
+         patch.object(dispatch, "get_schema_context", return_value="schema"), \
+         patch.object(dispatch, "ask_model", return_value="SELECT 1;"), \
+         patch.object(dispatch, "run_query", return_value=[{"x": 1}]):
         with caplog.at_level(logging.INFO):
-            result = agent.answer("How many rounds?", narrate=False)
+            result = dispatch.answer("How many rounds?", narrate=False)
 
     assert result["source"] == "sql"
     summary_lines = [r.message for r in caplog.records if r.message.startswith("answer ")]
@@ -100,9 +102,9 @@ def test_answer_logs_summary_line_for_sql_source(caplog):
 
 def test_answer_logs_summary_line_for_out_of_scope_source(caplog):
     fake_classification = {"intent": "out_of_scope"}
-    with patch.object(agent, "classify_intent", return_value=fake_classification):
+    with patch.object(dispatch, "classify_intent", return_value=fake_classification):
         with caplog.at_level(logging.INFO):
-            result = agent.answer("What's the weather?")
+            result = dispatch.answer("What's the weather?")
 
     assert result["source"] == "out_of_scope"
     summary_lines = [r.message for r in caplog.records if r.message.startswith("answer ")]

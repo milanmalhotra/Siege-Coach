@@ -1,6 +1,6 @@
 """
 One-time backfill: repairs replay_engagements rows whose outcome was mislabeled by the
-pre-fix derive_engagements() (agent/replay_ingest.py). That version collapsed two distinct
+pre-fix derive_engagements() (siege_coach_backend/data/replay_ingest.py). That version collapsed two distinct
 cases into "shooter_won_after_return_fire": the shooter firing first and taking a return shot,
 and the victim firing first (getting the drop) but still losing the trade. Only the second case
 was wrong -- it should be "shooter_won_despite_taking_first_shot". first_shooter/player_a/

@@ -15,5 +15,5 @@ Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue
         Stop-Process -Id $_ -Force
     }
 
-Set-Location (Join-Path $repoRoot "agent")
-& (Join-Path $repoRoot "venv\Scripts\python.exe") -m uvicorn server:app --reload --port 8000
+Set-Location $repoRoot
+& (Join-Path $repoRoot "venv\Scripts\python.exe") -m uvicorn siege_coach_backend.server:app --reload --port 8000

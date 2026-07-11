@@ -210,7 +210,7 @@ ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS is_clutch BOOLE
 CREATE INDEX IF NOT EXISTS idx_rors_operator ON replay_operator_round_stats(operator);
 
 -- One row per kill. first_shooter/winner are a DERIVED HEURISTIC (comparing shot timestamps),
--- not a value r6data provides directly -- see agent/replay_ingest.py's derive_engagements().
+-- not a value r6data provides directly -- see siege_coach_backend/data/replay_ingest.py's derive_engagements().
 CREATE TABLE IF NOT EXISTS replay_engagements (
     id              BIGSERIAL PRIMARY KEY,
     match_id        TEXT NOT NULL REFERENCES replay_matches(match_id) ON DELETE CASCADE,
@@ -230,7 +230,7 @@ ALTER TABLE replay_engagements ADD COLUMN IF NOT EXISTS is_trade BOOLEAN NOT NUL
 
 -- One row per (match_id, username): a per-player summary of one ingested match, joining match
 -- metadata with an aggregate over that player's rounds. Backs get_match_history() in
--- agent/replay_ingest.py -- the view does the join/aggregation once; only that function
+-- siege_coach_backend/data/replay_ingest.py -- the view does the join/aggregation once; only that function
 -- queries it (never exposed to LLM-generated SQL).
 CREATE OR REPLACE VIEW replay_match_player_summary AS
 SELECT

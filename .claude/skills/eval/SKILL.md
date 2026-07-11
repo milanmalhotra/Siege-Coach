@@ -13,15 +13,15 @@ Siege Coach has three eval suites, all run from the project venv at `venv/` (the
 |---|---|---|
 | SQL eval | `source venv/Scripts/activate && python eval/run_eval.py` | Text-to-SQL cases in `eval/cases.json` |
 | Live smoke | `source venv/Scripts/activate && python eval/run_live_smoke.py` | Live-player path (`router.py` / `live_stats.py` / `live_client.py`) in `eval/live_cases.json` |
-| API eval | `source venv/Scripts/activate && python eval/run_api_eval.py` | FastAPI endpoints (`agent/server.py`) in `eval/api_cases.json` -- TestClient in-process, all external boundaries mocked |
+| API eval | `source venv/Scripts/activate && python eval/run_api_eval.py` | FastAPI endpoints (`siege_coach_backend/server.py`) in `eval/api_cases.json` -- TestClient in-process, all external boundaries mocked |
 
 All three print a `PASS`/`FAIL: <reason>` line per case, a final score line, and save a timestamped JSON to `eval/results/`.
 
 ## When to run which
 
-- Changed SQL generation, `agent/agent.py`, or `eval/cases.json` → run the SQL eval.
-- Changed `agent/router.py`, `agent/live_stats.py`, `agent/live_client.py`, or `eval/live_cases.json` → run live smoke.
-- Changed `agent/server.py` or `eval/api_cases.json` → run the API eval.
+- Changed SQL generation (`siege_coach_backend/agents/sql.py`), `siege_coach_backend/dispatch.py`, or `eval/cases.json` → run the SQL eval.
+- Changed `siege_coach_backend/router.py`, `siege_coach_backend/data/live_stats.py`, `siege_coach_backend/clients/r6data_client.py`, or `eval/live_cases.json` → run live smoke.
+- Changed `siege_coach_backend/server.py` or `eval/api_cases.json` → run the API eval.
 - Unsure, or wrapping up a phase → run all three.
 - Only pass `--live` (real API canary cases) if the user explicitly asks — it spends real r6data quota.
 - `--seed` on `run_eval.py` recomputes ground-truth `expected_answer` from `expected_sql` — safe to rerun, but only needed when a case's SQL or the underlying data changed.

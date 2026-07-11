@@ -1,5 +1,5 @@
 """
-API-layer eval for the FastAPI backend (agent/server.py) -- the third eval suite.
+API-layer eval for the FastAPI backend (siege_coach_backend/server.py) -- the third eval suite.
 
 Drives the app in-process via FastAPI's TestClient: no uvicorn, no port. Two standing
 harness rules (design: docs/superpowers/specs/2026-07-05-eval-expansion-design.md):
@@ -37,11 +37,9 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(ROOT / "agent"))
-
-import server  # noqa: E402
-import live_client  # noqa: E402
-import live_stats  # noqa: E402
+import siege_coach_backend.server as server  # noqa: E402
+import siege_coach_backend.clients.r6data_client as live_client  # noqa: E402
+import siege_coach_backend.data.live_stats as live_stats  # noqa: E402
 
 from run_live_smoke import (  # noqa: E402  -- same directory (sys.path[0] when run as a script)
     check_expected_answer, check_required_fields, _load_fixture,

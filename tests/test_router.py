@@ -1,7 +1,7 @@
 import json
 from unittest.mock import patch
 
-import router
+import siege_coach_backend.router as router
 
 
 def test_classify_intent_passes_through_operator():

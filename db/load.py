@@ -27,6 +27,8 @@ import psycopg2
 import psycopg2.extras
 from dotenv import load_dotenv
 
+from siege_coach_backend.data.connection import get_conn
+
 load_dotenv()
 
 ROOT = Path(__file__).parent.parent
@@ -34,11 +36,6 @@ ENC_DIR = ROOT / "r6 encyclopedia"
 RANKED_DIR = ROOT / "r6 ranked data - historical"
 
 BATCH_SIZE = 10_000
-
-
-def get_conn():
-    url = os.getenv("DATABASE_URL", "postgresql://localhost/siege_coach")
-    return psycopg2.connect(url)
 
 
 def _safe_int(v):

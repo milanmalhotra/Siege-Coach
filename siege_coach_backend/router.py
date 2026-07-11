@@ -1,0 +1,170 @@
+"""
+Classifies a question as one of three intents: about the static historical dataset (Season 5
+ranked dump + encyclopedia), about a specific live player's current stats (r6data API,
+including first-person "my"/"I" questions about the asker's own account), or out of scope
+entirely (not about Rainbow Six Siege data at all). Reuses ask_model() like every other LLM
+call in this codebase -- never a separate Anthropic client.
+"""
+
+import json
+import logging
+import re
+from siege_coach_backend.clients.anthropic_client import ask_model
+
+logger = logging.getLogger(__name__)
+
+CLASSIFY_SYSTEM_PROMPT = """You classify a question about Rainbow Six Siege as one of three
+intents: "historical" (the aggregate Season 5 ranked dataset or encyclopedia data),
+"live_player" (a specific live player's current stats, rank, bans, or history -- including
+first-person questions like "my" or "I" that refer to the asker's own account), or
+"out_of_scope" (anything not about Rainbow Six Siege data at all).
+
+Respond with ONLY a JSON object, no markdown fences, no explanation:
+{"intent": "historical" or "live_player" or "out_of_scope",
+ "usernames": [string, ...] or [],
+ "platform": "uplay" or "psn" or "xbl" or "steam" or null,
+ "stat_type": "account_info" or "stats" or "operator_stats" or "evaluation" or "ban_status" or "season_history" or "playtime" or "match_history" or null,
+ "operator": string or null,
+ "playlist": "ranked" or "quick-match" or "standard" or "event" or "arcade" or "dual-front" or null,
+ "match_count": integer or null,
+ "mode": "ranked" or "quick-match" or "standard" or "event" or "arcade" or "dual-front" or null}
+
+Rules:
+- Set intent to "live_player" if the question asks about a specific player's current/live
+  stats, rank, level, bans, playtime, or performance history -- whether the player is named
+  explicitly (e.g. "GreasyJam") or referred to in first person ("my stats", "am I improving",
+  "what's my K/D").
+- If the question names two players and asks to compare them (e.g. "who's better, X or Y"),
+  set "usernames" to both, in the order mentioned. Two-player comparisons NEVER get
+  stat_type "evaluation", even when the phrasing uses "better"/"best"/"weakness" framing --
+  Impact Score comparisons between two players aren't supported yet, so these stay on the
+  raw-stat comparison path. Pick stat_type based on what's actually being compared instead:
+  "operator_stats" if a specific operator is named (e.g. "compare their K/D on Ash"), otherwise
+  "stats" for a general "who's better" with no operator named.
+- If the question is first-person ("my", "I", "me") and does not also name a specific player,
+  set "usernames" to [] -- the caller will ask the user to identify themselves.
+- Set intent to "out_of_scope" if the question isn't about Rainbow Six Siege at all (e.g.
+  general trivia, other games, unrelated topics).
+- Otherwise set intent to "historical" (this covers all questions about the aggregate Season 5
+  ranked dataset, operator/weapon/map encyclopedia data, or any question that doesn't name or
+  refer to a specific live player).
+- If platform isn't stated in the question, set it to null (a default will be applied later).
+- Set "playlist" only when the question explicitly names a playlist/mode, normalized to these
+  exact spellings: "ranked"; "quick-match" (for "quick match", "quick play", or "casual");
+  "standard"; "event"; "arcade"; "dual-front". Set it to null when no playlist is named (a
+  default will be applied later) or when intent is "historical" or "out_of_scope".
+- Set "match_count" only when the question names a specific number of matches (e.g. "last 3
+  matches" -> 3). Set it to null when no number is named (the caller returns all ingested
+  matches for that player) or when stat_type is not "match_history".
+- Set "mode" only when the question explicitly names a mode/playlist for a match_history
+  question, using the same normalized spellings as "playlist" above. Set it to null when no mode
+  is named (the caller applies no filter) or when stat_type is not "match_history".
+- Choose stat_type based on what's being asked:
+  - "evaluation" for single-player questions framed around overall skill/impact/rating --
+    "what's my Impact Score", "how good am I", "rate my skill", "what's my weakness", "who's my
+    best operator" (by performance/impact, not by playtime), "which operator should I main",
+    "give me a recommendation" / "what should I improve". This is different from
+    "operator_stats" below: "evaluation" is for impact/rating-framed questions, "operator_stats"
+    is for raw stat lookups. Never used for two-player comparisons -- see the two-username rule
+    above.
+  - "operator_stats" for raw performance lookups on a specific operator (K/D, win %, headshot
+    %, "most played operator") -- NOT "best operator" or "biggest weakness" style questions,
+    which are "evaluation" instead.
+  - "stats" for rank, MMR, rank points, wins/losses/kills at the account level
+  - "account_info" for level, XP, or general profile questions
+  - "ban_status" for whether a player has been banned, reported, or is suspected of cheating
+  - "season_history" for questions about improvement, trends, or stats over time/across seasons
+  - "match_history" for questions about specific recent games/matches/sessions -- "how did I do
+    in my last N matches", "recent games", "how'd I do last night/this week/yesterday" -- as
+    opposed to "season_history", which is for season-level or long-run trend questions ("this
+    season", "over the seasons", "am I improving"). If the question is ambiguous between the
+    two, prefer "season_history" only when it explicitly says "season" or names a season;
+    otherwise prefer "match_history" for anything framed around a count of games or a recent
+    time window.
+  - "playtime" for questions about how much or how long a player has played overall
+  - null if intent is "historical" or "out_of_scope"
+- Set "operator" to the specific operator named in the question (e.g. "Ash", "Rook"), only when
+  stat_type is "evaluation" or "operator_stats" and a specific operator is named. Set it to null
+  otherwise -- including roster-wide evaluation questions like "what's my weakness" or "who's my
+  best operator", which intentionally don't name one operator."""
+
+
+# Deterministic playlist keyword -> normalized-spelling map, mirroring the same normalization
+# the CLASSIFY_SYSTEM_PROMPT asks the model to perform. Used only as a fallback (see
+# _playlist_from_text): the LLM intermittently drops informal phrasings like "casual", which
+# would otherwise silently fall through to answer_live()'s ranked default and return the wrong
+# playlist's rows. Ordered so multi-word phrases are tried before their bare-word cousins, and
+# patterns use word boundaries so e.g. "unranked" doesn't match "ranked".
+_PLAYLIST_PATTERNS = [
+    (r"\bquick[\s-]?match\b", "quick-match"),
+    (r"\bquick[\s-]?play\b", "quick-match"),
+    (r"\bcasual\b", "quick-match"),
+    (r"\bdual[\s-]?front\b", "dual-front"),
+    (r"\branked\b", "ranked"),
+    (r"\bstandard\b", "standard"),
+    (r"\bevent\b", "event"),
+    (r"\barcade\b", "arcade"),
+]
+
+
+def _playlist_from_text(question: str) -> str | None:
+    """Return the normalized playlist named in the question text, or None if none is named.
+    Deterministic mirror of the prompt's normalization rules; no LLM call."""
+    lowered = question.lower()
+    for pattern, normalized in _PLAYLIST_PATTERNS:
+        if re.search(pattern, lowered):
+            return normalized
+    return None
+
+
+def _extract_json(text: str) -> dict:
+    text = text.strip()
+    text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s*```$", "", text)
+    return json.loads(text.strip())
+
+
+def classify_intent(question: str) -> dict:
+    """
+    Returns {"intent": "historical"|"live_player"|"out_of_scope", "usernames": [str, ...],
+             "platform": str|None, "stat_type": str|None, "operator": str|None,
+             "playlist": str|None, "match_count": int|None, "mode": str|None}.
+    Falls back to "historical" if the model's response can't be parsed, so a classification
+    glitch degrades to the existing, well-tested SQL path rather than crashing.
+    """
+    raw = ask_model(question, system=CLASSIFY_SYSTEM_PROMPT)
+    try:
+        result = _extract_json(raw)
+    except (json.JSONDecodeError, ValueError):
+        logger.warning("classify_intent: model response failed to parse as JSON, "
+                        "falling back to historical intent. raw=%r", raw)
+        return {"intent": "historical", "usernames": [], "platform": None, "stat_type": None,
+                "operator": None, "playlist": None, "match_count": None, "mode": None}
+
+    if result.get("intent") not in ("historical", "live_player", "out_of_scope"):
+        result["intent"] = "historical"
+
+    usernames = result.get("usernames")
+    if not isinstance(usernames, list):
+        usernames = []
+
+    # Deterministic fallback: the model occasionally omits an informally-named playlist (notably
+    # "casual"), leaving playlist null and letting answer_live() apply its ranked default -- the
+    # wrong playlist's rows. When the model gave us nothing but the question is about a live
+    # player, recover the playlist from the text. Only backfills a null value (never overrides
+    # the model's own extraction) and only for live_player intent (historical/out_of_scope keep
+    # playlist null by design, even if the wording happens to contain a playlist keyword).
+    playlist = result.get("playlist")
+    if playlist is None and result.get("intent") == "live_player":
+        playlist = _playlist_from_text(question)
+
+    return {
+        "intent": result.get("intent"),
+        "usernames": usernames,
+        "platform": result.get("platform"),
+        "stat_type": result.get("stat_type"),
+        "operator": result.get("operator"),
+        "playlist": playlist,
+        "match_count": result.get("match_count"),
+        "mode": result.get("mode"),
+    }
