@@ -1,5 +1,6 @@
 import { prettyLabel } from './vizFormat.js'
 import { fallbackCards } from './fallback.js'
+import { structuredCards } from './descriptors.js'
 
 const MAX_TITLE = 60
 
@@ -39,13 +40,16 @@ function evaluationCards(scores) {
 export function answerToVizSpec(question, result) {
   if (result.error || result.source === 'out_of_scope') return null
 
-  let cards = []
+  let cards = null
   if (result.scores) {
     cards = evaluationCards(result.scores)
-  } else if (Array.isArray(result.rows) && result.rows.length > 0) {
-    cards = fallbackCards(result.rows)
+  } else {
+    cards = structuredCards(question, result)
+    if (!cards && Array.isArray(result.rows) && result.rows.length > 0) {
+      cards = fallbackCards(result.rows)
+    }
   }
-  if (cards.length === 0) return null
+  if (!cards || cards.length === 0) return null
 
   let q = question.toUpperCase()
   if (q.length > MAX_TITLE) q = `${q.slice(0, MAX_TITLE - 1)}…`
