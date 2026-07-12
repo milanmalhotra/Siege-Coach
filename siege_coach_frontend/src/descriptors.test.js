@@ -1,6 +1,6 @@
 // src/descriptors.test.js
 import { describe, it, expect } from 'vitest'
-import { structuredCards } from './descriptors.js'
+import { structuredCards, matchMetrics } from './descriptors.js'
 
 const live = (statType, rows) => ({
   source: 'live', rows, error: null, live_meta: { stat_type: statType },
@@ -99,8 +99,6 @@ describe('live:account_info / playtime / ban_status', () => {
   })
 })
 
-import { matchMetrics } from './descriptors.js'
-
 describe('matchMetrics', () => {
   it('K/D phrasings pick kd only', () => {
     for (const q of ['what is my k/d?', 'my KD by operator', 'most kills op']) {
@@ -115,6 +113,15 @@ describe('matchMetrics', () => {
   it('both or neither picks both', () => {
     expect(matchMetrics('kd and win rate per op')).toEqual(['kd', 'win_percent'])
     expect(matchMetrics('who is my best operator?')).toEqual(['kd', 'win_percent'])
+  })
+  it('"skill" phrasings do not falsely trigger kd (bounded kill regex)', () => {
+    // 'skill' must not match the kill alternative; bare 'rank' must not match win either,
+    // so this stays ambiguous -> both metrics.
+    expect(matchMetrics('what about my skill rank')).toEqual(['kd', 'win_percent'])
+    expect(matchMetrics('how skilled am I with Ace')).toEqual(['kd', 'win_percent'])
+  })
+  it('"killed" still matches the bounded kill regex', () => {
+    expect(matchMetrics('who killed me most')).toEqual(['kd'])
   })
 })
 

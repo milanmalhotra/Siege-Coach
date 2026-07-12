@@ -77,7 +77,7 @@ const METRIC_TITLES = { kd: 'K/D', win_percent: 'WIN RATE' }
 
 export function matchMetrics(question) {
   const q = question.toLowerCase()
-  const wantsKd = /\bk\/?d\b|kill/.test(q)
+  const wantsKd = /\bk\/?d\b|\bkills?\b|\bkilled\b/.test(q)
   const wantsWr = /win\s?-?rate|win\s?%|win\s?percent|\bwins?\b/.test(q)
   if (wantsKd && !wantsWr) return ['kd']
   if (wantsWr && !wantsKd) return ['win_percent']
