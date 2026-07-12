@@ -49,6 +49,15 @@ describe('fallbackCards', () => {
     const table = fallbackCards(rows).find((c) => c.kind === 'table')
     expect(table.columns).toEqual(['MAP', 'MODE', 'KD RATIO', 'KILLS', 'DEATHS', 'WINS'])
   })
+  it('drops a string-valued denied column (season) even though it type-checks as label-ish', () => {
+    const rows = [{
+      season: 'Y1S1', map: 'Border', mode: 'bomb',
+      kills: 9, deaths: 7, kd_ratio: 1.29, wins: 3,
+    }]
+    const table = fallbackCards(rows).find((c) => c.kind === 'table')
+    expect(table.columns).toEqual(['MAP', 'MODE', 'KD RATIO', 'KILLS', 'DEATHS', 'WINS'])
+    expect(table.columns).not.toContain('SEASON')
+  })
   it('keeps null rendering and the 8-row cap', () => {
     const rows = Array.from({ length: 10 }, (_, i) => ({ op: `o${i}`, v: i === 0 ? null : i }))
     const table = fallbackCards(rows).find((c) => c.kind === 'table')
