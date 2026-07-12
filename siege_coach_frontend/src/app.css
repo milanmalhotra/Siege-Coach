@@ -456,123 +456,6 @@
   margin: 0 0 12px;
 }
 
-/* Radar */
-
-.radar-chart {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.radar-total {
-  font-weight: 700;
-  font-size: 44px;
-  color: var(--accent);
-  margin: 0 0 8px;
-  text-transform: none;
-}
-
-.radar-label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 1px;
-  fill: var(--text-dim);
-  text-transform: uppercase;
-}
-
-/* Gauges */
-
-.gauge-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 16px;
-}
-
-.gauge-tile {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.gauge-label {
-  font-size: 11px;
-  color: var(--text-dim);
-  margin: 0;
-}
-
-.gauge-value {
-  font-weight: 700;
-  font-size: 34px;
-  color: var(--accent);
-  margin: 0;
-  text-transform: none;
-}
-
-.gauge-track {
-  height: 5px;
-  border-radius: 3px;
-  background: var(--inset);
-  overflow: hidden;
-}
-
-.gauge-fill {
-  height: 100%;
-  background: var(--accent);
-}
-
-/* Bars */
-
-.bar-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.bar-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.bar-label {
-  font-weight: 600;
-  font-size: 13px;
-  min-width: 64px;
-  margin: 0;
-}
-
-.bar-track {
-  flex: 1;
-  height: 12px;
-  border-radius: 2px;
-  background: var(--inset);
-  overflow: hidden;
-}
-
-.bar-fill {
-  height: 100%;
-}
-
-.bar-fill-primary {
-  background: var(--accent);
-}
-
-.bar-fill-secondary {
-  background: var(--chart-2);
-}
-
-.bar-value {
-  font-size: 12px;
-  min-width: 38px;
-  text-align: right;
-  color: var(--text-dim);
-  margin: 0;
-}
-
-.bar-value-primary {
-  color: var(--accent);
-}
-
 /* Table */
 
 .data-table {
@@ -593,3 +476,19 @@
   padding: 8px 8px 8px 0;
   border-top: 1px solid var(--border);
 }
+
+/* Viz redesign cards */
+.tile-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; }
+.tile { background: var(--inset); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; }
+.tile-label { margin: 0; font-size: 10px; letter-spacing: 0.08em; color: var(--text-dim); text-transform: uppercase; }
+.tile-value { margin: 4px 0 0; font-size: 22px; font-weight: 700; }
+.tile-good { color: var(--good); }
+.tile-bad { color: var(--error); }
+
+.rank-card { padding: 6px 2px; }
+.rank-tier { margin: 0; font-size: 26px; font-weight: 700; color: var(--accent); }
+.rank-points { margin: 2px 0 0; font-size: 14px; }
+.rank-sub { margin: 6px 0 0; font-size: 11px; color: var(--text-dim); }
+
+.feed-list { margin: 0; padding-left: 20px; max-height: 240px; overflow-y: auto; font-size: 12px; }
+.feed-item { padding: 3px 0; color: var(--text-dim); }

@@ -1,0 +1,25 @@
+// src/rankTiers.test.js
+import { describe, it, expect } from 'vitest'
+import { tierFromRankPoints } from './rankTiers.js'
+
+describe('tierFromRankPoints', () => {
+  it('maps observed live values like r6data does', () => {
+    expect(tierFromRankPoints(3041)).toBe('Platinum 5')
+    expect(tierFromRankPoints(3175)).toBe('Platinum 4')
+  })
+  it('handles division boundaries', () => {
+    expect(tierFromRankPoints(1000)).toBe('Copper 5')
+    expect(tierFromRankPoints(1099)).toBe('Copper 5')
+    expect(tierFromRankPoints(1100)).toBe('Copper 4')
+    expect(tierFromRankPoints(1500)).toBe('Bronze 5')
+    expect(tierFromRankPoints(4499)).toBe('Diamond 1')
+    expect(tierFromRankPoints(4500)).toBe('Champions')
+    expect(tierFromRankPoints(9000)).toBe('Champions')
+  })
+  it('clamps below the floor and handles missing values', () => {
+    expect(tierFromRankPoints(800)).toBe('Copper 5')
+    expect(tierFromRankPoints(0)).toBe('Copper 5')
+    expect(tierFromRankPoints(null)).toBe('Unranked')
+    expect(tierFromRankPoints(undefined)).toBe('Unranked')
+  })
+})

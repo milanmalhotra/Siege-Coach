@@ -1,0 +1,113 @@
+// Pure option builders -- no echarts import, no DOM. EChart.jsx supplies the palette
+// from CSS custom properties at render time so options follow the active theme.
+
+const GROUP_COLORS = { Kills: 'good', Deaths: 'bad' }
+
+function axisText(palette) {
+  return { color: palette.textDim, fontFamily: 'JetBrains Mono, monospace', fontSize: 11 }
+}
+
+function baseGrid(palette) {
+  return {
+    tooltip: { trigger: 'axis', backgroundColor: palette.panel,
+      borderColor: palette.border, textStyle: { color: palette.text } },
+    grid: { left: 8, right: 8, top: 24, bottom: 4, containLabel: true },
+  }
+}
+
+function radarOption(card, palette) {
+  return {
+    title: {
+      text: String(card.total),
+      right: 8,
+      top: 0,
+      textStyle: { color: palette.accent, fontSize: 22, fontWeight: 700, fontFamily: 'Rajdhani, sans-serif' },
+    },
+    tooltip: { backgroundColor: palette.panel, borderColor: palette.border,
+      textStyle: { color: palette.text } },
+    radar: {
+      indicator: card.axes.map((a) => ({ name: a.label, max: 100 })),
+      axisName: axisText(palette),
+      splitLine: { lineStyle: { color: palette.border } },
+      splitArea: { show: false },
+      axisLine: { lineStyle: { color: palette.border } },
+    },
+    series: [{
+      type: 'radar',
+      data: [{
+        value: card.axes.map((a) => a.value),
+        name: card.title,
+        areaStyle: { color: palette.accent, opacity: 0.25 },
+        lineStyle: { color: palette.accent },
+        itemStyle: { color: palette.accent },
+      }],
+    }],
+  }
+}
+
+function barsRowsOption(card, palette) {
+  const base = baseGrid(palette)
+  return {
+    ...base,
+    grid: { ...base.grid, right: 40 },
+    xAxis: { type: 'value', axisLabel: axisText(palette),
+      splitLine: { lineStyle: { color: palette.border } } },
+    yAxis: { type: 'category', data: card.rows.map((r) => r.label),
+      inverse: true, axisLabel: axisText(palette) },
+    series: [{
+      type: 'bar',
+      data: card.rows.map((r) => r.value),
+      itemStyle: { color: palette.accent },
+      label: { show: true, position: 'right', color: palette.text,
+        formatter: ({ dataIndex }) => card.rows[dataIndex].display },
+    }],
+  }
+}
+
+function barsGroupedOption(card, palette) {
+  return {
+    ...baseGrid(palette),
+    legend: { textStyle: axisText(palette), top: 0 },
+    xAxis: { type: 'category', data: card.x, axisLabel: axisText(palette) },
+    yAxis: { type: 'value', axisLabel: axisText(palette), minInterval: 1,
+      splitLine: { lineStyle: { color: palette.border } } },
+    series: card.series.map((s, i) => ({
+      type: 'bar',
+      name: s.name,
+      data: s.values,
+      itemStyle: { color: palette[GROUP_COLORS[s.name]] ?? (i === 0 ? palette.accent : palette.chart2) },
+    })),
+  }
+}
+
+function lineOption(card, palette) {
+  const colors = [palette.accent, palette.chart2]
+  return {
+    ...baseGrid(palette),
+    legend: { textStyle: axisText(palette), top: 0 },
+    xAxis: { type: 'category', data: card.x, axisLabel: axisText(palette) },
+    yAxis: card.series.map((s, i) => ({
+      type: 'value', axisLabel: axisText(palette), scale: true,
+      splitLine: i === 0 ? { lineStyle: { color: palette.border } } : { show: false },
+    })),
+    series: card.series.map((s, i) => ({
+      type: 'line',
+      name: s.name,
+      yAxisIndex: i,
+      data: s.values,
+      symbol: 'circle',
+      symbolSize: 6,
+      lineStyle: { color: colors[i] },
+      itemStyle: { color: colors[i] },
+    })),
+  }
+}
+
+export function buildOption(card, palette) {
+  if (card.kind === 'radar') return radarOption(card, palette)
+  if (card.kind === 'line') return lineOption(card, palette)
+  if (card.kind === 'bars') {
+    return card.rows ? barsRowsOption(card, palette) : barsGroupedOption(card, palette)
+  }
+  throw new Error(`No ECharts option builder for card kind: ${card.kind}`)
+}
