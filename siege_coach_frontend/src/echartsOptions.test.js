@@ -1,0 +1,59 @@
+// src/echartsOptions.test.js
+import { describe, it, expect } from 'vitest'
+import { buildOption } from './echartsOptions.js'
+
+const palette = {
+  text: '#e8eaed', textDim: '#9aa3ad', border: '#2a3038', accent: '#f2a33c',
+  chart2: '#5b8db8', good: '#46a758', bad: '#e5484d', panel: '#1b1f24',
+}
+
+describe('buildOption', () => {
+  it('radar: one axis per component, value series, max 100', () => {
+    const opt = buildOption({
+      kind: 'radar', title: 'X', total: 72,
+      axes: [{ label: 'WIN RATE', value: 61 }, { label: 'KD', value: 70 }],
+    }, palette)
+    expect(opt.radar.indicator).toEqual([
+      { name: 'WIN RATE', max: 100 }, { name: 'KD', max: 100 },
+    ])
+    expect(opt.series[0].data[0].value).toEqual([61, 70])
+    expect(opt.tooltip).toBeDefined()
+  })
+
+  it('bars rows-variant: horizontal, category y-axis reversed so #1 is on top', () => {
+    const opt = buildOption({
+      kind: 'bars', title: 'K/D',
+      rows: [{ label: 'Kaid', value: 1.5, display: '1.5' }, { label: 'Osa', value: 1.06, display: '1.06' }],
+    }, palette)
+    expect(opt.yAxis.type).toBe('category')
+    expect(opt.yAxis.data).toEqual(['Kaid', 'Osa'])
+    expect(opt.yAxis.inverse).toBe(true)
+    expect(opt.series[0].data).toEqual([1.5, 1.06])
+  })
+
+  it('bars grouped-variant: vertical, one series per name, kills green deaths red', () => {
+    const opt = buildOption({
+      kind: 'bars', title: 'KILLS VS DEATHS BY ROUND',
+      x: ['R1', 'R2'], series: [
+        { name: 'Kills', values: [1, 0] }, { name: 'Deaths', values: [1, 0] },
+      ],
+    }, palette)
+    expect(opt.xAxis.data).toEqual(['R1', 'R2'])
+    expect(opt.series.map((s) => s.name)).toEqual(['Kills', 'Deaths'])
+    expect(opt.series[0].itemStyle.color).toBe(palette.good)
+    expect(opt.series[1].itemStyle.color).toBe(palette.bad)
+  })
+
+  it('line: one y-axis per series (dual-axis for K/D vs RP scales)', () => {
+    const opt = buildOption({
+      kind: 'line', title: 'SEASON TREND',
+      x: ['S1', 'S2'], series: [
+        { name: 'K/D', values: [1.0, 1.2] }, { name: 'RP', values: [1500, 3600] },
+      ],
+    }, palette)
+    expect(opt.yAxis).toHaveLength(2)
+    expect(opt.series[0].yAxisIndex).toBe(0)
+    expect(opt.series[1].yAxisIndex).toBe(1)
+    expect(opt.series.every((s) => s.type === 'line')).toBe(true)
+  })
+})
