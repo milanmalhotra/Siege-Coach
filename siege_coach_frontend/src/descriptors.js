@@ -17,7 +17,7 @@ function tilesCard(title, tiles) {
 function statsCards(question, result) {
   const byBoard = new Map()
   for (const row of result.rows) {
-    if (row.board === undefined || row.rank_points === undefined) continue
+    if (row.board == null || row.rank_points == null) continue
     const seen = byBoard.get(row.board)
     if (!seen || (row.season_id ?? 0) > (seen.season_id ?? 0)) byBoard.set(row.board, row)
   }
@@ -34,8 +34,8 @@ function statsCards(question, result) {
     })
     cards.push(tilesCard(title, [
       r.kills != null && r.deaths != null ? tile('K/D', kdRatio(r.kills, r.deaths).toFixed(2)) : null,
-      tile('KILLS', fmtNumber(r.kills)),
-      tile('DEATHS', fmtNumber(r.deaths)),
+      tile('KILLS', r.kills != null ? fmtNumber(r.kills) : null),
+      tile('DEATHS', r.deaths != null ? fmtNumber(r.deaths) : null),
       tile('WINS', r.wins != null ? fmtNumber(r.wins) : null, 'good'),
       tile('LOSSES', r.losses != null ? fmtNumber(r.losses) : null, 'bad'),
     ]))
@@ -46,8 +46,8 @@ function statsCards(question, result) {
 function accountInfoCards(question, result) {
   const r = result.rows[0] ?? {}
   return [tilesCard(undefined, [
-    tile('LEVEL', fmtNumber(r.level)),
-    tile('XP', fmtNumber(r.xp)),
+    tile('LEVEL', r.level != null ? fmtNumber(r.level) : null),
+    tile('XP', r.xp != null ? fmtNumber(r.xp) : null),
     Array.isArray(r.platforms) && r.platforms.length
       ? tile('PLATFORMS', r.platforms.join(', '))
       : null,
@@ -57,8 +57,8 @@ function accountInfoCards(question, result) {
 function playtimeCards(question, result) {
   const r = result.rows[0] ?? {}
   return [tilesCard(undefined, [
-    tile('HOURS PLAYED', fmtNumber(r.total_hours_played)),
-    tile('OPERATORS PLAYED', fmtNumber(r.operator_count)),
+    tile('HOURS PLAYED', r.total_hours_played != null ? fmtNumber(r.total_hours_played) : null),
+    tile('OPERATORS PLAYED', r.operator_count != null ? fmtNumber(r.operator_count) : null),
   ])]
 }
 
