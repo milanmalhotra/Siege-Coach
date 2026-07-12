@@ -44,9 +44,28 @@ describe('live:stats', () => {
       { label: 'LOSSES', value: '23', tone: 'bad' },
     ])
   })
+  it('skips rows with an explicitly null board (treated same as missing)', () => {
+    const nullBoardRows = [
+      { board: null, rank_points: 1000, kills: 1, deaths: 1, wins: 1, losses: 1 },
+    ]
+    expect(structuredCards('rank?', live('stats', nullBoardRows))).toBeNull()
+  })
 })
 
 describe('live:account_info / playtime / ban_status', () => {
+  it('account_info with no rows returns null instead of dash tiles', () => {
+    expect(structuredCards('level?', live('account_info', []))).toBeNull()
+  })
+  it('playtime with no rows returns null instead of dash tiles', () => {
+    expect(structuredCards('playtime?', live('playtime', []))).toBeNull()
+  })
+  it('account_info with only level present emits one tile, no dash placeholders', () => {
+    const cards = structuredCards('level?', live('account_info', [{ level: 291 }]))
+    expect(cards).toEqual([{
+      kind: 'tiles', title: undefined,
+      tiles: [{ label: 'LEVEL', value: '291', tone: undefined }],
+    }])
+  })
   it('account_info becomes a tiles row', () => {
     const cards = structuredCards('level?', live('account_info', [
       { level: 291, xp: 88000, platforms: ['uplay'] },
