@@ -22,8 +22,7 @@ function radarCard(flat, title) {
 
 function evaluationCards(scores) {
   if (scores.components) {
-    const radar = radarCard(scores, `IMPACT SCORE — ${scores.operator.toUpperCase()}`)
-    return [radar, { kind: 'gauges', tiles: radar.axes.map((a) => ({ ...a })) }]
+    return [radarCard(scores, `IMPACT SCORE — ${scores.operator.toUpperCase()}`)]
   }
   const cards = []
   if (scores.attacker) {
