@@ -1,8 +1,7 @@
 import { prettyLabel } from './vizFormat.js'
+import { fallbackCards } from './fallback.js'
 
 const MAX_TITLE = 60
-const MAX_TABLE_COLS = 6
-const MAX_TABLE_ROWS = 8
 
 function clamp(n) {
   return Math.min(100, Math.max(0, n))
@@ -37,43 +36,6 @@ function evaluationCards(scores) {
   return cards
 }
 
-function findColumn(rows, predicate) {
-  return Object.keys(rows[0]).find((key) => rows.every((r) => predicate(r[key])))
-}
-
-function rowCards(rows) {
-  const columns = Object.keys(rows[0]).slice(0, MAX_TABLE_COLS)
-  const cards = []
-
-  if (rows.length >= 2 && rows.length <= 12) {
-    const labelKey = findColumn(rows, (v) => typeof v === 'string')
-    const valueKey = Object.keys(rows[0]).find(
-      (key) =>
-        rows.every((r) => typeof r[key] === 'number') &&
-        new Set(rows.map((r) => r[key])).size > 1,
-    )
-    if (labelKey && valueKey) {
-      cards.push({
-        kind: 'bars',
-        title: prettyLabel(valueKey),
-        rows: rows
-          .map((r) => ({ label: r[labelKey], value: r[valueKey], display: String(r[valueKey]) }))
-          .sort((a, b) => b.value - a.value),
-      })
-    }
-  }
-
-  cards.push({
-    kind: 'table',
-    title: 'RESULT DATA',
-    columns,
-    rows: rows.slice(0, MAX_TABLE_ROWS).map((r) =>
-      columns.map((c) => (r[c] === null || r[c] === undefined ? '—' : String(r[c]))),
-    ),
-  })
-  return cards
-}
-
 export function answerToVizSpec(question, result) {
   if (result.error || result.source === 'out_of_scope') return null
 
@@ -81,7 +43,7 @@ export function answerToVizSpec(question, result) {
   if (result.scores) {
     cards = evaluationCards(result.scores)
   } else if (Array.isArray(result.rows) && result.rows.length > 0) {
-    cards = rowCards(result.rows)
+    cards = fallbackCards(result.rows)
   }
   if (cards.length === 0) return null
 
