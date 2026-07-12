@@ -36,9 +36,10 @@ function orderedColumns(rows) {
   // Priority: string (label-ish) columns, then preferred metrics, then neutral,
   // denied last. Stable within each class (original order preserved).
   const rank = (k) => {
+    if (classifyColumn(k) === 'denied') return 3
     if (rows.every((r) => typeof r[k] === 'string')) return 0
     const c = classifyColumn(k)
-    return c === 'preferred' ? 1 : c === 'neutral' ? 2 : 3
+    return c === 'preferred' ? 1 : 2
   }
   return keys
     .map((k, i) => ({ k, i, r: rank(k) }))
