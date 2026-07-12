@@ -1,12 +1,16 @@
-import RadarChart from './charts/RadarChart.jsx'
-import GaugeTiles from './charts/GaugeTiles.jsx'
-import BarRows from './charts/BarRows.jsx'
+import EChart from './charts/EChart.jsx'
+import TileRow from './charts/TileRow.jsx'
+import RankCard from './charts/RankCard.jsx'
+import FeedList from './charts/FeedList.jsx'
 import DataTable from './charts/DataTable.jsx'
 
 const RENDERERS = {
-  radar: RadarChart,
-  gauges: GaugeTiles,
-  bars: BarRows,
+  radar: EChart,
+  bars: EChart,
+  line: EChart,
+  tiles: TileRow,
+  rank: RankCard,
+  feed: FeedList,
   table: DataTable,
 }
 
