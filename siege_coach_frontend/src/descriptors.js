@@ -1,6 +1,6 @@
 // src/descriptors.js
 import { tierFromRankPoints } from './rankTiers.js'
-import { fmtNumber, kdRatio } from './vizFormat.js'
+import { fmtNumber, kdRatio, prettyLabel } from './vizFormat.js'
 
 // Helper: build a tile, or null when the row lacks the field (nulls are filtered out
 // by the caller so a missing field shrinks the row instead of rendering a dash tile).
@@ -72,11 +72,86 @@ function banStatusCards(question, result) {
   ])]
 }
 
+const MAX_BAR_ROWS = 10
+const METRIC_TITLES = { kd: 'K/D', win_percent: 'WIN RATE' }
+
+export function matchMetrics(question) {
+  const q = question.toLowerCase()
+  const wantsKd = /\bk\/?d\b|kill/.test(q)
+  const wantsWr = /win\s?-?rate|win\s?%|win\s?percent|\bwins?\b/.test(q)
+  if (wantsKd && !wantsWr) return ['kd']
+  if (wantsWr && !wantsKd) return ['win_percent']
+  return ['kd', 'win_percent']
+}
+
+function descriptorTable(rows, columns) {
+  const present = columns.filter((c) => rows.some((r) => r[c] !== undefined))
+  if (!present.length) return null
+  return {
+    kind: 'table',
+    title: 'DETAILS',
+    columns: present.map(prettyLabel),
+    rows: rows.slice(0, 8).map((r) =>
+      present.map((c) => (r[c] === null || r[c] === undefined ? '—' : String(r[c]))),
+    ),
+  }
+}
+
+function operatorStatsCards(question, result) {
+  const rows = result.rows.filter((r) => r.operator !== undefined)
+  if (!rows.length) return [null]
+  const cards = []
+  for (const metric of matchMetrics(question)) {
+    const withMetric = rows.filter((r) => typeof r[metric] === 'number')
+    if (withMetric.length < 2) continue
+    if (new Set(withMetric.map((r) => r[metric])).size < 2) continue
+    cards.push({
+      kind: 'bars',
+      title: METRIC_TITLES[metric],
+      rows: withMetric
+        .map((r) => ({ label: r.operator, value: r[metric], display: String(r[metric]) }))
+        .sort((a, b) => b.value - a.value)
+        .slice(0, MAX_BAR_ROWS),
+    })
+  }
+  cards.push(descriptorTable(rows, [
+    'operator', 'side', 'kd', 'win_percent', 'headshot_percent', 'matches_played',
+  ]))
+  return cards
+}
+
+function seasonHistoryCards(question, result) {
+  const rows = result.rows
+    .filter((r) => r.season !== undefined)
+    .sort((a, b) => a.season - b.season)
+  if (!rows.length) return [null]
+  const cards = []
+  const kd = rows.map((r) => r.kd_ratio ?? null)
+  const rp = rows.map((r) => r.rank_points ?? null)
+  if (rows.length >= 2 && (kd.some((v) => v !== null) || rp.some((v) => v !== null))) {
+    const series = []
+    if (kd.some((v) => v !== null)) series.push({ name: 'K/D', values: kd })
+    if (rp.some((v) => v !== null)) series.push({ name: 'RP', values: rp })
+    cards.push({
+      kind: 'line',
+      title: 'SEASON TREND',
+      x: rows.map((r) => r.season_name ?? `S${r.season}`),
+      series,
+    })
+  }
+  cards.push(descriptorTable(rows, [
+    'season_name', 'playlist', 'kd_ratio', 'rank_points', 'matches_won', 'matches_lost',
+  ]))
+  return cards
+}
+
 const DESCRIPTORS = {
   'live:stats': statsCards,
   'live:account_info': accountInfoCards,
   'live:playtime': playtimeCards,
   'live:ban_status': banStatusCards,
+  'live:operator_stats': operatorStatsCards,
+  'live:season_history': seasonHistoryCards,
 }
 
 export function structuredCards(question, result) {

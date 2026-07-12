@@ -98,3 +98,72 @@ describe('live:account_info / playtime / ban_status', () => {
     expect(banned[0].tiles[1]).toEqual({ label: 'BANS', value: '2', tone: undefined })
   })
 })
+
+import { matchMetrics } from './descriptors.js'
+
+describe('matchMetrics', () => {
+  it('K/D phrasings pick kd only', () => {
+    for (const q of ['what is my k/d?', 'my KD by operator', 'most kills op']) {
+      expect(matchMetrics(q)).toEqual(['kd'])
+    }
+  })
+  it('win phrasings pick win_percent only', () => {
+    for (const q of ['best win rate operator', 'winrate per op', 'which op wins most']) {
+      expect(matchMetrics(q)).toEqual(['win_percent'])
+    }
+  })
+  it('both or neither picks both', () => {
+    expect(matchMetrics('kd and win rate per op')).toEqual(['kd', 'win_percent'])
+    expect(matchMetrics('who is my best operator?')).toEqual(['kd', 'win_percent'])
+  })
+})
+
+describe('live:operator_stats', () => {
+  const rows = [
+    { operator: 'Osa', side: 'Attacker', kd: 1.06, win_percent: 50.0, headshot_percent: 29.4, kills: 17, deaths: 16, matches_played: 24 },
+    { operator: 'Kaid', side: 'Defender', kd: 1.5, win_percent: 73.7, headshot_percent: 46.7, kills: 15, deaths: 10, matches_played: 19 },
+    { operator: 'Twitch', side: 'Attacker', kd: 0.62, win_percent: 56.3, headshot_percent: 0.0, kills: 8, deaths: 13, matches_played: 16 },
+  ]
+  const result = { source: 'live', rows, error: null, live_meta: { stat_type: 'operator_stats' } }
+
+  it('kd question → one K/D bars card sorted desc, plus table', () => {
+    const cards = structuredCards('kd by operator?', result)
+    const bars = cards.filter((c) => c.kind === 'bars')
+    expect(bars).toHaveLength(1)
+    expect(bars[0].title).toBe('K/D')
+    expect(bars[0].rows[0]).toEqual({ label: 'Kaid', value: 1.5, display: '1.5' })
+    expect(cards.at(-1).kind).toBe('table')
+  })
+  it('ambiguous question → both bars cards', () => {
+    const cards = structuredCards('best operator?', result)
+    expect(cards.filter((c) => c.kind === 'bars').map((c) => c.title)).toEqual(['K/D', 'WIN RATE'])
+  })
+  it('caps bars at top 10 by metric', () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({
+      operator: `Op${i}`, side: 'Attacker', kd: i / 10, win_percent: 50,
+      headshot_percent: 10, kills: i, deaths: 10, matches_played: 5,
+    }))
+    const cards = structuredCards('kd?', { ...result, rows: many })
+    expect(cards.find((c) => c.kind === 'bars').rows).toHaveLength(10)
+  })
+})
+
+describe('live:season_history', () => {
+  const rows = [
+    { season: 30, season_name: 'Daybreak', playlist: 'ranked', matches_played: 91, matches_won: 54, matches_lost: 37, kd_ratio: 1.21, rank_points: 3600, max_rank_points: 3903 },
+    { season: 29, season_name: 'Prep Phase', playlist: 'ranked', matches_played: 13, matches_won: 6, matches_lost: 7, kd_ratio: 1.02, rank_points: 1500, max_rank_points: 1625 },
+  ]
+  const result = { source: 'live', rows, error: null, live_meta: { stat_type: 'season_history' } }
+
+  it('emits a line card sorted by season ascending, plus table', () => {
+    const cards = structuredCards('am I improving?', result)
+    const line = cards.find((c) => c.kind === 'line')
+    expect(line.x).toEqual(['Prep Phase', 'Daybreak'])
+    expect(line.series).toEqual([
+      { name: 'K/D', values: [1.02, 1.21] },
+      { name: 'RP', values: [1500, 3600] },
+    ])
+    const table = cards.find((c) => c.kind === 'table')
+    expect(table.columns).toEqual(['SEASON NAME', 'PLAYLIST', 'KD RATIO', 'RANK POINTS', 'MATCHES WON', 'MATCHES LOST'])
+  })
+})
