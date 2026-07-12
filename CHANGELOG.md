@@ -1,5 +1,53 @@
 # Changelog
 
+## v3.29 — Viz Pipeline Redesign: Descriptor-Driven Cards + ECharts (#8)
+**Presentation-only change, backend eval suites unaffected: historical 49/49 (100%), live smoke
+33/33 (100%), API eval 7/7 (100%) — all v3.20 baselines held. Frontend test suite grew from
+13 to 59 tests. Browser-verified on the running app across the four benchmark questions.**
+
+### What changed
+- **Descriptor-driven viz-card engine** (`structuredCards`, keyed on `result.source` +
+  `live_meta.stat_type`) replaces the old dtype-sniffing heuristic that guessed chart shape from
+  raw row values.
+- **Apache ECharts adoption** (`echarts` + `echarts-for-react`) replaces every hand-rolled SVG
+  chart — `RadarChart`, `GaugeTiles`, and `BarRows` are deleted along with their bespoke geometry
+  code.
+- **New card kinds**: a rank identity card with deterministic RP→tier mapping, KPI tile rows, a
+  dual-axis season trend line (K/D + RP over named seasons), and a play-by-play feed card.
+- **`match_detail` now renders a 5-card view** (FINAL score with no W/L claim, 1-based round
+  labels, green/red grouped bars, engagement-outcome tiles, round table, play-by-play feed) —
+  previously zero visuals for this result type.
+- **Tightened SQL-fallback heuristic**: an id-column denylist, table-first rendering on low
+  confidence, and smart column truncation.
+- **Question-aware K/D-vs-win-rate metric selection** for operator bars, so a win-rate-phrased
+  question no longer gets K/D bars it didn't ask for.
+- **Redundant gauges card dropped from the evaluation view.**
+- **Both themes supported** — charts read CSS custom properties instead of hardcoding colors, so
+  light/dark toggling re-colors them correctly.
+
+### Design provenance
+Spec: `docs/superpowers/specs/2026-07-12-viz-pipeline-redesign-design.md`, informed by the #57
+r6data research. Resolves issue #8. Follow-ups tracked: #60 (full-lobby scoreboard/killfeed),
+#61 (narration round leak); #58 gained new evidence during verification — `play_by_play` from
+`raw_response` contains kills the derived tables miss, so local re-derivation is likely possible.
+
+### Verification
+Browser-verified on the running app across the four benchmark questions: match detail renders
+all 5 cards (FINAL score with no W/L claim, 1-based round labels R1–R3, green/red grouped bars,
+engagement-outcome tiles, round table, play-by-play feed); the rank question renders tier names
+(PLATINUM 4 · 3,117 RP) instead of raw rank indexes; season trend renders a dual-axis K/D+RP line
+over named seasons; the operator K/D question renders sorted bars capped at the top rows; a
+win-rate-phrased question with a single-row response correctly skips bars (guard working);
+light/dark toggle re-colors all charts. Eval suites unaffected (presentation-only change):
+historical 49/49, live smoke 33/33, API 7/7 (v3.20 baselines, no backend change).
+
+### Review process notes
+Subagent-driven development, 11 tasks; per-task reviews caught 3 real bugs in the plan's own
+reference code — string-valued denied columns escaping table deprioritization,
+`fmtNumber`-wrapped tiles bypassing the missing-field skip contract, and an unanchored `'kill'`
+regex matching `'skill'` phrasings — all fixed with regression tests. Frontend suite grew from 13
+to 59 tests (`radarGeometry` tests removed along with the component).
+
 ## v3.28 — Backend Package Restructure: `agent/` → `siege_coach_backend/`, Six-Tier Layout (#26, #28, #30)
 **Full test suite: 249/249 (unchanged count, fully relocated: `tests/` now mirrors the new
 `siege_coach_backend/` package tree — `agents/`, `clients/`, `data/`, `domain/`, `db/`, `eval/`,
