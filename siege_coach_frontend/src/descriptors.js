@@ -145,6 +145,94 @@ function seasonHistoryCards(question, result) {
   return cards
 }
 
+function matchHistoryCards(question, result) {
+  const rows = result.rows.filter((r) => r.map !== undefined)
+  if (!rows.length) return [null]
+  const kills = rows.reduce((s, r) => s + (r.kills ?? 0), 0)
+  const deaths = rows.reduce((s, r) => s + (r.deaths ?? 0), 0)
+  const cards = [tilesCard(undefined, [
+    tile('MATCHES', fmtNumber(rows.length)),
+    tile('KILLS', fmtNumber(kills)),
+    tile('DEATHS', fmtNumber(deaths)),
+    tile('K/D', kdRatio(kills, deaths).toFixed(2)),
+  ])]
+  cards.push({
+    kind: 'table',
+    title: 'MATCHES',
+    columns: ['MAP', 'MODE', 'SCORE', 'KILLS', 'DEATHS', 'ACCURACY'],
+    rows: rows.slice(0, 8).map((r) => [
+      String(r.map ?? '—'),
+      String(r.mode ?? '—'),
+      `${r.blue_score ?? '—'}–${r.orange_score ?? '—'}`,
+      String(r.kills ?? '—'),
+      String(r.deaths ?? '—'),
+      r.shot_accuracy_pct != null ? `${r.shot_accuracy_pct}%` : '—',
+    ]),
+  })
+  return cards
+}
+
+function matchDetailCards(question, result) {
+  const d = result.match_detail
+  if (!d || !Array.isArray(d.rounds) || !d.rounds.length) return [null]
+  const rounds = d.rounds
+  const kills = rounds.reduce((s, r) => s + (r.kills ?? 0), 0)
+  const deaths = rounds.reduce((s, r) => s + (r.deaths ?? 0), 0)
+  const fired = rounds.reduce((s, r) => s + (r.shots_fired ?? 0), 0)
+  const hit = rounds.reduce((s, r) => s + (r.shots_hit ?? 0), 0)
+  const clutches = rounds.filter((r) => r.is_clutch).length
+  const accuracy = fired > 0 ? Math.round((hit / fired) * 1000) / 10 : 0
+
+  const cards = [
+    tilesCard(`${String(d.map ?? '').toUpperCase()} · ${String(d.mode ?? '').toUpperCase()}`, [
+      tile('FINAL', `${d.blue_score ?? '—'}–${d.orange_score ?? '—'}`),
+      tile('K/D', `${kills}/${deaths}`),
+      tile('ACCURACY', `${accuracy}%`),
+      tile('CLUTCHES', fmtNumber(clutches)),
+    ]),
+    {
+      kind: 'bars',
+      title: 'KILLS VS DEATHS BY ROUND',
+      x: rounds.map((r) => `R${r.round_number + 1}`),
+      series: [
+        { name: 'Kills', values: rounds.map((r) => r.kills ?? 0) },
+        { name: 'Deaths', values: rounds.map((r) => r.deaths ?? 0) },
+      ],
+    },
+  ]
+
+  if (Array.isArray(d.engagements) && d.engagements.length) {
+    const counts = new Map()
+    for (const e of d.engagements) {
+      if (!e.outcome) continue
+      counts.set(e.outcome, (counts.get(e.outcome) ?? 0) + 1)
+    }
+    cards.push(tilesCard('ENGAGEMENT OUTCOMES',
+      [...counts].map(([outcome, n]) => tile(prettyLabel(outcome), fmtNumber(n)))))
+  }
+
+  cards.push({
+    kind: 'table',
+    title: 'ROUND DETAIL',
+    columns: ['ROUND', 'SIDE', 'OPERATOR', 'WEAPON', 'K/D', 'HS%', 'ACC%', 'CLUTCH'],
+    rows: rounds.map((r) => [
+      `R${r.round_number + 1}`,
+      r.side === 'Attacker' ? 'ATK' : 'DEF',
+      String(r.operator ?? '—'),
+      String(r.primary_weapon ?? '—'),
+      `${r.kills ?? 0}/${r.deaths ?? 0}`,
+      r.headshot_pct != null ? `${Math.round(r.headshot_pct)}%` : '—',
+      r.shot_accuracy_pct != null ? `${r.shot_accuracy_pct}%` : '—',
+      r.is_clutch ? '✓' : '—',
+    ]),
+  })
+
+  if (Array.isArray(d.play_by_play) && d.play_by_play.length) {
+    cards.push({ kind: 'feed', title: 'PLAY-BY-PLAY', items: d.play_by_play })
+  }
+  return cards
+}
+
 const DESCRIPTORS = {
   'live:stats': statsCards,
   'live:account_info': accountInfoCards,
@@ -152,6 +240,8 @@ const DESCRIPTORS = {
   'live:ban_status': banStatusCards,
   'live:operator_stats': operatorStatsCards,
   'live:season_history': seasonHistoryCards,
+  'replay_match_history': matchHistoryCards,
+  'replay_match_detail': matchDetailCards,
 }
 
 export function structuredCards(question, result) {

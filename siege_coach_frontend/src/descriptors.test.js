@@ -174,3 +174,93 @@ describe('live:season_history', () => {
     expect(table.columns).toEqual(['SEASON NAME', 'PLAYLIST', 'KD RATIO', 'RANK POINTS', 'MATCHES WON', 'MATCHES LOST'])
   })
 })
+
+describe('replay_match_history', () => {
+  const rows = [
+    { match_id: 'a', played_at: '2026-07-11', map: 'Border', mode: 'QuickMatchBomb', blue_score: 3, orange_score: 0, rounds_played: 3, kills: 1, deaths: 1, shots_fired: 28, shots_hit: 1, shot_accuracy_pct: 3.6 },
+    { match_id: 'b', played_at: '2026-07-10', map: 'Chalet', mode: 'QuickMatchBomb', blue_score: 2, orange_score: 3, rounds_played: 5, kills: 6, deaths: 4, shots_fired: 60, shots_hit: 12, shot_accuracy_pct: 20.0 },
+  ]
+  const result = { source: 'replay_match_history', rows, error: null }
+
+  it('emits a summary tiles strip and a match table with a score column', () => {
+    const cards = structuredCards('last 2 matches?', result)
+    const tiles = cards.find((c) => c.kind === 'tiles')
+    expect(tiles.tiles).toEqual([
+      { label: 'MATCHES', value: '2', tone: undefined },
+      { label: 'KILLS', value: '7', tone: undefined },
+      { label: 'DEATHS', value: '5', tone: undefined },
+      { label: 'K/D', value: '1.40', tone: undefined },
+    ])
+    const table = cards.find((c) => c.kind === 'table')
+    expect(table.columns).toEqual(['MAP', 'MODE', 'SCORE', 'KILLS', 'DEATHS', 'ACCURACY'])
+    expect(table.rows[0]).toEqual(['Border', 'QuickMatchBomb', '3–0', '1', '1', '3.6%'])
+  })
+})
+
+describe('replay_match_detail', () => {
+  const detail = {
+    match_id: 'a', played_at: '2026-07-11', map: 'Border', mode: 'QuickMatchBomb',
+    blue_score: 3, orange_score: 0,
+    rounds: [
+      { round_number: 0, side: 'Attacker', operator: 'Osa', primary_weapon: 'Mk 14 EBR', secondary_weapon: 'RG15', kills: 1, deaths: 1, shots_fired: 28, shots_hit: 1, shot_accuracy_pct: 3.6, headshots: 1, headshot_pct: 100.0, is_clutch: false },
+      { round_number: 1, side: 'Defender', operator: 'Azami', primary_weapon: 'ACS12', secondary_weapon: 'D-50', kills: 0, deaths: 0, shots_fired: 0, shots_hit: 0, shot_accuracy_pct: 0.0, headshots: 0, headshot_pct: 0.0, is_clutch: false },
+      { round_number: 2, side: 'Defender', operator: 'Lesion', primary_weapon: 'T-5 SMG', secondary_weapon: 'Q-929', kills: 0, deaths: 0, shots_fired: 0, shots_hit: 0, shot_accuracy_pct: 0.0, headshots: 0, headshot_pct: 0.0, is_clutch: false },
+    ],
+    engagements: [
+      { round_number: 0, player_a: 'GreasyJam', player_b: 'WonderWaffles16', first_shooter: 'GreasyJam', winner: 'GreasyJam', outcome: 'shooter_won_no_return_fire', is_trade: false },
+      { round_number: 0, player_a: 'xXnice_NinjaXx', player_b: 'GreasyJam', first_shooter: 'xXnice_NinjaXx', winner: 'xXnice_NinjaXx', outcome: 'shooter_won_after_return_fire', is_trade: false },
+    ],
+    play_by_play: ['GreasyJam eliminated WonderWaffles16', 'xXnice_NinjaXx eliminated GreasyJam'],
+  }
+  const result = { source: 'replay_match_detail', rows: [], match_detail: detail, error: null }
+
+  it('emits headline tiles without a W/L claim', () => {
+    const cards = structuredCards('how did I do?', result)
+    const headline = cards[0]
+    expect(headline.kind).toBe('tiles')
+    expect(headline.title).toBe('BORDER · QUICKMATCHBOMB')
+    expect(headline.tiles).toEqual([
+      { label: 'FINAL', value: '3–0', tone: undefined },
+      { label: 'K/D', value: '1/1', tone: undefined },
+      { label: 'ACCURACY', value: '3.6%', tone: undefined },
+      { label: 'CLUTCHES', value: '0', tone: undefined },
+    ])
+  })
+  it('emits grouped per-round kills-vs-deaths bars with 1-based labels', () => {
+    const cards = structuredCards('how did I do?', result)
+    const bars = cards.find((c) => c.kind === 'bars')
+    expect(bars.x).toEqual(['R1', 'R2', 'R3'])
+    expect(bars.series).toEqual([
+      { name: 'Kills', values: [1, 0, 0] },
+      { name: 'Deaths', values: [1, 0, 0] },
+    ])
+  })
+  it('emits engagement-outcome tiles', () => {
+    const cards = structuredCards('how did I do?', result)
+    const outcomes = cards.filter((c) => c.kind === 'tiles')[1]
+    expect(outcomes.title).toBe('ENGAGEMENT OUTCOMES')
+    expect(outcomes.tiles).toEqual([
+      { label: 'SHOOTER WON NO RETURN FIRE', value: '1', tone: undefined },
+      { label: 'SHOOTER WON AFTER RETURN FIRE', value: '1', tone: undefined },
+    ])
+  })
+  it('emits a 1-based round-detail table', () => {
+    const cards = structuredCards('how did I do?', result)
+    const table = cards.find((c) => c.kind === 'table')
+    expect(table.columns).toEqual(['ROUND', 'SIDE', 'OPERATOR', 'WEAPON', 'K/D', 'HS%', 'ACC%', 'CLUTCH'])
+    expect(table.rows[0]).toEqual(['R1', 'ATK', 'Osa', 'Mk 14 EBR', '1/1', '100%', '3.6%', '—'])
+    expect(table.rows[1]).toEqual(['R2', 'DEF', 'Azami', 'ACS12', '0/0', '0%', '0%', '—'])
+  })
+  it('emits a flat play-by-play feed', () => {
+    const cards = structuredCards('how did I do?', result)
+    const feed = cards.find((c) => c.kind === 'feed')
+    expect(feed.title).toBe('PLAY-BY-PLAY')
+    expect(feed.items).toEqual(detail.play_by_play)
+  })
+  it('skips the feed card when play_by_play is empty, keeps the rest', () => {
+    const bare = { ...detail, play_by_play: [] }
+    const cards = structuredCards('q', { ...result, match_detail: bare })
+    expect(cards.find((c) => c.kind === 'feed')).toBeUndefined()
+    expect(cards.find((c) => c.kind === 'table')).toBeDefined()
+  })
+})
