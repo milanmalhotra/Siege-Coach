@@ -62,7 +62,7 @@ Dispatch key: `result.source`, refined by `result.live_meta.stat_type` for `live
 | `live / stats` | `rank` card per playlist row + `tiles` row (K/D, kills, deaths, W/L when present) |
 | `live / account_info` | `tiles` (level, XP, profile fields) |
 | `live / playtime` | `tiles` (total + per-mode hours) |
-| `live / operator_stats` | `bars` (metric priority: K/D, then win-rate if K/D absent — the descriptor's ordered-metric-fields mechanism) + `table` |
+| `live / operator_stats` | `bars`, question-aware metric selection (below) + `table` |
 | `live / season_history` | `line` (K/D and RP across seasons, x = season) + `table` (season, rank, KD, WR — r6data Seasons-tab pattern) |
 | `live / ban_status` | `tiles` (status text tile, no chart) |
 | `live / evaluation` (`result.scores`) | `radar` per side (existing behavior, minus the gauges copy) |
@@ -70,6 +70,13 @@ Dispatch key: `result.source`, refined by `result.live_meta.stat_type` for `live
 | `replay_match_detail` | 5 cards, all client-side from the existing payload: ① headline `tiles` (result/score, personal K-D, accuracy, clutch count — computed from `rounds`), ② `bars` per-round kills vs deaths, ③ `tiles` engagement-outcome counts (reduce over `engagements[].outcome`), ④ `table` round detail (round, side, operator, weapon, K/D, HS%, accuracy, clutch), ⑤ `feed` play-by-play |
 | `sql` (historical) | tightened fallback heuristic (below) |
 | `out_of_scope` / `error` | no viz (unchanged) |
+
+**Question-aware metric selection (operator_stats):** K/D and win rate are independent stats,
+not substitutes — which one gets charted depends on the question, which `answerToVizSpec()`
+already receives. A deterministic keyword matcher (no LLM call): question mentions K/D or
+kills → K/D bars; mentions win rate / wins → win-rate bars; mentions both or neither ("who's
+my best operator?") → **both** bar cards. The `table` card always carries the full stat set
+regardless.
 
 Mechanical rules:
 
@@ -111,6 +118,8 @@ Replaces `rowCards()`'s current logic:
   dropping in truncation; missing-field card skipping; all-cards-skip → fallback.
 - The RP→tier map gets boundary-value tests (division edges, top/bottom of the ladder,
   legacy-MMR rows if present).
+- The operator_stats question-keyword matcher gets its own cases: K/D-phrased, win-rate-phrased,
+  both, neither (→ both cards), and case/punctuation variants ("k/d", "KD", "win rate", "winrate").
 - ECharts wrapper components get no unit tests; verification is visual against the running app
   using the same four questions exercised in the #57 session (last-match, rank/K-D,
   improvement-trend, operator comparison).
