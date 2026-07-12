@@ -1,10 +1,8 @@
+import { prettyLabel } from './vizFormat.js'
+
 const MAX_TITLE = 60
 const MAX_TABLE_COLS = 6
 const MAX_TABLE_ROWS = 8
-
-function prettyLabel(key) {
-  return key.replaceAll('_', ' ').toUpperCase()
-}
 
 function clamp(n) {
   return Math.min(100, Math.max(0, n))
