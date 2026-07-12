@@ -17,15 +17,13 @@ describe('answerToVizSpec', () => {
     expect(answerToVizSpec('q', { source: 'out_of_scope', rows: [], error: 'x' })).toBeNull()
   })
 
-  it('maps a single evaluation to radar + gauges', () => {
+  it('maps a single evaluation to a radar card only', () => {
     const spec = answerToVizSpec('rate my Ace', {
       scores: flatScore, explanation: 'x', error: null, source: 'live' })
-    expect(spec.title).toBe('VISUALS — “RATE MY ACE”')
+    expect(spec.cards).toHaveLength(1)
     expect(spec.cards[0]).toMatchObject({
       kind: 'radar', title: 'IMPACT SCORE — ACE', total: 72.5 })
     expect(spec.cards[0].axes[0]).toEqual({ label: 'WIN RATE', value: 61.0 })
-    expect(spec.cards[1].kind).toBe('gauges')
-    expect(spec.cards[1].tiles).toHaveLength(3)
   })
 
   it('maps a dual evaluation to two radars and no gauges', () => {
