@@ -139,7 +139,11 @@ function seasonHistoryCards(question, result) {
       series,
     })
   }
-  cards.push(descriptorTable(rows, [
+  const tableRows = rows.map((r) => ({
+    ...r,
+    kd_ratio: r.kd_ratio != null ? Math.round(r.kd_ratio * 100) / 100 : r.kd_ratio,
+  }))
+  cards.push(descriptorTable(tableRows, [
     'season_name', 'playlist', 'kd_ratio', 'rank_points', 'matches_won', 'matches_lost',
   ]))
   return cards

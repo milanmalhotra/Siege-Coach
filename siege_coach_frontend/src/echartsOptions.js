@@ -40,8 +40,10 @@ function radarOption(card, palette) {
 }
 
 function barsRowsOption(card, palette) {
+  const base = baseGrid(palette)
   return {
-    ...baseGrid(palette),
+    ...base,
+    grid: { ...base.grid, right: 40 },
     xAxis: { type: 'value', axisLabel: axisText(palette),
       splitLine: { lineStyle: { color: palette.border } } },
     yAxis: { type: 'category', data: card.rows.map((r) => r.label),
