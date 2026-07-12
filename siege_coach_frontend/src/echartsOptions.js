@@ -17,6 +17,12 @@ function baseGrid(palette) {
 
 function radarOption(card, palette) {
   return {
+    title: {
+      text: String(card.total),
+      right: 8,
+      top: 0,
+      textStyle: { color: palette.accent, fontSize: 22, fontWeight: 700, fontFamily: 'Rajdhani, sans-serif' },
+    },
     tooltip: { backgroundColor: palette.panel, borderColor: palette.border,
       textStyle: { color: palette.text } },
     radar: {

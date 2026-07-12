@@ -456,30 +456,6 @@
   margin: 0 0 12px;
 }
 
-/* Radar */
-
-.radar-chart {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.radar-total {
-  font-weight: 700;
-  font-size: 44px;
-  color: var(--accent);
-  margin: 0 0 8px;
-  text-transform: none;
-}
-
-.radar-label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 1px;
-  fill: var(--text-dim);
-  text-transform: uppercase;
-}
-
 /* Table */
 
 .data-table {

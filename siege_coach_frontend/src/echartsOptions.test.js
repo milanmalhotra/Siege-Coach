@@ -20,6 +20,15 @@ describe('buildOption', () => {
     expect(opt.tooltip).toBeDefined()
   })
 
+  it('radar: renders the Impact Score total as a title in the accent color', () => {
+    const opt = buildOption({
+      kind: 'radar', title: 'X', total: 72,
+      axes: [{ label: 'WIN RATE', value: 61 }, { label: 'KD', value: 70 }],
+    }, palette)
+    expect(opt.title.text).toBe('72')
+    expect(opt.title.textStyle.color).toBe(palette.accent)
+  })
+
   it('bars rows-variant: horizontal, category y-axis reversed so #1 is on top', () => {
     const opt = buildOption({
       kind: 'bars', title: 'K/D',
