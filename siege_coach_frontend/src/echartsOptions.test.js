@@ -31,6 +31,14 @@ describe('buildOption', () => {
     expect(opt.series[0].data).toEqual([1.5, 1.06])
   })
 
+  it('bars rows-variant: widens the right grid padding so value labels do not clip', () => {
+    const opt = buildOption({
+      kind: 'bars', title: 'K/D',
+      rows: [{ label: 'Kaid', value: 1.5, display: '1.5' }, { label: 'Osa', value: 1.06, display: '1.06' }],
+    }, palette)
+    expect(opt.grid.right).toBe(40)
+  })
+
   it('bars grouped-variant: vertical, one series per name, kills green deaths red', () => {
     const opt = buildOption({
       kind: 'bars', title: 'KILLS VS DEATHS BY ROUND',
@@ -42,6 +50,16 @@ describe('buildOption', () => {
     expect(opt.series.map((s) => s.name)).toEqual(['Kills', 'Deaths'])
     expect(opt.series[0].itemStyle.color).toBe(palette.good)
     expect(opt.series[1].itemStyle.color).toBe(palette.bad)
+  })
+
+  it('bars grouped-variant: keeps the base grid right padding', () => {
+    const opt = buildOption({
+      kind: 'bars', title: 'KILLS VS DEATHS BY ROUND',
+      x: ['R1', 'R2'], series: [
+        { name: 'Kills', values: [1, 0] }, { name: 'Deaths', values: [1, 0] },
+      ],
+    }, palette)
+    expect(opt.grid.right).toBe(8)
   })
 
   it('line: one y-axis per series (dual-axis for K/D vs RP scales)', () => {

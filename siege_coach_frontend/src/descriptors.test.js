@@ -157,7 +157,7 @@ describe('live:operator_stats', () => {
 
 describe('live:season_history', () => {
   const rows = [
-    { season: 30, season_name: 'Daybreak', playlist: 'ranked', matches_played: 91, matches_won: 54, matches_lost: 37, kd_ratio: 1.21, rank_points: 3600, max_rank_points: 3903 },
+    { season: 30, season_name: 'Daybreak', playlist: 'ranked', matches_played: 91, matches_won: 54, matches_lost: 37, kd_ratio: 1.2096317288453257, rank_points: 3600, max_rank_points: 3903 },
     { season: 29, season_name: 'Prep Phase', playlist: 'ranked', matches_played: 13, matches_won: 6, matches_lost: 7, kd_ratio: 1.02, rank_points: 1500, max_rank_points: 1625 },
   ]
   const result = { source: 'live', rows, error: null, live_meta: { stat_type: 'season_history' } }
@@ -167,11 +167,22 @@ describe('live:season_history', () => {
     const line = cards.find((c) => c.kind === 'line')
     expect(line.x).toEqual(['Prep Phase', 'Daybreak'])
     expect(line.series).toEqual([
-      { name: 'K/D', values: [1.02, 1.21] },
+      { name: 'K/D', values: [1.02, 1.2096317288453257] },
       { name: 'RP', values: [1500, 3600] },
     ])
     const table = cards.find((c) => c.kind === 'table')
     expect(table.columns).toEqual(['SEASON NAME', 'PLAYLIST', 'KD RATIO', 'RANK POINTS', 'MATCHES WON', 'MATCHES LOST'])
+  })
+
+  it('rounds kd_ratio to 2 decimals in the table without touching the line series', () => {
+    const cards = structuredCards('am I improving?', result)
+    const line = cards.find((c) => c.kind === 'line')
+    expect(line.series[0].values).toEqual([1.02, 1.2096317288453257])
+    const table = cards.find((c) => c.kind === 'table')
+    // rows are in the same (sorted-ascending-by-season) order as the line's x axis:
+    // index 0 = Prep Phase (kd_ratio 1.02), index 1 = Daybreak (kd_ratio 1.2096317288453257 -> '1.21')
+    expect(table.rows[1][2]).toBe('1.21')
+    expect(table.rows[0][2]).toBe('1.02')
   })
 })
 
