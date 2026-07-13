@@ -183,9 +183,10 @@ def test_derive_operator_round_stats_headshot_pct_none_when_no_hits():
 
 
 def test_derive_operator_round_stats_headshot_dedup_does_not_corrupt_kills():
-    # Regression guard for the bug caught during planning: a shot's DBNO/kill-confirmation
-    # duplicate entries disagree on isKill (by design) but agree on headshot. If headshot
-    # tracking were ever merged into the same dict as the kills dedup, this would break.
+    # Regression guard: headshot counting is keyed on deduped hit identity (a shot's
+    # DBNO/kill-confirmation duplicate entries disagree on isKill by design but agree on
+    # headshot), while kills/deaths are derived independently from gameEvents. This guards
+    # against headshot dedup logic ever bleeding into and corrupting the kill/death counts.
     round0 = _load_round0()
     rows = replay_ingest.derive_operator_round_stats(round0)
     by_username = {r["username"]: r for r in rows}
@@ -762,6 +763,54 @@ def test_get_coaching_signals_weakest_map_none_when_no_map_meets_minimum_rounds(
         result = replay_ingest.get_coaching_signals("ScatteredUser")
 
         assert result["weakest_map"] is None
+    finally:
+        _cleanup_coaching_test_rows(db_conn, match_ids)
+
+
+def test_get_coaching_signals_first_shooter_win_rate_excludes_unknown_first_shooter(db_conn):
+    # Regression guard for the honesty-guard bug (issue #58 follow-up): engagements whose
+    # first_shooter is NULL (shot telemetry provably missing for the killer) must land in
+    # NEITHER the first_shooter nor not_first_shooter bucket -- an unknown must never be
+    # silently counted as "did not fire first". This mirrors
+    # test_get_coaching_signals_full_happy_path_all_signals_present's engagement setup exactly,
+    # then adds NULL-first_shooter engagements (some the user wins, some they lose) and asserts
+    # the win rates/counts are IDENTICAL to the happy-path result.
+    match_ids = [f"coach-unknown-fs-{i}" for i in range(10)]
+    try:
+        for i in range(6):
+            _insert_replay_match(db_conn, match_ids[i], f"2026-06-{i + 1:02d}", "Bank")
+            _insert_round_stat(db_conn, match_ids[i], COACH_USERNAME, "Attacker", 25.0)
+        for i in range(6, 10):
+            _insert_replay_match(db_conn, match_ids[i], f"2026-06-{i + 1:02d}", "Oregon")
+            _insert_round_stat(db_conn, match_ids[i], COACH_USERNAME, "Defender", 25.0)
+
+        # 5 engagements where CoachTestUser fired first (4 wins, 1 loss -> 80% win rate).
+        _insert_engagement(db_conn, match_ids[0], COACH_USERNAME, "Bot1", COACH_USERNAME, COACH_USERNAME)
+        _insert_engagement(db_conn, match_ids[0], COACH_USERNAME, "Bot2", COACH_USERNAME, COACH_USERNAME)
+        _insert_engagement(db_conn, match_ids[0], COACH_USERNAME, "Bot3", COACH_USERNAME, COACH_USERNAME)
+        _insert_engagement(db_conn, match_ids[0], COACH_USERNAME, "Bot4", COACH_USERNAME, COACH_USERNAME)
+        _insert_engagement(db_conn, match_ids[0], "Bot5", COACH_USERNAME, COACH_USERNAME, "Bot5")
+        # 5 engagements where CoachTestUser did NOT fire first (1 win, 4 losses -> 20% win rate).
+        _insert_engagement(db_conn, match_ids[0], "Bot6", COACH_USERNAME, "Bot6", "Bot6")
+        _insert_engagement(db_conn, match_ids[0], "Bot7", COACH_USERNAME, "Bot7", "Bot7")
+        _insert_engagement(db_conn, match_ids[0], "Bot8", COACH_USERNAME, "Bot8", "Bot8")
+        _insert_engagement(db_conn, match_ids[0], "Bot9", COACH_USERNAME, "Bot9", "Bot9")
+        _insert_engagement(db_conn, match_ids[0], COACH_USERNAME, "Bot10", "Bot10", COACH_USERNAME)
+
+        # Extra engagements with first_shooter == NULL (unknown -- shot telemetry provably
+        # missing for the killer, honesty guard from issue #58). These involve the user both
+        # as winner and as loser, and must not shift either bucket's counts or win rates.
+        _insert_engagement(db_conn, match_ids[0], COACH_USERNAME, "BotU1", None, COACH_USERNAME)
+        _insert_engagement(db_conn, match_ids[0], COACH_USERNAME, "BotU2", None, "BotU2")
+        _insert_engagement(db_conn, match_ids[0], "BotU3", COACH_USERNAME, None, COACH_USERNAME)
+        _insert_engagement(db_conn, match_ids[0], "BotU4", COACH_USERNAME, None, "BotU4")
+
+        result = replay_ingest.get_coaching_signals(COACH_USERNAME)
+
+        assert result["first_shooter_win_rate"] == {
+            "first_shooter": {"win_rate": 80.0, "engagements": 5},
+            "not_first_shooter": {"win_rate": 20.0, "engagements": 5},
+        }
     finally:
         _cleanup_coaching_test_rows(db_conn, match_ids)
 

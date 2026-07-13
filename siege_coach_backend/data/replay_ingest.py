@@ -600,8 +600,12 @@ def get_coaching_signals(username: str) -> Optional[dict]:
             first_shooter_wins = first_shooter_total = 0
             not_first_shooter_wins = not_first_shooter_total = 0
             for player_a, player_b, first_shooter, winner in cur.fetchall():
+                if first_shooter is None:
+                    # Unknown -- shot telemetry provably missing for the killer (honesty guard,
+                    # issue #58). Must land in NEITHER bucket, not be treated as "not first".
+                    continue
                 won = winner is not None and winner.lower() == username.lower()
-                was_first = first_shooter is not None and first_shooter.lower() == username.lower()
+                was_first = first_shooter.lower() == username.lower()
                 if was_first:
                     first_shooter_total += 1
                     if won:
