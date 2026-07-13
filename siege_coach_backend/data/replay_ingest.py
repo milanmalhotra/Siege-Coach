@@ -181,56 +181,62 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
 def derive_engagements(round_data: dict, window_secs: float = ENGAGEMENT_WINDOW_SECS) -> List[dict]:
     """
     Given one round's raw dict, returns one row per kill: {"player_a" (shooter), "player_b"
-    (victim), "first_shooter", "winner", "outcome", "is_trade"}. "is_trade" is always False
-    this pass -- see GitHub issue #23.
+    (victim), "first_shooter", "winner", "outcome", "headshot", "is_trade"}. Kills enumerate
+    from analysis.gameEvents -- the complete kill record (issue #58) -- not analysis.hits.
+    "headshot" comes straight off the kill event's flag. "is_trade" is always False this
+    pass -- see GitHub issue #23.
     "first_shooter" is a DERIVED HEURISTIC, not a value r6data provides directly: it compares
-    both players' shot timestamps in the window_secs before the killing shot and picks
-    whichever fired first. If the victim has no shots in that window at all, the shooter is
-    considered first (no return fire detected). Only validated against the one fixture match
-    used in this file's tests so far -- treat as approximate, not authoritative.
+    both players' shot timestamps in the window_secs before the kill event's timeSecs and
+    picks whichever fired first. Honesty guard: a shooter with a kill but ZERO shots rows in
+    the round provably has missing shot telemetry (issue #58) -- the heuristic would emit a
+    false "shooter_won_no_return_fire", so first_shooter and outcome are None for those kills
+    instead. (A victim's missing telemetry is not detectable the same way; the heuristic
+    stays approximate, as it always was.)
     "outcome" always describes the winner's (player_a's) side of the engagement, and is one of:
     "shooter_won_no_return_fire" (victim never fired), "shooter_won_after_return_fire" (shooter
     fired first, victim got a shot back before dying), or "shooter_won_despite_taking_first_shot"
     (victim fired first / got the drop, shooter still won the trade).
     """
     analysis = round_data["analysis"]
-    players = {p["playerIndex"]: p["username"] for p in analysis["players"]}
+    idx_to_name = {p["playerIndex"]: p["username"] for p in analysis["players"]}
 
-    shots_by_player = {}
+    shots_by_name = {}
     for s in analysis["shots"]:
-        shots_by_player.setdefault(s["playerIndex"], []).append(s["timeInSeconds"])
-
-    distinct_kills = {
-        (h["shooterIndex"], h["victimIndex"], h["shotTimeSecs"])
-        for h in analysis["hits"] if h["isKill"]
-    }
+        shots_by_name.setdefault(idx_to_name[s["playerIndex"]], []).append(s["timeInSeconds"])
 
     engagements = []
-    for shooter_idx, victim_idx, shot_time in distinct_kills:
-        window_start = shot_time - window_secs
-        shooter_shots = [t for t in shots_by_player.get(shooter_idx, []) if window_start <= t <= shot_time]
-        victim_shots = [t for t in shots_by_player.get(victim_idx, []) if window_start <= t <= shot_time]
+    for event in _parse_kill_events(analysis):
+        killer, victim, kill_time = event["killer"], event["victim"], event["time_secs"]
 
-        shooter_first_shot = min(shooter_shots) if shooter_shots else shot_time
-        victim_first_shot = min(victim_shots) if victim_shots else None
-
-        if victim_first_shot is not None:
-            if victim_first_shot < shooter_first_shot:
-                first_shooter = players[victim_idx]
-                outcome = "shooter_won_despite_taking_first_shot"
-            else:
-                first_shooter = players[shooter_idx]
-                outcome = "shooter_won_after_return_fire"
+        if not shots_by_name.get(killer):
+            first_shooter = None
+            outcome = None
         else:
-            outcome = "shooter_won_no_return_fire"
-            first_shooter = players[shooter_idx]
+            window_start = kill_time - window_secs
+            killer_shots = [t for t in shots_by_name[killer] if window_start <= t <= kill_time]
+            victim_shots = [t for t in shots_by_name.get(victim, []) if window_start <= t <= kill_time]
+
+            killer_first_shot = min(killer_shots) if killer_shots else kill_time
+            victim_first_shot = min(victim_shots) if victim_shots else None
+
+            if victim_first_shot is not None:
+                if victim_first_shot < killer_first_shot:
+                    first_shooter = victim
+                    outcome = "shooter_won_despite_taking_first_shot"
+                else:
+                    first_shooter = killer
+                    outcome = "shooter_won_after_return_fire"
+            else:
+                first_shooter = killer
+                outcome = "shooter_won_no_return_fire"
 
         engagements.append({
-            "player_a": players[shooter_idx],
-            "player_b": players[victim_idx],
+            "player_a": killer,
+            "player_b": victim,
             "first_shooter": first_shooter,
-            "winner": players[shooter_idx],
+            "winner": killer,
             "outcome": outcome,
+            "headshot": event["headshot"],
             "is_trade": False,
         })
     return engagements
