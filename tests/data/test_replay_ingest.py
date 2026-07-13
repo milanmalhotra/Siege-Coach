@@ -240,8 +240,8 @@ RETURN_FIRE_ROUND = {
             {"playerIndex": 1, "timeInSeconds": 2.0},
             {"playerIndex": 0, "timeInSeconds": 3.0},
         ],
-        "hits": [
-            {"shooterIndex": 0, "victimIndex": 1, "shotTimeSecs": 3.0, "isKill": True, "headshot": False},
+        "gameEvents": [
+            {"type": "kill", "timeSecs": 3.0, "text": "Shooter killed Victim", "headshot": False},
         ],
     }
 }
@@ -259,7 +259,8 @@ def test_derive_engagements_outcome_when_shooter_shoots_first_and_takes_return_f
 def test_derive_engagements_returns_one_row_per_kill():
     round0 = _load_round0()
     engagements = replay_ingest.derive_engagements(round0)
-    assert len(engagements) == 3
+    # 5 kills in round 0 per gameEvents/deathTimings; hits-based counting only ever saw 3 (#58).
+    assert len(engagements) == 5
 
 
 def test_derive_engagements_is_trade_always_false_this_pass():
@@ -268,7 +269,45 @@ def test_derive_engagements_is_trade_always_false_this_pass():
     round0 = _load_round0()
     engagements = replay_ingest.derive_engagements(round0)
     assert all(e["is_trade"] is False for e in engagements)
-    assert len(engagements) == 3
+    assert len(engagements) == 5
+
+
+def test_derive_engagements_covers_kills_invisible_to_hits():
+    # Xquiset's kill has no isKill hits row at all -- it exists only in gameEvents (#58).
+    round0 = _load_round0()
+    engagements = replay_ingest.derive_engagements(round0)
+    match = next(e for e in engagements if e["player_a"] == "Xquiset")
+    assert match["player_b"] == "Maximusbman1"
+    assert match["winner"] == "Xquiset"
+    assert match["first_shooter"] == "Xquiset"
+    assert match["outcome"] == "shooter_won_no_return_fire"
+    assert match["headshot"] is True
+
+
+def test_derive_engagements_nulls_heuristic_when_shooter_telemetry_missing():
+    # Alpha11719 got a kill but has zero shots rows: the first-shooter heuristic would emit a
+    # false "shooter_won_no_return_fire", so both heuristic fields are None instead. The kill
+    # itself is still fully credited.
+    round0 = _load_round0()
+    engagements = replay_ingest.derive_engagements(round0)
+    match = next(e for e in engagements if e["player_a"] == "Alpha11719")
+    assert match["player_b"] == "Brother_Clutch"
+    assert match["winner"] == "Alpha11719"
+    assert match["first_shooter"] is None
+    assert match["outcome"] is None
+    assert match["headshot"] is False
+
+
+def test_derive_engagements_headshot_flag_from_game_events():
+    round0 = _load_round0()
+    engagements = replay_ingest.derive_engagements(round0)
+    match = next(e for e in engagements if e["player_b"] == "chibbing.npc")
+    assert match["headshot"] is True
+
+
+def test_derive_engagements_skips_unparseable_kill_events():
+    # Reuses MALFORMED_KILL_EVENTS_ROUND from the round-stats tests above.
+    assert replay_ingest.derive_engagements(MALFORMED_KILL_EVENTS_ROUND) == []
 
 
 def test_scan_match_folders_finds_match_directories_only(tmp_path):
@@ -373,7 +412,7 @@ def test_ingest_one_folder_persists_derived_rows_for_real(tmp_path, monkeypatch,
         cur.execute(
             "SELECT count(*) FROM replay_engagements WHERE match_id = %s", (TEST_MATCH_ID,)
         )
-        assert cur.fetchone()[0] == 3
+        assert cur.fetchone()[0] == 5  # was 3: gameEvents sees all round-0 kills (#58)
     finally:
         _cleanup_test_rows(db_conn, folder.name)
 
