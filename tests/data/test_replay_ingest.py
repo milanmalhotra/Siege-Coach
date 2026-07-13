@@ -1291,3 +1291,117 @@ def test_get_match_detail_skips_kill_events_missing_text(db_conn):
         cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
         cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
         db_conn.commit()
+
+
+# The tests below exercise rederive_stored_matches() (issue #58 backfill) against the REAL
+# local Postgres, reusing the db_conn fixture. Own match IDs; always restricted via the
+# match_ids parameter so the tests never touch real ingested matches.
+
+REDERIVE_ID = "test-rederive-1"
+REDERIVE_NORAW_ID = "test-rederive-noraw"
+REDERIVE_BAD_ID = "test-rederive-bad"
+
+
+def _cleanup_rederive_rows(conn, match_ids):
+    cur = conn.cursor()
+    cur.execute("DELETE FROM replay_engagements WHERE match_id = ANY(%s)", (match_ids,))
+    cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = ANY(%s)", (match_ids,))
+    cur.execute("DELETE FROM replay_matches WHERE match_id = ANY(%s)", (match_ids,))
+    conn.commit()
+
+
+def _insert_match_with_raw(conn, match_id, raw_response):
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count, raw_response)
+        VALUES (%s, '2026-01-01T00:00:00Z', 'Theme Park', 'QuickMatchBomb', 1, %s)
+        """,
+        (match_id, psycopg2.extras.Json(raw_response) if raw_response is not None else None),
+    )
+    # A deliberately-stale derived row, as written by the old hits-based derivation.
+    cur.execute(
+        """
+        INSERT INTO replay_operator_round_stats
+            (match_id, round_number, username, operator, side, shots_fired, shots_hit, kills, deaths)
+        VALUES (%s, 0, 'GreasyJam', 'Osa', 'Attacker', 109, 3, 1, 0)
+        """,
+        (match_id,),
+    )
+    conn.commit()
+
+
+def test_rederive_stored_matches_replaces_stale_rows(db_conn):
+    _cleanup_rederive_rows(db_conn, [REDERIVE_ID])
+    round0 = _load_round0()
+    _insert_match_with_raw(db_conn, REDERIVE_ID, {"matchID": REDERIVE_ID, "rounds": [round0]})
+    try:
+        summary = replay_ingest.rederive_stored_matches(match_ids=[REDERIVE_ID])
+
+        assert summary == {"rederived": 1, "skipped_no_raw": 0, "failed": 0}
+
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT kills FROM replay_operator_round_stats WHERE match_id = %s AND username = %s",
+            (REDERIVE_ID, "GreasyJam"),
+        )
+        assert cur.fetchone() == (3,)  # stale row (kills=1) fully replaced
+
+        cur.execute(
+            "SELECT shots_fired, kills FROM replay_operator_round_stats "
+            "WHERE match_id = %s AND username = %s",
+            (REDERIVE_ID, "Alpha11719"),
+        )
+        assert cur.fetchone() == (None, 1)  # gameEvents kill + telemetry-guard NULL
+
+        cur.execute("SELECT count(*) FROM replay_engagements WHERE match_id = %s", (REDERIVE_ID,))
+        assert cur.fetchone()[0] == 5
+
+        cur.execute("SELECT parser_version FROM replay_matches WHERE match_id = %s", (REDERIVE_ID,))
+        assert cur.fetchone() == ("r6-parser-1.0.0",)
+    finally:
+        _cleanup_rederive_rows(db_conn, [REDERIVE_ID])
+
+
+def test_rederive_stored_matches_skips_null_raw_response(db_conn):
+    _cleanup_rederive_rows(db_conn, [REDERIVE_NORAW_ID])
+    _insert_match_with_raw(db_conn, REDERIVE_NORAW_ID, None)
+    try:
+        summary = replay_ingest.rederive_stored_matches(match_ids=[REDERIVE_NORAW_ID])
+
+        assert summary == {"rederived": 0, "skipped_no_raw": 1, "failed": 0}
+
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT kills FROM replay_operator_round_stats WHERE match_id = %s AND username = %s",
+            (REDERIVE_NORAW_ID, "GreasyJam"),
+        )
+        assert cur.fetchone() == (1,)  # untouched: nothing to re-derive from
+    finally:
+        _cleanup_rederive_rows(db_conn, [REDERIVE_NORAW_ID])
+
+
+def test_rederive_stored_matches_isolates_per_match_failures(db_conn):
+    ids = [REDERIVE_BAD_ID, REDERIVE_ID]
+    _cleanup_rederive_rows(db_conn, ids)
+    round0 = _load_round0()
+    # "rounds" entries missing "analysis" -> derivation raises for this match only.
+    _insert_match_with_raw(db_conn, REDERIVE_BAD_ID, {"matchID": REDERIVE_BAD_ID, "rounds": [{}]})
+    _insert_match_with_raw(db_conn, REDERIVE_ID, {"matchID": REDERIVE_ID, "rounds": [round0]})
+    try:
+        summary = replay_ingest.rederive_stored_matches(match_ids=ids)
+
+        assert summary == {"rederived": 1, "skipped_no_raw": 0, "failed": 1}
+
+        cur = db_conn.cursor()
+        # The bad match rolled back atomically: its stale row survives.
+        cur.execute(
+            "SELECT kills FROM replay_operator_round_stats WHERE match_id = %s AND username = %s",
+            (REDERIVE_BAD_ID, "GreasyJam"),
+        )
+        assert cur.fetchone() == (1,)
+        # The good match was still corrected.
+        cur.execute("SELECT count(*) FROM replay_engagements WHERE match_id = %s", (REDERIVE_ID,))
+        assert cur.fetchone()[0] == 5
+    finally:
+        _cleanup_rederive_rows(db_conn, ids)
