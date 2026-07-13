@@ -394,19 +394,19 @@
     "notes": "v3.18: 'last N matches' must route to local replay data (source assertion), return exactly 3 rows (--seed writes expected_row_count), and match the view's ground truth. Rows come straight from get_match_history() with no LLM shaping, so exact matching is safe.",
     "expected_answer": [
       {
-        "map": "Theme Park",
-        "kills": 0,
+        "map": "Tower",
+        "kills": 4,
+        "deaths": 3
+      },
+      {
+        "map": "Coastline",
+        "kills": 7,
         "deaths": 0
       },
       {
-        "map": "Consulate",
-        "kills": 1,
-        "deaths": 1
-      },
-      {
-        "map": "Fortress",
-        "kills": 2,
-        "deaths": 0
+        "map": "Oregon",
+        "kills": 7,
+        "deaths": 5
       }
     ],
     "expected_row_count": 3
@@ -421,6 +421,41 @@
     "seed_sql": "SELECT map, kills, deaths FROM replay_match_player_summary WHERE LOWER(username) = LOWER('GreasyJam') AND mode ILIKE '%quick%' ORDER BY played_at DESC",
     "notes": "v3.18 mode filter. Uses quick-match (matches the DB's 'QuickMatchBomb' mode label via MODE_PATTERNS['quick-match'] = '%quick%') instead of the spec's 'ranked' example -- the local DB has no ranked-mode replays, which would seed empty ground truth. If the router extracts a spurious match_count from this phrasing, the row-count check fails; adjust phrasing once if needed and note it.",
     "expected_answer": [
+      {
+        "map": "Tower",
+        "kills": 4,
+        "deaths": 3
+      },
+      {
+        "map": "Nighthaven Labs (Y10)",
+        "kills": 8,
+        "deaths": 2
+      },
+      {
+        "map": "Lair (Y10)",
+        "kills": 1,
+        "deaths": 4
+      },
+      {
+        "map": "Border (Y10)",
+        "kills": 4,
+        "deaths": 1
+      },
+      {
+        "map": "Border (Y10)",
+        "kills": 4,
+        "deaths": 4
+      },
+      {
+        "map": "Oregon",
+        "kills": 2,
+        "deaths": 1
+      },
+      {
+        "map": "Bank (Y10)",
+        "kills": 0,
+        "deaths": 4
+      },
       {
         "map": "Theme Park",
         "kills": 0,
@@ -567,7 +602,7 @@
         "deaths": 1
       }
     ],
-    "expected_row_count": 29
+    "expected_row_count": 36
   },
   {
     "id": "live_match_history_all",
@@ -579,6 +614,76 @@
     "seed_sql": "SELECT map, kills, deaths FROM replay_match_player_summary WHERE LOWER(username) = LOWER('GreasyJam') ORDER BY played_at DESC",
     "notes": "v3.18: no N named -> all ingested matches for the player (12 at seeding time; --seed keeps the count current).",
     "expected_answer": [
+      {
+        "map": "Tower",
+        "kills": 4,
+        "deaths": 3
+      },
+      {
+        "map": "Coastline",
+        "kills": 7,
+        "deaths": 0
+      },
+      {
+        "map": "Oregon",
+        "kills": 7,
+        "deaths": 5
+      },
+      {
+        "map": "Border (Y10)",
+        "kills": 5,
+        "deaths": 5
+      },
+      {
+        "map": "Nighthaven Labs (Y10)",
+        "kills": 7,
+        "deaths": 3
+      },
+      {
+        "map": "Coastline",
+        "kills": 7,
+        "deaths": 2
+      },
+      {
+        "map": "Nighthaven Labs (Y10)",
+        "kills": 8,
+        "deaths": 2
+      },
+      {
+        "map": "Lair (Y10)",
+        "kills": 1,
+        "deaths": 4
+      },
+      {
+        "map": "Border (Y10)",
+        "kills": 4,
+        "deaths": 1
+      },
+      {
+        "map": "Coastline",
+        "kills": 0,
+        "deaths": 4
+      },
+      {
+        "map": "Coastline",
+        "kills": 1,
+        "deaths": 4
+      },
+      {
+        "map": "Border (Y10)",
+        "kills": 4,
+        "deaths": 4
+      },
+      {
+        "map": "Oregon",
+        "kills": 2,
+        "deaths": 1
+      },
+      {
+        "map": "Bank (Y10)",
+        "kills": 0,
+        "deaths": 4
+      },
       {
         "map": "Theme Park",
         "kills": 0,
@@ -740,7 +845,7 @@
         "deaths": 1
       }
     ],
-    "expected_row_count": 32
+    "expected_row_count": 46
   },
   {
     "id": "live_match_history_two_players_error",
