@@ -462,6 +462,45 @@ def test_ingest_one_folder_persists_new_columns_for_real(tmp_path, monkeypatch, 
         _cleanup_test_rows(db_conn, folder.name)
 
 
+def test_ingest_one_folder_persists_parser_version_headshot_and_guard_nulls(tmp_path, monkeypatch, db_conn):
+    folder = tmp_path / "Match-test-fixture-58"
+    folder.mkdir()
+    (folder / "Match-test-fixture-58-R01.rec").write_bytes(b"fake")
+
+    round0 = _load_round0()
+    fake_response = {
+        "matchID": TEST_MATCH_ID,
+        "match": {"started_at_utc": "2026-01-01T00:00:00.000Z", "map": "Theme Park",
+                   "mode": "QuickMatchBomb", "rounds_count": 1},
+        "rounds": [round0],
+    }
+    monkeypatch.setattr(replay_ingest.live_client, "upload_replay", lambda paths: fake_response)
+
+    _cleanup_test_rows(db_conn, folder.name)
+    try:
+        replay_ingest._ingest_one_folder(db_conn, folder)
+
+        cur = db_conn.cursor()
+        cur.execute("SELECT parser_version FROM replay_matches WHERE match_id = %s", (TEST_MATCH_ID,))
+        assert cur.fetchone()[0] == "r6-parser-1.0.0"
+
+        cur.execute(
+            "SELECT headshot FROM replay_engagements WHERE match_id = %s AND player_b = %s",
+            (TEST_MATCH_ID, "chibbing.npc"),
+        )
+        assert cur.fetchone()[0] is True
+
+        # Alpha11719: 1 kill, provably-missing shot telemetry -> guard NULLs round-trip the DB.
+        cur.execute(
+            "SELECT shots_fired, shots_hit, kills FROM replay_operator_round_stats "
+            "WHERE match_id = %s AND username = %s",
+            (TEST_MATCH_ID, "Alpha11719"),
+        )
+        assert cur.fetchone() == (None, None, 1)
+    finally:
+        _cleanup_test_rows(db_conn, folder.name)
+
+
 def test_ingest_one_folder_records_failed_on_malformed_response(tmp_path, monkeypatch, db_conn):
     folder = tmp_path / "Match-test-fixture-bad"
     folder.mkdir()
