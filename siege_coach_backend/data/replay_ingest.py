@@ -267,6 +267,54 @@ def plan_ingestion(folders: List[Path], already_seen: Set[str], is_first_run: bo
     return plan
 
 
+def _extract_parser_version(response: dict) -> Optional[str]:
+    """Each round in a replay response carries a top-level "parserVersion" (e.g.
+    "r6-parser-1.0.0"). Returns the first non-empty one, logging a warning if rounds within
+    one match ever disagree (never seen in practice, but worth knowing if it starts)."""
+    versions = [r.get("parserVersion") for r in response.get("rounds", [])]
+    distinct = {v for v in versions if v}
+    if len(distinct) > 1:
+        logger.warning("mixed parserVersions within one match: %s", sorted(distinct))
+    return next((v for v in versions if v), None)
+
+
+def _insert_derived_rows(cur, match_id: str, response: dict) -> int:
+    """Derives and inserts round stats + engagements for every round in response. Returns the
+    number of replay_operator_round_stats rows inserted. Runs inside the caller's transaction
+    and raises on failure -- callers own commit/rollback. Shared by _ingest_one_folder() and
+    rederive_stored_matches() so ingestion and re-derivation can never drift apart."""
+    inserted = 0
+    for round_number, round_data in enumerate(response["rounds"]):
+        for row in derive_operator_round_stats(round_data):
+            cur.execute(
+                """
+                INSERT INTO replay_operator_round_stats
+                    (match_id, round_number, username, operator, side, shots_fired,
+                     shots_hit, shot_accuracy_pct, kills, deaths, headshots, headshot_pct,
+                     primary_weapon, secondary_weapon, is_clutch)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (match_id, round_number, row["username"], row["operator"], row["side"],
+                 row["shots_fired"], row["shots_hit"], row["shot_accuracy_pct"],
+                 row["kills"], row["deaths"], row["headshots"], row["headshot_pct"],
+                 row["primary_weapon"], row["secondary_weapon"], row["is_clutch"]),
+            )
+            inserted += 1
+        for eng in derive_engagements(round_data):
+            cur.execute(
+                """
+                INSERT INTO replay_engagements
+                    (match_id, round_number, player_a, player_b, first_shooter, winner,
+                     outcome, headshot, is_trade)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (match_id, round_number, eng["player_a"], eng["player_b"],
+                 eng["first_shooter"], eng["winner"], eng["outcome"], eng["headshot"],
+                 eng["is_trade"]),
+            )
+    return inserted
+
+
 def _ingest_one_folder(conn, folder: Path) -> int:
     """
     Uploads, derives, and persists one match folder. The entire body after the empty-folder
@@ -303,43 +351,17 @@ def _ingest_one_folder(conn, folder: Path) -> int:
             """
             INSERT INTO replay_matches
                 (match_id, played_at, map, mode, rounds_count, blue_score, orange_score,
-                 raw_response)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                 raw_response, parser_version)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (match_id) DO NOTHING
             """,
             (match_id, match_meta.get("started_at_utc"), match_meta.get("map"),
              match_meta.get("mode"), match_meta.get("rounds_count"),
              match_meta.get("blue_score"), match_meta.get("orange_score"),
-             psycopg2.extras.Json(response)),
+             psycopg2.extras.Json(response), _extract_parser_version(response)),
         )
 
-        for round_number, round_data in enumerate(response["rounds"]):
-            for row in derive_operator_round_stats(round_data):
-                cur.execute(
-                    """
-                    INSERT INTO replay_operator_round_stats
-                        (match_id, round_number, username, operator, side, shots_fired,
-                         shots_hit, shot_accuracy_pct, kills, deaths, headshots, headshot_pct,
-                         primary_weapon, secondary_weapon, is_clutch)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """,
-                    (match_id, round_number, row["username"], row["operator"], row["side"],
-                     row["shots_fired"], row["shots_hit"], row["shot_accuracy_pct"],
-                     row["kills"], row["deaths"], row["headshots"], row["headshot_pct"],
-                     row["primary_weapon"], row["secondary_weapon"], row["is_clutch"]),
-                )
-                inserted += 1
-            for eng in derive_engagements(round_data):
-                cur.execute(
-                    """
-                    INSERT INTO replay_engagements
-                        (match_id, round_number, player_a, player_b, first_shooter, winner,
-                         outcome, is_trade)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                    """,
-                    (match_id, round_number, eng["player_a"], eng["player_b"],
-                     eng["first_shooter"], eng["winner"], eng["outcome"], eng["is_trade"]),
-                )
+        inserted = _insert_derived_rows(cur, match_id, response)
 
         cur.execute(
             """
