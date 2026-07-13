@@ -1,5 +1,74 @@
 # Changelog
 
+## v3.30 — Replay Kill Re-Derivation: Count Kills from `gameEvents`, Not `analysis.hits` (#58)
+**Historical eval 49/49 (100%), live smoke 33/33 (100%) after an accepted drift re-seed, API
+eval 7/7 (100%). The live-smoke re-seed's diff is fully attributable to 14 legitimate new
+matches ingested 2026-07-11/12 (after the cases were last seeded), NOT to the backfill — the
+`replay_operator_round_stats` row count held at 1718 through the re-derivation. Every
+pre-existing match's kills/deaths are byte-identical across the re-seed; only the 14 new matches
+appear as additions. Backfill: 14 matches re-derived, 32 pre-v3.18 matches skipped, 0 failed;
+GreasyJam's replay kills/deaths totals went 357 → 695.**
+
+### Root cause
+The replay derivation counted a round's kills from `analysis.hits` filtered to `isKill == true`.
+That array is incomplete: in the verified fixture it held only **10 of the round's 22 actual
+kills**. The complete arrays live elsewhere in the r6data replay payload — `gameEvents` (every
+kill event) and `deathTimings` (every death) — so roughly half of all kills were silently
+dropped. The visible symptom in #58: GreasyJam's Osa round on Border reported 0 kills when the
+r6data analyzer itself credited 2.
+
+### The fix
+- **Kills are now derived from `gameEvents`** and **deaths from `deathTimings`** — the complete
+  event arrays — instead of the partial `analysis.hits` isKill subset.
+- **Telemetry-guard NULLs**: rounds whose shot-telemetry arrays are absent store
+  `shots_fired`/`shots_hit`/`shot_accuracy_pct` as NULL rather than a misleading 0, so narration
+  can never attach a false "no shots fired"/"quiet round" claim to a round that has a kill.
+- **Engagement headshot flag** populated from the kill events.
+- **`parser_version` stamping** on re-derived rows so future backfills can target stale parses.
+- **Shared insert helper** so the live ingestion path and the backfill path write rows through
+  one code path (no drift between them).
+- **`rederive_stored_matches()` + `scripts/rederive_replays.py`**: a backfill that re-derives
+  every match with a stored `raw_response`, in place, without re-fetching from r6data.
+
+### Backfill
+`scripts/rederive_replays.py`: **14 matches re-derived**, **32 skipped** (pre-v3.18 matches with
+no stored `raw_response` — unrecoverable locally), **0 failed**. Aggregate
+`replay_operator_round_stats` kills/deaths: **357 → 695**; `replay_engagements`: 357 → 695; row
+count unchanged at 1718 (values recomputed in place). The Border repro is fixed at the data
+level: GreasyJam's Osa round now reads 2 kills, the Lesion round 1 kill.
+
+### Eval scores
+- Historical: **49/49** (untouched path).
+- API: **7/7** (untouched path).
+- Live smoke: **33/33** after re-seeding `eval/live_cases.json`. The re-seed's diff (row counts
+  32→46 / 29→36, changed `last3` window) is **drift, not the fix** — 14 matches were ingested
+  2026-07-11/12 after the last seed (2026-07-10). A per-match comparison confirmed every
+  pre-existing match's kills/deaths are byte-identical old→new; the drift matches are additions
+  only. (Those 32 pre-existing matches are exactly the 32 the backfill skipped — no stored raw —
+  which is why their stats did not move.) Accepting the re-seed follows the v3.22 local_db
+  re-seed precedent.
+
+### Live verification
+Real-API CLI check on GreasyJam's latest match (now Tower, `1ce5f6cf`, a QuickMatchBomb 2-3
+loss): 4 kills across 5 rounds, round 2 as Osa going 2-0 with both kills flagged as headshots —
+all internally consistent with the DB, and the narration correctly hedges "in the rounds where
+shots were tracked" for the telemetry-NULL rounds rather than claiming a kill-bearing round was
+silent.
+
+### Known limitations
+- **Pre-v3.18 matches (32) are unfixable locally** — they were ingested before `raw_response`
+  was stored, so there is no payload to re-derive from. Re-ingestion (a fresh r6data fetch)
+  would be required, and the replay-upload endpoint's lifetime quota makes that costly.
+- **Accuracy is still hits-based**, now with a telemetry NULL guard: when the shot arrays are
+  present accuracy is computed from them, but rounds without those arrays report NULL accuracy
+  rather than a real value. A round can therefore show a kill with NULL/zero recorded hit%.
+
+### Eval tooling note
+The venv's editable install (`pip install -e .`) had been pointing at a stale
+`backend-package-restructure` worktree, so scripts run from `scripts/`/`eval/` imported the wrong
+package and needed a `PYTHONPATH` workaround. The install was re-pointed at the repo root; the
+post-fix eval numbers above were captured with the corrected install (no `PYTHONPATH` shim).
+
 ## v3.29 — Viz Pipeline Redesign: Descriptor-Driven Cards + ECharts (#8)
 **Presentation-only change, backend eval suites unaffected: historical 49/49 (100%), live smoke
 33/33 (100%), API eval 7/7 (100%) — all v3.20 baselines held. Frontend test suite grew from
