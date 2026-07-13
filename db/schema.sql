@@ -228,6 +228,23 @@ CREATE INDEX IF NOT EXISTS idx_re_match_id ON replay_engagements(match_id);
 -- undocumented by r6data and unverified against any populated example (see GitHub issue #23).
 ALTER TABLE replay_engagements ADD COLUMN IF NOT EXISTS is_trade BOOLEAN NOT NULL DEFAULT FALSE;
 
+-- Issue #58 (kill re-derivation): which upstream parser produced the stored raw_response and
+-- the derived rows. Stamped by ingestion and by scripts/rederive_replays.py; NULL for matches
+-- never re-derived (each round in raw_response carries a top-level "parserVersion").
+ALTER TABLE replay_matches ADD COLUMN IF NOT EXISTS parser_version TEXT;
+
+-- Issue #58: parser-v1.0.0 shots/hits telemetry is provably missing for some player-rounds
+-- (a player with a recorded kill but zero shots rows). For those rows the whole accuracy
+-- family is NULL ("telemetry missing"), distinct from 0 ("genuinely fired nothing").
+-- ALTER COLUMN ... DROP NOT NULL is idempotent, matching this file's re-runnable convention.
+ALTER TABLE replay_operator_round_stats ALTER COLUMN shots_fired DROP NOT NULL;
+ALTER TABLE replay_operator_round_stats ALTER COLUMN shots_hit DROP NOT NULL;
+ALTER TABLE replay_operator_round_stats ALTER COLUMN headshots DROP NOT NULL;
+
+-- Issue #58: whether the killing blow was a headshot, straight off the gameEvents kill flag.
+-- NULL for legacy rows never re-derived (pre-v3.18 matches with no stored raw_response).
+ALTER TABLE replay_engagements ADD COLUMN IF NOT EXISTS headshot BOOLEAN;
+
 -- One row per (match_id, username): a per-player summary of one ingested match, joining match
 -- metadata with an aggregate over that player's rounds. Backs get_match_history() in
 -- siege_coach_backend/data/replay_ingest.py -- the view does the join/aggregation once; only that function
