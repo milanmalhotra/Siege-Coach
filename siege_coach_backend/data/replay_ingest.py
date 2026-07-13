@@ -451,6 +451,64 @@ def sync_replays_with_progress(replay_dir_str: Optional[str], progress_cb) -> No
         logger.exception("sync_replays_with_progress failed for replay_dir=%s", replay_dir_str)
 
 
+def rederive_stored_matches(match_ids: Optional[List[str]] = None) -> dict:
+    """
+    Issue #58 backfill -- one-time in intent, safely re-runnable in practice: for every
+    replay_matches row with a stored raw_response (optionally restricted to match_ids),
+    deletes that match's replay_operator_round_stats and replay_engagements rows, re-derives
+    both from the stored JSON with the CURRENT derivation functions, and stamps
+    parser_version. One transaction per match: a failing match rolls back atomically, is
+    logged, and never blocks the rest. Matches with NULL raw_response (pre-v3.18 ingestions)
+    cannot be re-derived locally and are only counted.
+    Returns {"rederived": int, "skipped_no_raw": int, "failed": int}. Never raises past a
+    connection failure; per-match errors are folded into the "failed" count.
+    """
+    summary = {"rederived": 0, "skipped_no_raw": 0, "failed": 0}
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        id_filter = " AND match_id = ANY(%s)" if match_ids is not None else ""
+        params = (match_ids,) if match_ids is not None else ()
+
+        cur.execute(
+            "SELECT count(*) FROM replay_matches WHERE raw_response IS NULL" + id_filter, params
+        )
+        summary["skipped_no_raw"] = cur.fetchone()[0]
+
+        cur.execute(
+            "SELECT match_id FROM replay_matches WHERE raw_response IS NOT NULL" + id_filter
+            + " ORDER BY match_id",
+            params,
+        )
+        todo = [r[0] for r in cur.fetchall()]
+
+        for match_id in todo:
+            try:
+                cur.execute(
+                    "SELECT raw_response FROM replay_matches WHERE match_id = %s", (match_id,)
+                )
+                raw_response = cur.fetchone()[0]
+                cur.execute(
+                    "DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,)
+                )
+                cur.execute("DELETE FROM replay_engagements WHERE match_id = %s", (match_id,))
+                _insert_derived_rows(cur, match_id, raw_response)
+                cur.execute(
+                    "UPDATE replay_matches SET parser_version = %s WHERE match_id = %s",
+                    (_extract_parser_version(raw_response), match_id),
+                )
+                conn.commit()
+                summary["rederived"] += 1
+                logger.info("re-derived match %s", match_id)
+            except Exception:
+                logger.exception("re-derivation failed for match_id=%s -- rolled back", match_id)
+                conn.rollback()
+                summary["failed"] += 1
+        return summary
+    finally:
+        conn.close()
+
+
 def sync_replays(replay_dir_str: Optional[str]) -> None:
     """
     Runs on every CLI launch before answer(). Never raises -- any failure is logged and does
