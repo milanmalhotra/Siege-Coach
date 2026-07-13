@@ -30,21 +30,128 @@ def test_derive_operator_round_stats_computes_accuracy_and_kills():
     assert greasyjam["deaths"] == 0
 
 
-def test_derive_operator_round_stats_handles_zero_shots_fired():
+def test_derive_operator_round_stats_counts_all_gameevents_kills():
+    # Issue #58: analysis.hits misses kills entirely (only 3 of round 0's 5 kills have isKill
+    # hit rows). gameEvents is the complete record, corroborated by deathTimings (5 == 5).
     round0 = _load_round0()
     rows = replay_ingest.derive_operator_round_stats(round0)
     by_username = {r["username"]: r for r in rows}
+    assert sum(r["kills"] for r in rows) == 5
+    assert sum(r["deaths"] for r in rows) == 5
+    assert by_username["Alpha11719"]["kills"] == 1  # invisible to hits-based counting
+    assert by_username["Xquiset"]["kills"] == 1     # invisible to hits-based counting
 
-    alpha = by_username["Alpha11719"]
-    assert alpha["shots_fired"] == 0
-    assert alpha["shots_hit"] == 0
+
+def test_derive_operator_round_stats_nulls_accuracy_family_when_telemetry_missing():
+    # Alpha11719 has a confirmed kill (gameEvents) but ZERO rows in analysis.shots -- shot
+    # telemetry is provably missing for him, so the whole accuracy family must be None
+    # ("unknown"), never a false "0 shots fired" sitting next to a real kill.
+    round0 = _load_round0()
+    rows = replay_ingest.derive_operator_round_stats(round0)
+    alpha = {r["username"]: r for r in rows}["Alpha11719"]
+    assert alpha["kills"] == 1
+    assert alpha["shots_fired"] is None
+    assert alpha["shots_hit"] is None
     assert alpha["shot_accuracy_pct"] is None
+    assert alpha["headshots"] is None
+    assert alpha["headshot_pct"] is None
+
+
+# Hand-built round: one player genuinely fires nothing and gets no kill. The telemetry guard
+# must NOT fire -- 0 keeps meaning "fired nothing", None keeps meaning "telemetry missing".
+ZERO_SHOTS_ROUND = {
+    "header": {"players": [
+        {"username": "Quiet", "loadout": {}},
+        {"username": "Busy", "loadout": {}},
+    ]},
+    "analysis": {
+        "players": [
+            {"playerIndex": 0, "username": "Quiet", "operator": "Rook", "isAttacker": False, "teamIndex": 0},
+            {"playerIndex": 1, "username": "Busy", "operator": "Ash", "isAttacker": True, "teamIndex": 1},
+        ],
+        "shots": [{"playerIndex": 1, "timeInSeconds": 1.0}],
+        "hits": [],
+        "gameEvents": [],
+        "deathTimings": [],
+        "outcome": {"winningTeam": 1},
+    },
+}
+
+
+def test_derive_operator_round_stats_zero_shots_without_kills_stays_zero():
+    rows = replay_ingest.derive_operator_round_stats(ZERO_SHOTS_ROUND)
+    quiet = {r["username"]: r for r in rows}["Quiet"]
+    assert quiet["shots_fired"] == 0
+    assert quiet["shots_hit"] == 0
+    assert quiet["shot_accuracy_pct"] is None
+    assert quiet["headshots"] == 0
+    assert quiet["headshot_pct"] is None
+
+
+# Hand-built round: a death with no kill event (bleed-out/suicide). deathTimings must count
+# it; nobody gets kill credit.
+KILLERLESS_DEATH_ROUND = {
+    "header": {"players": [
+        {"username": "Faller", "loadout": {}},
+        {"username": "Other", "loadout": {}},
+    ]},
+    "analysis": {
+        "players": [
+            {"playerIndex": 0, "username": "Faller", "operator": "Ash", "isAttacker": True, "teamIndex": 0},
+            {"playerIndex": 1, "username": "Other", "operator": "Rook", "isAttacker": False, "teamIndex": 1},
+        ],
+        "shots": [],
+        "hits": [],
+        "gameEvents": [],
+        "deathTimings": [{"username": "Faller", "timeSecs": 30.0}],
+        "outcome": {"winningTeam": 1},
+    },
+}
+
+
+def test_derive_operator_round_stats_counts_killerless_death():
+    rows = replay_ingest.derive_operator_round_stats(KILLERLESS_DEATH_ROUND)
+    by_username = {r["username"]: r for r in rows}
+    assert by_username["Faller"]["deaths"] == 1
+    assert sum(r["kills"] for r in rows) == 0
+
+
+# Hand-built round: kill events that don't parse to two known usernames must be skipped and
+# logged -- never raise, never guess (spec rule). The structured death still counts.
+MALFORMED_KILL_EVENTS_ROUND = {
+    "header": {"players": [
+        {"username": "A", "loadout": {}},
+        {"username": "B", "loadout": {}},
+    ]},
+    "analysis": {
+        "players": [
+            {"playerIndex": 0, "username": "A", "operator": "Ash", "isAttacker": True, "teamIndex": 0},
+            {"playerIndex": 1, "username": "B", "operator": "Rook", "isAttacker": False, "teamIndex": 1},
+        ],
+        "shots": [],
+        "hits": [],
+        "gameEvents": [
+            {"type": "kill", "timeSecs": 5.0, "text": "A eliminated B", "headshot": False},
+            {"type": "kill", "timeSecs": 6.0, "text": "Stranger killed B", "headshot": False},
+            {"type": "kill", "timeSecs": 7.0},
+        ],
+        "deathTimings": [{"username": "B", "timeSecs": 6.0}],
+        "outcome": {"winningTeam": 0},
+    },
+}
+
+
+def test_derive_operator_round_stats_skips_unparseable_kill_events():
+    rows = replay_ingest.derive_operator_round_stats(MALFORMED_KILL_EVENTS_ROUND)
+    by_username = {r["username"]: r for r in rows}
+    assert sum(r["kills"] for r in rows) == 0
+    assert by_username["B"]["deaths"] == 1
 
 
 def test_derive_operator_round_stats_deduplicates_dbno_and_kill_hit_entries():
-    # chibbing.npc (Jager) died to a single bullet from GreasyJam, but the raw "hits" list
-    # logs it twice (once as a DBNO event, once as the kill confirmation, identical
-    # shotTimeSecs) -- this must count as exactly one death, not two.
+    # chibbing.npc died exactly once. Deaths now count from deathTimings (one entry per death,
+    # can't double-count); this stays as a regression guard on the old hits-based bug where a
+    # single bullet's DBNO + kill-confirmation duplicate entries could count twice.
     round0 = _load_round0()
     rows = replay_ingest.derive_operator_round_stats(round0)
     by_username = {r["username"]: r for r in rows}
@@ -64,12 +171,14 @@ def test_derive_operator_round_stats_counts_headshots():
 
 
 def test_derive_operator_round_stats_headshot_pct_none_when_no_hits():
+    # Alpha11719 is the telemetry-guard case (has a gameEvents kill, zero analysis.shots rows)
+    # -- headshots is None ("unknown"), not 0, under the guard established for issue #58.
     round0 = _load_round0()
     rows = replay_ingest.derive_operator_round_stats(round0)
     by_username = {r["username"]: r for r in rows}
 
     alpha = by_username["Alpha11719"]
-    assert alpha["headshots"] == 0
+    assert alpha["headshots"] is None
     assert alpha["headshot_pct"] is None
 
 

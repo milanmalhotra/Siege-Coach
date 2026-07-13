@@ -70,19 +70,57 @@ def derive_clutches(round_data: dict) -> Dict[str, bool]:
     return result
 
 
+def _parse_kill_events(analysis: dict) -> List[dict]:
+    """
+    Parses analysis.gameEvents kill entries into structured rows:
+    [{"killer", "victim", "time_secs", "headshot"}, ...]. gameEvents is the COMPLETE kill
+    record in stored replay responses -- analysis.hits is not (issue #58: hits found only 10
+    of 22 kills in the verified fixture, while gameEvents kill counts match deathTimings
+    exactly in every round). killer/victim come from the event's "X killed Y" text, validated
+    against the round's known usernames; an event that doesn't parse to two known usernames
+    is logged and skipped -- never raise, never guess.
+    """
+    known = {p["username"] for p in analysis["players"]}
+    events = []
+    for event in analysis.get("gameEvents", []):
+        if event.get("type") != "kill":
+            continue
+        text = event.get("text") or ""
+        if " killed " not in text:
+            logger.warning("skipping unparseable kill event text=%r", text)
+            continue
+        killer, victim = text.split(" killed ", 1)
+        if killer not in known or victim not in known:
+            logger.warning("skipping kill event with unknown players text=%r", text)
+            continue
+        events.append({
+            "killer": killer,
+            "victim": victim,
+            "time_secs": event.get("timeSecs"),
+            "headshot": bool(event.get("headshot", False)),
+        })
+    return events
+
+
 def derive_operator_round_stats(round_data: dict) -> List[dict]:
     """
     Given one round's raw dict (round_data["analysis"] must contain "players", "shots",
-    "hits", and round_data["header"]["players"] must contain "username"/"loadout"), returns
-    one row per player: {"username", "operator", "side", "shots_fired", "shots_hit",
-    "shot_accuracy_pct", "kills", "deaths", "headshots", "headshot_pct", "primary_weapon",
-    "secondary_weapon", "is_clutch"}. primary_weapon/secondary_weapon are pulled from
-    header.players[].loadout (a sibling of "analysis", not nested under it) and joined to
-    the analysis player list by "username". is_clutch is derived by derive_clutches() (see
-    that function's docstring for the four-condition definition).
-    A single bullet connecting can appear twice in "hits" (once as a DBNO event, once as the
-    kill-confirmation) with identical shooterIndex/victimIndex/shotTimeSecs -- these are
-    deduplicated to one shot before counting shots_hit/kills/deaths, so nothing is double-counted.
+    "hits", "gameEvents", "deathTimings"; round_data["header"]["players"] must contain
+    "username"/"loadout"), returns one row per player: {"username", "operator", "side",
+    "shots_fired", "shots_hit", "shot_accuracy_pct", "kills", "deaths", "headshots",
+    "headshot_pct", "primary_weapon", "secondary_weapon", "is_clutch"}.
+
+    Kills count from gameEvents kill events and deaths from deathTimings -- the two COMPLETE
+    arrays in stored responses. analysis.hits/analysis.shots are incomplete telemetry (issue
+    #58): they miss whole kills and sometimes a player's entire shot record. Shots/accuracy
+    stats stay hits/shots-based (best available data), with a telemetry guard: a player with
+    >=1 kill but zero shots rows provably has missing telemetry, so their whole accuracy
+    family (shots_fired, shots_hit, shot_accuracy_pct, headshots, headshot_pct) is None
+    ("unknown") rather than a false zero. 0 keeps meaning "genuinely fired nothing".
+    primary_weapon/secondary_weapon come from header.players[].loadout joined by username;
+    is_clutch comes from derive_clutches() (see that docstring).
+    A single bullet can appear twice in "hits" (DBNO + kill-confirmation, identical
+    shooterIndex/victimIndex/shotTimeSecs) -- deduplicated before counting shots_hit.
     """
     analysis = round_data["analysis"]
     players = analysis["players"]
@@ -90,15 +128,16 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
     header_loadouts = {p["username"]: p.get("loadout", {}) for p in round_data["header"]["players"]}
     clutches = derive_clutches(round_data)
 
+    kills_by_name = Counter(e["killer"] for e in _parse_kill_events(analysis))
+    deaths_by_name = Counter(d["username"] for d in analysis.get("deathTimings", []))
+
     distinct_hits = {
         (h["shooterIndex"], h["victimIndex"], h["shotTimeSecs"]) for h in analysis["hits"]
     }
     shots_hit = Counter(shooter for shooter, _, _ in distinct_hits)
 
-    # Separate from the kills dedup below: a shot's DBNO and kill-confirmation duplicate
-    # entries always agree on "headshot" but deliberately disagree on "isKill" (confirmed
-    # against the real fixture) -- merging this into the isKill-based dedup would silently
-    # corrupt the kills count.
+    # A shot's DBNO and kill-confirmation duplicate entries always agree on "headshot"
+    # (confirmed against the real fixture), so keying on the deduped shot identity is safe.
     headshot_by_hit = {
         (h["shooterIndex"], h["victimIndex"], h["shotTimeSecs"]): h["headshot"]
         for h in analysis["hits"]
@@ -107,34 +146,34 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
         shooter for (shooter, _, _), is_hs in headshot_by_hit.items() if is_hs
     )
 
-    distinct_kills = {
-        (h["shooterIndex"], h["victimIndex"], h["shotTimeSecs"])
-        for h in analysis["hits"] if h["isKill"]
-    }
-    kills = Counter(shooter for shooter, _, _ in distinct_kills)
-    deaths = Counter(victim for _, victim, _ in distinct_kills)
-
     rows = []
     for p in players:
         idx = p["playerIndex"]
+        name = p["username"]
         fired = shots_fired.get(idx, 0)
         hit = shots_hit.get(idx, 0)
         hs = headshots.get(idx, 0)
-        loadout = header_loadouts.get(p["username"], {})
+        kills = kills_by_name.get(name, 0)
+        loadout = header_loadouts.get(name, {})
+        # >=1 kill but zero shots rows: this player's shot telemetry is provably missing
+        # (issue #58) -- the whole accuracy family is unknown, not zero.
+        telemetry_missing = kills > 0 and fired == 0
         rows.append({
-            "username": p["username"],
+            "username": name,
             "operator": p["operator"],
             "side": "Attacker" if p["isAttacker"] else "Defender",
-            "shots_fired": fired,
-            "shots_hit": hit,
-            "shot_accuracy_pct": round(hit / fired * 100, 2) if fired > 0 else None,
-            "kills": kills.get(idx, 0),
-            "deaths": deaths.get(idx, 0),
-            "headshots": hs,
-            "headshot_pct": round(hs / hit * 100, 2) if hit > 0 else None,
+            "shots_fired": None if telemetry_missing else fired,
+            "shots_hit": None if telemetry_missing else hit,
+            "shot_accuracy_pct": (None if telemetry_missing or fired == 0
+                                   else round(hit / fired * 100, 2)),
+            "kills": kills,
+            "deaths": deaths_by_name.get(name, 0),
+            "headshots": None if telemetry_missing else hs,
+            "headshot_pct": (None if telemetry_missing or hit == 0
+                              else round(hs / hit * 100, 2)),
             "primary_weapon": loadout.get("primaryWeapon"),
             "secondary_weapon": loadout.get("secondaryWeapon"),
-            "is_clutch": clutches.get(p["username"], False),
+            "is_clutch": clutches.get(name, False),
         })
     return rows
 
