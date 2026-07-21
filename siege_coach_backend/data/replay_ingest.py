@@ -193,6 +193,11 @@ def _derive_local_clutches(round_json: dict) -> Dict[str, bool]:
     COUNTDOWN CLOCK: matchFeedback's timeInSeconds decreases as the round progresses, so real
     chronological order is DESCENDING timeInSeconds -- the opposite of derive_clutches()'s
     sort direction against r6data's elapsed clock.
+
+    A Kill event's target can reference a username absent from players[] (e.g. someone who
+    disconnected but still appears in the kill feed -- real backfill data hit this in 3/30
+    folders). Such a death can't tell us anything about a KNOWN player's clutch status, so it's
+    skipped for clutch-tracking purposes rather than guessed at or allowed to crash.
     """
     players = round_json["players"]
     team_of = {p["username"]: p["teamIndex"] for p in players}
@@ -211,6 +216,8 @@ def _derive_local_clutches(round_json: dict) -> Dict[str, bool]:
 
     for death in deaths_in_order:
         victim = death["target"]
+        if victim not in team_of:
+            continue
         team = team_of[victim]
         dead_so_far.setdefault(team, set()).add(victim)
         alive_count = team_size[team] - len(dead_so_far[team])
