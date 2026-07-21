@@ -11,12 +11,12 @@ import logging
 import os
 from collections import Counter
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional
 
 import psycopg2
 import psycopg2.extras
 
-import siege_coach_backend.clients.r6data_client as live_client
+import siege_coach_backend.clients.rec_parser_client as rec_parser_client
 from siege_coach_backend.data.connection import get_conn
 
 logger = logging.getLogger(__name__)
@@ -178,6 +178,219 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
     return rows
 
 
+SIDE_BY_TEAM_ROLE = {"Attack": "Attacker", "Defense": "Defender"}
+
+
+def _derive_local_clutches(round_json: dict) -> Dict[str, bool]:
+    """Local-parser equivalent of derive_clutches(): {username: is_clutch} for every player
+    who was ever the sole living member of their team during the round -- True only if they
+    were also alive at the round's end AND their team won. Ported from r6data's
+    deathTimings/outcome.winningTeam shape to r6-rec-parser's matchFeedback Kill events
+    (target=victim, timeInSeconds=death time) and teams[].won (a boolean per team here,
+    not an index) -- otherwise identical logic to derive_clutches().
+
+    COUNTDOWN CLOCK: matchFeedback's timeInSeconds decreases as the round progresses, so real
+    chronological order is DESCENDING timeInSeconds -- the opposite of derive_clutches()'s
+    sort direction against r6data's elapsed clock.
+
+    A Kill event's target can reference a username absent from players[] (e.g. someone who
+    disconnected but still appears in the kill feed -- real backfill data hit this in 3/30
+    folders). Such a death can't tell us anything about a KNOWN player's clutch status, so it's
+    skipped for clutch-tracking purposes rather than guessed at or allowed to crash.
+    """
+    players = round_json["players"]
+    team_of = {p["username"]: p["teamIndex"] for p in players}
+    team_size = Counter(team_of.values())
+    winning_team = next(i for i, t in enumerate(round_json["teams"]) if t["won"])
+
+    deaths_in_order = sorted(
+        (u for u in round_json["matchFeedback"]
+         if u["type"]["name"] == "Kill" and u.get("target")),
+        key=lambda u: u["timeInSeconds"],
+        reverse=True,  # countdown clock: descending value = real chronological order
+    )
+    all_who_die = {u["target"] for u in deaths_in_order}
+    dead_so_far: Dict[int, set] = {}
+    result: Dict[str, bool] = {}
+
+    for death in deaths_in_order:
+        victim = death["target"]
+        if victim not in team_of:
+            continue
+        team = team_of[victim]
+        dead_so_far.setdefault(team, set()).add(victim)
+        alive_count = team_size[team] - len(dead_so_far[team])
+        if alive_count == 1:
+            survivor = next(
+                u for u, t in team_of.items() if t == team and u not in dead_so_far[team]
+            )
+            enemies_alive = any(
+                t != team and u not in dead_so_far.get(t, set())
+                for u, t in team_of.items()
+            )
+            if enemies_alive:
+                result[survivor] = (survivor not in all_who_die) and (team == winning_team)
+
+    return result
+
+
+def derive_local_round_stats(round_json: dict) -> List[dict]:
+    """
+    Issue #66 (r6-rec-parser ingestion). Given one round's r6-rec-parser dict (matchFeedback,
+    hits, shots, loadouts, players, teams all required), returns one row per player, the SAME
+    shape as derive_operator_round_stats(): {"username", "operator", "side", "shots_fired",
+    "shots_hit", "shot_accuracy_pct", "kills", "deaths", "headshots", "headshot_pct",
+    "primary_weapon", "secondary_weapon", "is_clutch"}.
+
+    Kills/deaths come from matchFeedback Kill events (r6-rec-parser's 100%-eval-parity kill
+    feed, independently decoded and validated against r6-dissect) -- NEVER from hits[]/shots[],
+    whose "shooter" field can be None (r6-rec-parser issue #4, no kill anchor that match) or,
+    rarely, wrong in a cross-firefight edge case (issue #6). Neither issue touches
+    matchFeedback.
+
+    shots_fired/shots_hit/headshots come from shots[]/hits[] by shooter username, with the same
+    telemetry-missing-vs-genuinely-zero guard as derive_operator_round_stats: a player with
+    >=1 kill (from matchFeedback) but zero shots ever attributed to them by name gets an
+    unknown accuracy family (None), not a false zero. Here that's r6-rec-parser's
+    no_kill_anchor case surfacing, not literally-missing data -- same NULL convention either
+    way, so no consumer-visible difference.
+
+    primary_weapon/secondary_weapon come straight from loadouts[] as-is (no name
+    normalization -- see the design spec's weapon-name casing caveat).
+    """
+    match_feedback = round_json["matchFeedback"]
+    kills = [u for u in match_feedback if u["type"]["name"] == "Kill"]
+    kills_by_name = Counter(u["username"] for u in kills if u.get("username"))
+    deaths_by_name = Counter(u["target"] for u in kills if u.get("target"))
+
+    shots_fired = Counter(s["shooter"] for s in round_json["shots"] if s["shooter"])
+    distinct_hits = {
+        (h["shooter"], h["victim"], h["timeSecs"]) for h in round_json["hits"] if h["shooter"]
+    }
+    shots_hit = Counter(shooter for shooter, _, _ in distinct_hits)
+    headshot_by_hit = {
+        (h["shooter"], h["victim"], h["timeSecs"]): h["headshot"]
+        for h in round_json["hits"] if h["shooter"]
+    }
+    headshots = Counter(shooter for (shooter, _, _), is_hs in headshot_by_hit.items() if is_hs)
+
+    loadout_by_name = {lo["username"]: lo for lo in round_json["loadouts"]}
+    teams = round_json["teams"]
+    clutches = _derive_local_clutches(round_json)
+
+    rows = []
+    for p in round_json["players"]:
+        name = p["username"]
+        fired = shots_fired.get(name, 0)
+        hit = shots_hit.get(name, 0)
+        hs = headshots.get(name, 0)
+        kills_n = kills_by_name.get(name, 0)
+        telemetry_missing = kills_n > 0 and fired == 0
+        loadout = loadout_by_name.get(name, {})
+        team_role = teams[p["teamIndex"]].get("role", "")
+        rows.append({
+            "username": name,
+            "operator": p["operator"]["name"],
+            "side": SIDE_BY_TEAM_ROLE.get(team_role),
+            "shots_fired": None if telemetry_missing else fired,
+            "shots_hit": None if telemetry_missing else hit,
+            "shot_accuracy_pct": (None if telemetry_missing or fired == 0
+                                   else round(hit / fired * 100, 2)),
+            "kills": kills_n,
+            "deaths": deaths_by_name.get(name, 0),
+            "headshots": None if telemetry_missing else hs,
+            "headshot_pct": (None if telemetry_missing or hit == 0
+                              else round(hs / hit * 100, 2)),
+            "primary_weapon": loadout.get("primaryWeapon"),
+            "secondary_weapon": loadout.get("secondaryWeapon"),
+            "is_clutch": clutches.get(name, False),
+        })
+    return rows
+
+
+def derive_local_engagements(
+    round_json: dict, window_secs: float = ENGAGEMENT_WINDOW_SECS,
+) -> List[dict]:
+    """
+    Issue #66 (r6-rec-parser ingestion). Local-parser equivalent of derive_engagements(). One
+    row per kill: {"player_a" (killer), "player_b" (victim), "first_shooter", "winner",
+    "outcome", "headshot", "is_trade", "time_in_seconds", "kill_sequence"}.
+
+    Kills enumerate from matchFeedback (r6-rec-parser's 100%-eval-parity kill feed) -- every
+    real kill gets a row. "kill_sequence" is the kill's 0-based rank in matchFeedback's own
+    list order (feed order).
+
+    COUNTDOWN CLOCK: r6-rec-parser's timeInSeconds/timeSecs DECREASE as the round progresses
+    (matches r6-dissect), the opposite of r6data's elapsed-time convention
+    derive_engagements() was written against. "Within window_secs BEFORE the kill" therefore
+    means a HIGHER countdown value than the kill's own timestamp, not lower -- every
+    comparison below is intentionally inverted from derive_engagements()'s, not a
+    copy-paste-with-renamed-fields.
+
+    "first_shooter"/"outcome": same derived-heuristic semantics as derive_engagements()
+    (comparing shot timestamps in the window before the kill) -- possible for local data now
+    that r6-rec-parser decodes real per-shot timing (the original hybrid-replay-ingestion
+    design's "no local shot-level parsing" non-goal no longer applies). Same honesty guard: a
+    killer with zero shots ever attributed to them in the round (r6-rec-parser issue #4's
+    no_kill_anchor case) gets first_shooter/outcome = None rather than a false
+    "shooter_won_no_return_fire".
+
+    "is_trade" is always False this pass, matching derive_engagements() (Siege Coach issue
+    #23).
+    """
+    kills = [u for u in round_json["matchFeedback"] if u["type"]["name"] == "Kill"]
+
+    shots_by_name: Dict[str, List[float]] = {}
+    for s in round_json["shots"]:
+        if s["shooter"]:
+            shots_by_name.setdefault(s["shooter"], []).append(s["timeSecs"])
+
+    engagements = []
+    for kill_sequence, event in enumerate(kills):
+        killer = event.get("username")
+        victim = event.get("target")
+        if not killer or not victim:
+            continue
+        kill_time = event["timeInSeconds"]
+
+        if not shots_by_name.get(killer):
+            first_shooter = None
+            outcome = None
+        else:
+            # countdown clock: "within window_secs BEFORE the kill" = timeInSeconds in
+            # [kill_time, kill_time + window_secs] (higher value = earlier in real time)
+            window_end = kill_time + window_secs
+            killer_shots = [t for t in shots_by_name[killer] if kill_time <= t <= window_end]
+            victim_shots = [t for t in shots_by_name.get(victim, []) if kill_time <= t <= window_end]
+
+            killer_first_shot = max(killer_shots) if killer_shots else kill_time
+            victim_first_shot = max(victim_shots) if victim_shots else None
+
+            if victim_first_shot is not None:
+                if victim_first_shot > killer_first_shot:
+                    first_shooter = victim
+                    outcome = "shooter_won_despite_taking_first_shot"
+                else:
+                    first_shooter = killer
+                    outcome = "shooter_won_after_return_fire"
+            else:
+                first_shooter = killer
+                outcome = "shooter_won_no_return_fire"
+
+        engagements.append({
+            "player_a": killer,
+            "player_b": victim,
+            "first_shooter": first_shooter,
+            "winner": killer,
+            "outcome": outcome,
+            "headshot": event.get("headshot", False),
+            "is_trade": False,
+            "time_in_seconds": kill_time,
+            "kill_sequence": kill_sequence,
+        })
+    return engagements
+
+
 def derive_engagements(round_data: dict, window_secs: float = ENGAGEMENT_WINDOW_SECS) -> List[dict]:
     """
     Given one round's raw dict, returns one row per kill: {"player_a" (shooter), "player_b"
@@ -250,20 +463,24 @@ def scan_match_folders(replay_dir: Path) -> List[Path]:
     return sorted(p for p in replay_dir.iterdir() if p.is_dir() and p.name.startswith("Match-"))
 
 
-def plan_ingestion(folders: List[Path], already_seen: Set[str], is_first_run: bool) -> List[dict]:
+def plan_ingestion(
+    folders: List[Path], stored_versions: Dict[str, Optional[str]], current_version: str,
+) -> List[dict]:
     """
-    Pure decision logic, no DB/API/filesystem access: given the folders found, the set of
-    folder names already recorded in ingested_replays, and whether this is the very first
-    run ever, returns one {"folder": Path, "action": "skip_backlog"|"ingest"} entry per
-    folder not already seen. On the first run ever, every folder is skipped as backlog
-    (never uploaded) to preserve the full replay-storage quota for matches going forward.
+    Issue #66: pure decision logic, no DB/API/filesystem access. Given the folders found and a
+    map of {folder_name: stored r6-rec-parser parser_version or None}, returns one
+    {"folder": Path, "action": "ingest"} entry per folder that needs (re-)ingestion -- any
+    folder whose stored version doesn't exactly match current_version. This single rule covers
+    never-ingested folders, r6data-sourced/legacy rows (stored_versions maps them to None),
+    and future r6-rec-parser version bumps automatically -- a permanent fix for staleness, not
+    a one-time backfill. Replaces the old is_first_run/skip_backlog model entirely: since
+    ingestion no longer spends any quota (full replacement of r6data's replay-upload), there's
+    no reason to skip anything on a first run.
     """
     plan = []
     for folder in folders:
-        if folder.name in already_seen:
-            continue
-        action = "skip_backlog" if is_first_run else "ingest"
-        plan.append({"folder": folder, "action": action})
+        if stored_versions.get(folder.name) != current_version:
+            plan.append({"folder": folder, "action": "ingest"})
     return plan
 
 
@@ -315,13 +532,53 @@ def _insert_derived_rows(cur, match_id: str, response: dict) -> int:
     return inserted
 
 
+def _insert_derived_rows_local(cur, match_id: str, match_json: dict) -> int:
+    """r6-rec-parser equivalent of _insert_derived_rows(): derives and inserts round stats +
+    engagements for every round in match_json (r6-rec-parser's parse_match_local() output),
+    using derive_local_round_stats()/derive_local_engagements() instead of the r6data-sourced
+    functions. Same transaction/return contract -- runs inside the caller's transaction,
+    raises on failure, returns the number of replay_operator_round_stats rows inserted."""
+    inserted = 0
+    for round_number, round_data in enumerate(match_json["rounds"]):
+        for row in derive_local_round_stats(round_data):
+            cur.execute(
+                """
+                INSERT INTO replay_operator_round_stats
+                    (match_id, round_number, username, operator, side, shots_fired,
+                     shots_hit, shot_accuracy_pct, kills, deaths, headshots, headshot_pct,
+                     primary_weapon, secondary_weapon, is_clutch)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (match_id, round_number, row["username"], row["operator"], row["side"],
+                 row["shots_fired"], row["shots_hit"], row["shot_accuracy_pct"],
+                 row["kills"], row["deaths"], row["headshots"], row["headshot_pct"],
+                 row["primary_weapon"], row["secondary_weapon"], row["is_clutch"]),
+            )
+            inserted += 1
+        for eng in derive_local_engagements(round_data):
+            cur.execute(
+                """
+                INSERT INTO replay_engagements
+                    (match_id, round_number, player_a, player_b, first_shooter, winner,
+                     outcome, headshot, is_trade, time_in_seconds, kill_sequence)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (match_id, round_number, eng["player_a"], eng["player_b"],
+                 eng["first_shooter"], eng["winner"], eng["outcome"], eng["headshot"],
+                 eng["is_trade"], eng["time_in_seconds"], eng["kill_sequence"]),
+            )
+    return inserted
+
+
 def _ingest_one_folder(conn, folder: Path) -> int:
     """
-    Uploads, derives, and persists one match folder. The entire body after the empty-folder
-    check is wrapped in one try/except -- not just the upload call -- so a malformed API
-    response (unexpected key) or a DB error partway through inserting rows also gets caught,
-    rolled back, and recorded as 'failed' (so it's retried next launch), rather than
-    propagating out and silently aborting every other folder still queued in this run.
+    Parses one match folder locally with r6-rec-parser, derives, and persists it. Issue #66:
+    replaces the previous r6data-upload-based implementation entirely (full replacement, not
+    hybrid -- see the design spec). The entire body after the empty-folder check is wrapped
+    in one try/except -- not just the parse call -- so a malformed match dict or a DB error
+    partway through inserting rows also gets caught, rolled back, and recorded as 'failed' (so
+    it's retried next launch), rather than propagating out and silently aborting every other
+    folder still queued in this run.
     Returns the number of replay_operator_round_stats rows inserted (0 on the empty-folder
     and exception paths), so callers can report cumulative "rounds ingested" progress.
     """
@@ -343,25 +600,30 @@ def _ingest_one_folder(conn, folder: Path) -> int:
     inserted = 0
     match_id = None
     try:
-        response = live_client.upload_replay(round_files)
+        match_json = rec_parser_client.parse_match_local(folder)
 
-        match_id = response["matchID"]
-        match_meta = response["match"]
+        match_id = match_json["matchID"]
+        rounds = match_json["rounds"]
+        first_round = rounds[0] if rounds else {}
         cur.execute(
             """
             INSERT INTO replay_matches
-                (match_id, played_at, map, mode, rounds_count, blue_score, orange_score,
-                 raw_response, parser_version)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (match_id) DO NOTHING
+                (match_id, played_at, map, mode, rounds_count, raw_response, parser_version,
+                 source)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, 'rec-parser')
+            ON CONFLICT (match_id) DO UPDATE SET
+                map = EXCLUDED.map, mode = EXCLUDED.mode, rounds_count = EXCLUDED.rounds_count,
+                raw_response = EXCLUDED.raw_response, parser_version = EXCLUDED.parser_version,
+                source = EXCLUDED.source
             """,
-            (match_id, match_meta.get("started_at_utc"), match_meta.get("map"),
-             match_meta.get("mode"), match_meta.get("rounds_count"),
-             match_meta.get("blue_score"), match_meta.get("orange_score"),
-             psycopg2.extras.Json(response), _extract_parser_version(response)),
+            (match_id, first_round.get("timestamp") or None,
+             first_round.get("map", {}).get("name"), first_round.get("gamemode", {}).get("name"),
+             len(rounds), psycopg2.extras.Json(match_json), match_json.get("parserVersion")),
         )
 
-        inserted = _insert_derived_rows(cur, match_id, response)
+        cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
+        cur.execute("DELETE FROM replay_engagements WHERE match_id = %s", (match_id,))
+        inserted = _insert_derived_rows_local(cur, match_id, match_json)
 
         cur.execute(
             """
@@ -395,8 +657,8 @@ def sync_replays_with_progress(replay_dir_str: Optional[str], progress_cb) -> No
     """
     Same behavior as sync_replays() but reports cumulative progress through progress_cb,
     which receives {"matches_done", "matches_total", "rounds_ingested"} once after planning
-    and once per ingested folder. matches_total counts only "ingest" actions -- first-run
-    backlog skips are invisible to progress (they're instant bookkeeping, not work).
+    and once per ingested folder. matches_total counts every folder needing (re-)ingestion --
+    there is no more backlog-skip concept now that ingestion has no quota cost (issue #66).
     Never raises: ingestion failures AND callback failures are both swallowed, so a broken
     progress consumer can't abort ingestion.
     """
@@ -419,32 +681,30 @@ def sync_replays_with_progress(replay_dir_str: Optional[str], progress_cb) -> No
         conn = get_conn()
         try:
             cur = conn.cursor()
-            cur.execute("SELECT COUNT(*) FROM ingested_replays")
-            is_first_run = cur.fetchone()[0] == 0
-
             # Deliberately excludes status='failed' -- a failed folder must be retried on a
-            # future launch (network blip, transient error), not permanently skipped the way
-            # a successful or backlog-skipped one is.
-            cur.execute("SELECT folder_name FROM ingested_replays WHERE status != 'failed'")
-            already_seen = {row[0] for row in cur.fetchall()}
+            # future launch (network blip, transient error), not treated as "has a version".
+            cur.execute(
+                """
+                SELECT ir.folder_name, rm.parser_version
+                FROM ingested_replays ir
+                LEFT JOIN replay_matches rm ON rm.match_id = ir.match_id
+                WHERE ir.status != 'failed'
+                """
+            )
+            stored_versions = {row[0]: row[1] for row in cur.fetchall()}
 
-            plan = plan_ingestion(folders, already_seen, is_first_run)
-            total = sum(1 for item in plan if item["action"] == "ingest")
+            plan = plan_ingestion(
+                folders, stored_versions, rec_parser_client.current_parser_version(),
+            )
+            total = len(plan)
             done = 0
             rounds = 0
             _report(done, total, rounds)
 
             for item in plan:
-                if item["action"] == "skip_backlog":
-                    cur.execute(
-                        "INSERT INTO ingested_replays (folder_name, status) VALUES (%s, 'skipped_backlog')",
-                        (item["folder"].name,),
-                    )
-                    conn.commit()
-                else:
-                    rounds += _ingest_one_folder(conn, item["folder"])
-                    done += 1
-                    _report(done, total, rounds)
+                rounds += _ingest_one_folder(conn, item["folder"])
+                done += 1
+                _report(done, total, rounds)
         finally:
             conn.close()
     except Exception:
@@ -515,6 +775,49 @@ def sync_replays(replay_dir_str: Optional[str]) -> None:
     not prevent the caller from proceeding to answer the user's question.
     """
     sync_replays_with_progress(replay_dir_str, lambda p: None)
+
+
+def reingest_local_matches(replay_dir_str: str) -> dict:
+    """
+    Issue #66: standalone, one-shot entrypoint for the same reingest-trigger logic
+    sync_replays_with_progress() already runs on every launch -- exists only to make backfill
+    scriptable without a running server (mirrors rederive_stored_matches() +
+    scripts/rederive_replays.py's precedent). Never raises past a connection failure; folder
+    failures are folded into the "failed" count via _ingest_one_folder()'s own never-raise
+    contract. Returns {"ingested": int, "failed": int}.
+    """
+    summary = {"ingested": 0, "failed": 0}
+    conn = get_conn()
+    try:
+        folders = scan_match_folders(Path(replay_dir_str))
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT ir.folder_name, rm.parser_version
+            FROM ingested_replays ir
+            LEFT JOIN replay_matches rm ON rm.match_id = ir.match_id
+            WHERE ir.status != 'failed'
+            """
+        )
+        stored_versions = {row[0]: row[1] for row in cur.fetchall()}
+        plan = plan_ingestion(folders, stored_versions, rec_parser_client.current_parser_version())
+
+        for item in plan:
+            _ingest_one_folder(conn, item["folder"])
+            cur.execute(
+                "SELECT status FROM ingested_replays WHERE folder_name = %s",
+                (item["folder"].name,),
+            )
+            status = cur.fetchone()[0]
+            if status == "success":
+                summary["ingested"] += 1
+                logger.info("reingested %s", item["folder"].name)
+            else:
+                summary["failed"] += 1
+                logger.warning("reingest failed for %s", item["folder"].name)
+        return summary
+    finally:
+        conn.close()
 
 
 def _accuracy_trend(values: List[float]) -> Optional[str]:
@@ -761,7 +1064,8 @@ def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[
 
             cur.execute(
                 """
-                SELECT match_id, played_at, map, mode, blue_score, orange_score, raw_response
+                SELECT match_id, played_at, map, mode, blue_score, orange_score, raw_response,
+                       source
                 FROM replay_matches WHERE match_id = %s
                 """,
                 (match_id,),
@@ -769,7 +1073,8 @@ def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[
             match_row = cur.fetchone()
             if not match_row:
                 return None
-            m_id, played_at, map_name, mode, blue_score, orange_score, raw_response = match_row
+            (m_id, played_at, map_name, mode, blue_score, orange_score, raw_response,
+             source) = match_row
 
             cur.execute(
                 """
@@ -808,7 +1113,21 @@ def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[
             engagements = [dict(zip(eng_columns, r)) for r in cur.fetchall()]
 
             play_by_play = []
-            if raw_response:
+            if raw_response and source == "rec-parser":
+                # rec-parser's raw_response has a different shape than r6data's: no "analysis"
+                # key at all, kill events live in each round's "matchFeedback" list instead of
+                # "analysis.gameEvents", and there's no pre-composed "text" field to read --
+                # build "shooter killed victim" text ourselves, matching the r6data branch's
+                # spirit below.
+                for round_data in raw_response.get("rounds", []):
+                    for event in round_data.get("matchFeedback", []):
+                        if event.get("type", {}).get("name") != "Kill":
+                            continue
+                        killer = event.get("username")
+                        target = event.get("target")
+                        if killer and target:
+                            play_by_play.append(f"{killer} killed {target}")
+            elif raw_response:
                 for round_data in raw_response.get("rounds", []):
                     for event in round_data.get("analysis", {}).get("gameEvents", []):
                         if event.get("type") == "kill" and event.get("text"):

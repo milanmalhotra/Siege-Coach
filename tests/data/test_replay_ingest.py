@@ -204,6 +204,348 @@ def test_derive_operator_round_stats_extracts_weapons_from_header():
     assert greasyjam["secondary_weapon"] == "PMM"
 
 
+# --- derive_local_round_stats (issue #66: r6-rec-parser ingestion) ---------------------------
+
+def _kill_event(username, target, time_in_seconds, headshot=False):
+    return {"type": {"name": "Kill", "id": 0}, "username": username, "target": target,
+            "headshot": headshot, "time": "0:00", "timeInSeconds": time_in_seconds}
+
+
+def _shot(shooter, time_secs, hit=None):
+    return {"shooter": shooter, "shooterUnknownReason": None if shooter else "no_kill_anchor",
+            "timeSecs": time_secs, "hit": hit}
+
+
+def _hit(shooter, victim, time_secs, headshot=False, is_kill=False):
+    return {"shooter": shooter, "victim": victim, "timeSecs": time_secs,
+            "hpBefore": 100.0, "hpAfter": 0.0 if is_kill else 76.0, "maxHp": 100.0,
+            "damage": 24.0, "headshot": headshot, "isKill": is_kill,
+            "shooterUnknownReason": None}
+
+
+LOCAL_ROUND_BASIC = {
+    "players": [
+        {"username": "alice", "teamIndex": 0, "operator": {"name": "Ash", "id": 1}},
+        {"username": "bob", "teamIndex": 1, "operator": {"name": "Rook", "id": 2}},
+    ],
+    "teams": [
+        {"name": "YOUR TEAM", "startingScore": 0, "score": 1, "won": True, "role": "Attack"},
+        {"name": "ENEMY TEAM", "startingScore": 1, "score": 0, "won": False, "role": "Defense"},
+    ],
+    "matchFeedback": [_kill_event("alice", "bob", 140.0, headshot=True)],
+    "hits": [_hit("alice", "bob", 140.0, headshot=True, is_kill=True)],
+    "shots": [_shot("alice", 141.0), _shot("alice", 140.0, hit={"victim": "bob", "damage": 24.0, "isKill": True})],
+    "loadouts": [
+        {"username": "alice", "operator": {"name": "Ash", "id": 1},
+         "primaryWeapon": "R4-C", "secondaryWeapon": "M45 MEUSOC", "gadgets": []},
+        {"username": "bob", "operator": {"name": "Rook", "id": 2},
+         "primaryWeapon": "MP5", "secondaryWeapon": "P9", "gadgets": []},
+    ],
+}
+
+
+def test_derive_local_round_stats_kills_deaths_from_matchfeedback():
+    rows = replay_ingest.derive_local_round_stats(LOCAL_ROUND_BASIC)
+    by_username = {r["username"]: r for r in rows}
+    assert by_username["alice"]["kills"] == 1
+    assert by_username["alice"]["deaths"] == 0
+    assert by_username["bob"]["kills"] == 0
+    assert by_username["bob"]["deaths"] == 1
+
+
+def test_derive_local_round_stats_shots_and_accuracy():
+    rows = replay_ingest.derive_local_round_stats(LOCAL_ROUND_BASIC)
+    alice = {r["username"]: r for r in rows}["alice"]
+    assert alice["shots_fired"] == 2
+    assert alice["shots_hit"] == 1
+    assert alice["shot_accuracy_pct"] == 50.0
+    assert alice["headshots"] == 1
+    assert alice["headshot_pct"] == 100.0
+
+
+def test_derive_local_round_stats_telemetry_missing_guard():
+    # bob's killer (alice) has real shots/hits, but bob himself never fires -- this is the
+    # ordinary "genuinely fired nothing" case, not telemetry-missing. To test the guard we
+    # need a player with a KILL (from matchFeedback) but zero shots[] entries attributed to
+    # them by name -- the r6-rec-parser no_kill_anchor case (issue #4).
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "matchFeedback": [_kill_event("bob", "alice", 140.0)],
+        "shots": [_shot(None, 140.0)],  # bob's shot exists but has no attributed shooter
+        "hits": [],
+    }
+    rows = replay_ingest.derive_local_round_stats(round_json)
+    bob = {r["username"]: r for r in rows}["bob"]
+    assert bob["kills"] == 1
+    assert bob["shots_fired"] is None
+    assert bob["shots_hit"] is None
+    assert bob["shot_accuracy_pct"] is None
+    assert bob["headshots"] is None
+    assert bob["headshot_pct"] is None
+
+
+def test_derive_local_round_stats_zero_shots_without_kills_stays_zero():
+    round_json = {**LOCAL_ROUND_BASIC, "matchFeedback": [], "shots": [], "hits": []}
+    rows = replay_ingest.derive_local_round_stats(round_json)
+    alice = {r["username"]: r for r in rows}["alice"]
+    assert alice["shots_fired"] == 0
+    assert alice["shots_hit"] == 0
+    assert alice["shot_accuracy_pct"] is None
+    assert alice["headshots"] == 0
+    assert alice["headshot_pct"] is None
+
+
+def test_derive_local_round_stats_passes_weapon_names_through_unnormalized():
+    # Documents the known casing gap (design spec): r6-rec-parser's weapon names don't all
+    # exactly match Siege Coach's weapons.csv encyclopedia (e.g. "1911 TACOPS" vs
+    # "1911 Tacops"). primary_weapon/secondary_weapon are plain TEXT with no FK, so this is a
+    # documented, non-blocking gap -- a future enrichment feature joining against `weapons`
+    # needs case-insensitive matching, not a fix here.
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "loadouts": [{"username": "alice", "operator": {"name": "Ash", "id": 1},
+                       "primaryWeapon": "1911 TACOPS", "secondaryWeapon": None, "gadgets": []}],
+    }
+    rows = replay_ingest.derive_local_round_stats(round_json)
+    alice = {r["username"]: r for r in rows}["alice"]
+    assert alice["primary_weapon"] == "1911 TACOPS"  # passed through as-is, not normalized
+
+
+# Clutch scenario: alice's team (0) starts with 2 players (alice, ally). ally dies first,
+# leaving alice the sole survivor on team 0 while enemies are still alive. alice then wins
+# the round (team 0's "won": True) -- a real clutch. Named LOCAL_CLUTCH_ROUND (not the
+# brief's CLUTCH_ROUND) because a module-level CLUTCH_ROUND already exists further down for
+# the r6data-shaped derive_clutches() tests -- reusing the name would rebind it for whichever
+# tests run against the later definition.
+LOCAL_CLUTCH_ROUND = {
+    "players": [
+        {"username": "alice", "teamIndex": 0, "operator": {"name": "Ash", "id": 1}},
+        {"username": "ally", "teamIndex": 0, "operator": {"name": "Sledge", "id": 3}},
+        {"username": "bob", "teamIndex": 1, "operator": {"name": "Rook", "id": 2}},
+    ],
+    "teams": [
+        {"name": "YOUR TEAM", "startingScore": 0, "score": 1, "won": True, "role": "Attack"},
+        {"name": "ENEMY TEAM", "startingScore": 1, "score": 0, "won": False, "role": "Defense"},
+    ],
+    # countdown clock: HIGHER timeInSeconds = EARLIER in real time. ally dies at 150 (early),
+    # bob dies at 50 (later) -- so real order is ally's death, then bob's.
+    "matchFeedback": [
+        _kill_event("bob", "ally", 150.0),
+        _kill_event("alice", "bob", 50.0),
+    ],
+    "hits": [], "shots": [],
+    "loadouts": [],
+}
+
+
+def test_derive_local_round_stats_clutch_detected():
+    rows = replay_ingest.derive_local_round_stats(LOCAL_CLUTCH_ROUND)
+    alice = {r["username"]: r for r in rows}["alice"]
+    assert alice["is_clutch"] is True
+
+
+def test_derive_local_round_stats_no_clutch_when_never_sole_survivor():
+    bob_kills_nobody = {
+        **LOCAL_CLUTCH_ROUND,
+        "matchFeedback": [_kill_event("alice", "bob", 50.0)],
+    }
+    rows = replay_ingest.derive_local_round_stats(bob_kills_nobody)
+    ally = {r["username"]: r for r in rows}["ally"]
+    assert ally["is_clutch"] is False
+
+
+def test_derive_local_round_stats_clutch_skips_kill_with_victim_not_in_players():
+    # Real backfill data (3/30 folders): a matchFeedback Kill event's target can reference a
+    # username that isn't in this round's players[] roster (e.g. someone who disconnected but
+    # still appears in the kill feed). This death can't tell us anything about a KNOWN player's
+    # clutch status, so it must be skipped for clutch-tracking purposes -- not guessed at, and
+    # never a crash. The legitimate alice/ally/bob clutch scenario must still resolve correctly
+    # alongside the unresolvable event.
+    round_json = {
+        **LOCAL_CLUTCH_ROUND,
+        "matchFeedback": [
+            _kill_event("bob", "ally", 150.0),
+            _kill_event("someone_who_left", "ghost_player", 120.0),
+            _kill_event("alice", "bob", 50.0),
+        ],
+    }
+    rows = replay_ingest.derive_local_round_stats(round_json)
+    alice = {r["username"]: r for r in rows}["alice"]
+    assert alice["is_clutch"] is True
+
+
+# --- derive_local_engagements (issue #66) ------------------------------------------------
+
+def test_derive_local_engagements_basic_fields():
+    engs = replay_ingest.derive_local_engagements(LOCAL_ROUND_BASIC)
+    (e,) = engs
+    assert e["player_a"] == "alice"
+    assert e["player_b"] == "bob"
+    assert e["winner"] == "alice"
+    assert e["headshot"] is True
+    assert e["is_trade"] is False
+    assert e["time_in_seconds"] == 140.0
+    assert e["kill_sequence"] == 0
+
+
+def test_derive_local_engagements_kill_sequence_is_feed_order():
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "matchFeedback": [
+            _kill_event("alice", "bob", 150.0),
+            _kill_event("bob", "alice", 50.0),
+        ],
+    }
+    engs = replay_ingest.derive_local_engagements(round_json)
+    assert [e["kill_sequence"] for e in engs] == [0, 1]
+
+
+def test_derive_local_engagements_no_return_fire():
+    # alice fires only well before the kill (outside the window); bob never fires at all.
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "matchFeedback": [_kill_event("alice", "bob", 140.0)],
+        "shots": [_shot("alice", 140.0)],  # alice's kill shot itself, no return fire from bob
+    }
+    engs = replay_ingest.derive_local_engagements(round_json)
+    (e,) = engs
+    assert e["first_shooter"] == "alice"
+    assert e["outcome"] == "shooter_won_no_return_fire"
+
+
+def test_derive_local_engagements_shooter_fired_first_countdown_aware():
+    # Countdown clock: kill at 140.0. alice (killer) fired at 141.0 (1s BEFORE the kill --
+    # higher countdown value). bob (victim) fired at 140.5 (0.5s before the kill, but LATER
+    # than alice's shot in real time -- lower countdown value than alice's, higher than the
+    # kill). alice fired first in real time -> shooter_won_after_return_fire.
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "matchFeedback": [_kill_event("alice", "bob", 140.0)],
+        "shots": [_shot("alice", 141.0), _shot("bob", 140.5)],
+    }
+    engs = replay_ingest.derive_local_engagements(round_json)
+    (e,) = engs
+    assert e["first_shooter"] == "alice"
+    assert e["outcome"] == "shooter_won_after_return_fire"
+
+
+def test_derive_local_engagements_victim_fired_first_countdown_aware():
+    # Same shape, but bob (victim) fired at 141.5 -- EARLIER in real time than alice's 141.0
+    # shot (higher countdown value) -- bob got the drop, alice still won.
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "matchFeedback": [_kill_event("alice", "bob", 140.0)],
+        "shots": [_shot("alice", 141.0), _shot("bob", 141.5)],
+    }
+    engs = replay_ingest.derive_local_engagements(round_json)
+    (e,) = engs
+    assert e["first_shooter"] == "bob"
+    assert e["outcome"] == "shooter_won_despite_taking_first_shot"
+
+
+def test_derive_local_engagements_honesty_guard_no_kill_anchor():
+    # alice has a kill but zero shots[] entries attributed to her by name (issue #4's
+    # no_kill_anchor case) -- first_shooter/outcome must be None, not a guessed
+    # "shooter_won_no_return_fire".
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "matchFeedback": [_kill_event("alice", "bob", 140.0)],
+        "shots": [_shot(None, 140.0)],
+    }
+    engs = replay_ingest.derive_local_engagements(round_json)
+    (e,) = engs
+    assert e["first_shooter"] is None
+    assert e["outcome"] is None
+
+
+def test_derive_local_engagements_skips_events_missing_username_or_target():
+    round_json = {**LOCAL_ROUND_BASIC, "matchFeedback": [
+        {"type": {"name": "Kill", "id": 0}, "time": "0:00", "timeInSeconds": 140.0},
+    ]}
+    engs = replay_ingest.derive_local_engagements(round_json)
+    assert engs == []
+
+
+# --- real r6-rec-parser fixture (issue #66, Task 7): end-to-end schema-shape validation ------
+
+REC_PARSER_FIXTURE_PATH = os.path.join(
+    os.path.dirname(__file__), "..", "fixtures", "_rec_parser_response.json"
+)
+
+
+def _load_local_round0():
+    raw = json.loads(open(REC_PARSER_FIXTURE_PATH).read())
+    return raw["rounds"][0]
+
+
+@pytest.mark.skipif(
+    not os.path.exists(REC_PARSER_FIXTURE_PATH), reason="_rec_parser_response.json not generated"
+)
+def test_derive_local_round_stats_against_real_fixture():
+    round0 = _load_local_round0()
+    rows = replay_ingest.derive_local_round_stats(round0)
+    # Every real player has a row; every row's fields are the right types (not asserting
+    # specific values -- the fixture may be regenerated as r6-rec-parser improves, and the
+    # hand-built tests in Task 4/5 already pin exact expected values).
+    assert len(rows) == len(round0["players"])
+    for row in rows:
+        assert isinstance(row["username"], str) and row["username"]
+        assert isinstance(row["kills"], int)
+        assert isinstance(row["deaths"], int)
+        assert isinstance(row["is_clutch"], bool)
+        assert row["side"] in ("Attacker", "Defender", None)
+
+
+@pytest.mark.skipif(
+    not os.path.exists(REC_PARSER_FIXTURE_PATH), reason="_rec_parser_response.json not generated"
+)
+def test_derive_local_engagements_against_real_fixture():
+    round0 = _load_local_round0()
+    engs = replay_ingest.derive_local_engagements(round0)
+    real_kills = sum(1 for u in round0["matchFeedback"] if u["type"]["name"] == "Kill"
+                      and u.get("username") and u.get("target"))
+    assert len(engs) == real_kills
+    for e in engs:
+        assert isinstance(e["player_a"], str)
+        assert isinstance(e["player_b"], str)
+        assert e["kill_sequence"] >= 0
+
+
+# --- _insert_derived_rows_local (issue #66, Task 8): real-DB write path ----------------------
+# Reuses the module-level db_conn fixture (defined further down with the other real-Postgres
+# tests). Cleanup is rollback-only: nothing in this test ever commits, so the rollback in the
+# finally block guarantees no rows persist even when an assertion fails mid-test.
+
+def test_insert_derived_rows_local_writes_round_stats_and_engagements(db_conn):
+    try:
+        cur = db_conn.cursor()
+        match_id = "test-match-insert-local-rows"
+        cur.execute(
+            "INSERT INTO replay_matches (match_id, source) VALUES (%s, 'rec-parser') "
+            "ON CONFLICT (match_id) DO NOTHING",
+            (match_id,),
+        )
+        match_json = {"rounds": [LOCAL_ROUND_BASIC]}
+        inserted = replay_ingest._insert_derived_rows_local(cur, match_id, match_json)
+        assert inserted == len(LOCAL_ROUND_BASIC["players"])
+
+        cur.execute(
+            "SELECT username, kills FROM replay_operator_round_stats WHERE match_id = %s",
+            (match_id,),
+        )
+        rows = {r[0]: r[1] for r in cur.fetchall()}
+        assert rows["alice"] == 1
+
+        cur.execute(
+            "SELECT player_a, player_b, kill_sequence FROM replay_engagements WHERE match_id = %s",
+            (match_id,),
+        )
+        eng_rows = cur.fetchall()
+        assert eng_rows == [("alice", "bob", 0)]
+    finally:
+        db_conn.rollback()
+
+
 def test_derive_engagements_no_return_fire():
     round0 = _load_round0()
     engagements = replay_ingest.derive_engagements(round0)
@@ -329,31 +671,50 @@ def test_scan_match_folders_missing_directory_returns_empty():
     assert replay_ingest.scan_match_folders(Path("/nonexistent/path")) == []
 
 
-def test_plan_ingestion_first_run_skips_all_as_backlog():
-    folders = [Path("Match-A"), Path("Match-B")]
-    plan = replay_ingest.plan_ingestion(folders, already_seen=set(), is_first_run=True)
-    assert [item["action"] for item in plan] == ["skip_backlog", "skip_backlog"]
-    assert [item["folder"] for item in plan] == folders
+def test_plan_ingestion_never_ingested_folder_needs_ingest(tmp_path):
+    folder = tmp_path / "Match-new"
+    folder.mkdir()
+    plan = replay_ingest.plan_ingestion([folder], stored_versions={}, current_version="0.2.0")
+    assert plan == [{"folder": folder, "action": "ingest"}]
 
 
-def test_plan_ingestion_normal_run_ingests_only_new_folders():
-    folders = [Path("Match-A"), Path("Match-B")]
-    plan = replay_ingest.plan_ingestion(folders, already_seen={"Match-A"}, is_first_run=False)
-    assert len(plan) == 1
-    assert plan[0]["folder"] == Path("Match-B")
-    assert plan[0]["action"] == "ingest"
-
-
-def test_plan_ingestion_normal_run_with_no_new_folders_is_empty():
-    folders = [Path("Match-A")]
-    plan = replay_ingest.plan_ingestion(folders, already_seen={"Match-A"}, is_first_run=False)
+def test_plan_ingestion_up_to_date_folder_is_skipped(tmp_path):
+    folder = tmp_path / "Match-current"
+    folder.mkdir()
+    plan = replay_ingest.plan_ingestion(
+        [folder], stored_versions={"Match-current": "0.2.0"}, current_version="0.2.0",
+    )
     assert plan == []
+
+
+def test_plan_ingestion_stale_version_needs_reingest(tmp_path):
+    folder = tmp_path / "Match-stale"
+    folder.mkdir()
+    plan = replay_ingest.plan_ingestion(
+        [folder], stored_versions={"Match-stale": "0.1.0"}, current_version="0.2.0",
+    )
+    assert plan == [{"folder": folder, "action": "ingest"}]
+
+
+def test_plan_ingestion_r6data_sourced_row_needs_reingest(tmp_path):
+    # A row with parser_version None (never derived with a trackable version -- either a
+    # pre-#58-fix legacy r6data row, or an old 'skipped_backlog' row) always mismatches, so
+    # it's always eligible.
+    folder = tmp_path / "Match-legacy"
+    folder.mkdir()
+    plan = replay_ingest.plan_ingestion(
+        [folder], stored_versions={"Match-legacy": None}, current_version="0.2.0",
+    )
+    assert plan == [{"folder": folder, "action": "ingest"}]
 
 
 # The tests below exercise _ingest_one_folder() against the REAL local Postgres database (the
 # one thing this module's ingestion path had never actually run before) using a mocked
-# live_client.upload_replay() response -- no real r6data API call, no quota spent, but a real
-# SQL/schema round-trip against the same tables the live feature writes to.
+# rec_parser_client.parse_match_local() response -- no real .rec parsing, no r6data API call,
+# but a real SQL/schema round-trip against the same tables the live feature writes to. Issue
+# #66: _ingest_one_folder() now sources exclusively from r6-rec-parser (full replacement, not
+# hybrid, of the previous live_client.upload_replay()-based implementation) -- these tests
+# replace the old upload_replay()-mocking equivalents wholesale.
 
 TEST_MATCH_ID = "test-fixture-match-do-not-use-elsewhere"
 
@@ -374,19 +735,32 @@ def _cleanup_test_rows(conn, folder_name):
     conn.commit()
 
 
-def test_ingest_one_folder_persists_derived_rows_for_real(tmp_path, monkeypatch, db_conn):
+def _local_round(overrides=None):
+    """LOCAL_ROUND_BASIC (alice headshot-kills bob) plus the match/round-level fields
+    _ingest_one_folder reads directly (timestamp/map/gamemode) that the smaller
+    derive_local_*-focused fixture above never needed."""
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "timestamp": "2026-01-01T00:00:00Z",
+        "map": {"name": "BorderY10", "id": 407987100456},
+        "gamemode": {"name": "QuickMatchBomb", "id": 400168582901},
+    }
+    if overrides:
+        round_json.update(overrides)
+    return round_json
+
+
+def _local_match(rounds, match_id=TEST_MATCH_ID, parser_version="0.2.0"):
+    return {"matchID": match_id, "parserVersion": parser_version, "rounds": rounds}
+
+
+def test_ingest_one_folder_local_persists_derived_rows(tmp_path, monkeypatch, db_conn):
     folder = tmp_path / "Match-test-fixture"
     folder.mkdir()
     (folder / "Match-test-fixture-R01.rec").write_bytes(b"fake")
 
-    round0 = _load_round0()
-    fake_response = {
-        "matchID": TEST_MATCH_ID,
-        "match": {"started_at_utc": "2026-01-01T00:00:00.000Z", "map": "Theme Park",
-                   "mode": "QuickMatchBomb", "rounds_count": 1},
-        "rounds": [round0],
-    }
-    monkeypatch.setattr(replay_ingest.live_client, "upload_replay", lambda paths: fake_response)
+    fake_match = _local_match([_local_round()])
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "parse_match_local", lambda f: fake_match)
 
     _cleanup_test_rows(db_conn, folder.name)
     try:
@@ -401,36 +775,30 @@ def test_ingest_one_folder_persists_derived_rows_for_real(tmp_path, monkeypatch,
         cur.execute(
             "SELECT map, mode, rounds_count FROM replay_matches WHERE match_id = %s", (TEST_MATCH_ID,)
         )
-        assert cur.fetchone() == ("Theme Park", "QuickMatchBomb", 1)
+        assert cur.fetchone() == ("BorderY10", "QuickMatchBomb", 1)
 
         cur.execute(
             "SELECT shots_fired, shots_hit, shot_accuracy_pct, kills, deaths "
             "FROM replay_operator_round_stats WHERE match_id = %s AND username = %s",
-            (TEST_MATCH_ID, "GreasyJam"),
+            (TEST_MATCH_ID, "alice"),
         )
-        assert cur.fetchone() == (109, 3, 2.75, 3, 0)
+        assert cur.fetchone() == (2, 1, 50.0, 1, 0)
 
         cur.execute(
             "SELECT count(*) FROM replay_engagements WHERE match_id = %s", (TEST_MATCH_ID,)
         )
-        assert cur.fetchone()[0] == 5  # was 3: gameEvents sees all round-0 kills (#58)
+        assert cur.fetchone()[0] == 1
     finally:
         _cleanup_test_rows(db_conn, folder.name)
 
 
-def test_ingest_one_folder_persists_new_columns_for_real(tmp_path, monkeypatch, db_conn):
+def test_ingest_one_folder_local_persists_new_columns(tmp_path, monkeypatch, db_conn):
     folder = tmp_path / "Match-test-fixture-newcols"
     folder.mkdir()
     (folder / "Match-test-fixture-newcols-R01.rec").write_bytes(b"fake")
 
-    round0 = _load_round0()
-    fake_response = {
-        "matchID": TEST_MATCH_ID,
-        "match": {"started_at_utc": "2026-01-01T00:00:00.000Z", "map": "Theme Park",
-                   "mode": "QuickMatchBomb", "rounds_count": 1},
-        "rounds": [round0],
-    }
-    monkeypatch.setattr(replay_ingest.live_client, "upload_replay", lambda paths: fake_response)
+    fake_match = _local_match([_local_round()])
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "parse_match_local", lambda f: fake_match)
 
     _cleanup_test_rows(db_conn, folder.name)
     try:
@@ -440,14 +808,14 @@ def test_ingest_one_folder_persists_new_columns_for_real(tmp_path, monkeypatch, 
         cur.execute(
             "SELECT headshots, headshot_pct, primary_weapon, secondary_weapon, is_clutch "
             "FROM replay_operator_round_stats WHERE match_id = %s AND username = %s",
-            (TEST_MATCH_ID, "GreasyJam"),
+            (TEST_MATCH_ID, "alice"),
         )
         row = cur.fetchone()
-        assert row[0] == 3          # headshots
+        assert row[0] == 1             # headshots
         assert float(row[1]) == 100.0  # headshot_pct
-        assert row[2] == "PDW9"     # primary_weapon
-        assert row[3] == "PMM"      # secondary_weapon
-        assert row[4] is False      # is_clutch
+        assert row[2] == "R4-C"        # primary_weapon
+        assert row[3] == "M45 MEUSOC"  # secondary_weapon
+        assert row[4] is False         # is_clutch
 
         cur.execute(
             "SELECT is_trade FROM replay_engagements WHERE match_id = %s LIMIT 1",
@@ -463,19 +831,23 @@ def test_ingest_one_folder_persists_new_columns_for_real(tmp_path, monkeypatch, 
         _cleanup_test_rows(db_conn, folder.name)
 
 
-def test_ingest_one_folder_persists_parser_version_headshot_and_guard_nulls(tmp_path, monkeypatch, db_conn):
+def test_ingest_one_folder_local_persists_parser_version_headshot_and_guard_nulls(
+    tmp_path, monkeypatch, db_conn
+):
     folder = tmp_path / "Match-test-fixture-58"
     folder.mkdir()
     (folder / "Match-test-fixture-58-R01.rec").write_bytes(b"fake")
 
-    round0 = _load_round0()
-    fake_response = {
-        "matchID": TEST_MATCH_ID,
-        "match": {"started_at_utc": "2026-01-01T00:00:00.000Z", "map": "Theme Park",
-                   "mode": "QuickMatchBomb", "rounds_count": 1},
-        "rounds": [round0],
-    }
-    monkeypatch.setattr(replay_ingest.live_client, "upload_replay", lambda paths: fake_response)
+    # bob's kill (of alice) has a matchFeedback entry but zero shots[] entries attributed to
+    # him by name -- r6-rec-parser's no_kill_anchor case (issue #4) -- so his accuracy family
+    # must round-trip through the DB as NULL, not a false zero.
+    guard_round = _local_round({
+        "matchFeedback": [_kill_event("bob", "alice", 140.0)],
+        "shots": [_shot(None, 140.0)],
+        "hits": [],
+    })
+    fake_match = _local_match([guard_round])
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "parse_match_local", lambda f: fake_match)
 
     _cleanup_test_rows(db_conn, folder.name)
     try:
@@ -483,36 +855,37 @@ def test_ingest_one_folder_persists_parser_version_headshot_and_guard_nulls(tmp_
 
         cur = db_conn.cursor()
         cur.execute("SELECT parser_version FROM replay_matches WHERE match_id = %s", (TEST_MATCH_ID,))
-        assert cur.fetchone()[0] == "r6-parser-1.0.0"
+        assert cur.fetchone()[0] == "0.2.0"
 
         cur.execute(
             "SELECT headshot FROM replay_engagements WHERE match_id = %s AND player_b = %s",
-            (TEST_MATCH_ID, "chibbing.npc"),
+            (TEST_MATCH_ID, "alice"),
         )
-        assert cur.fetchone()[0] is True
+        assert cur.fetchone()[0] is False
 
-        # Alpha11719: 1 kill, provably-missing shot telemetry -> guard NULLs round-trip the DB.
+        # bob: 1 kill, provably-missing shot telemetry -> guard NULLs round-trip the DB.
         cur.execute(
             "SELECT shots_fired, shots_hit, kills FROM replay_operator_round_stats "
             "WHERE match_id = %s AND username = %s",
-            (TEST_MATCH_ID, "Alpha11719"),
+            (TEST_MATCH_ID, "bob"),
         )
         assert cur.fetchone() == (None, None, 1)
     finally:
         _cleanup_test_rows(db_conn, folder.name)
 
 
-def test_ingest_one_folder_records_failed_on_malformed_response(tmp_path, monkeypatch, db_conn):
+def test_ingest_one_folder_local_records_failed_on_malformed_match_json(tmp_path, monkeypatch, db_conn):
     folder = tmp_path / "Match-test-fixture-bad"
     folder.mkdir()
     (folder / "Match-test-fixture-bad-R01.rec").write_bytes(b"fake")
 
-    # Missing "matchID" -- triggers a KeyError deep inside _ingest_one_folder, after the upload
-    # call itself succeeds. Proves the wide try/except (covering the whole function body, not
-    # just the upload_replay() call) catches it, rolls back, and records 'failed' instead of
-    # propagating and silently aborting every other folder queued in the same sync_replays() run.
+    # Missing "matchID" -- triggers a KeyError deep inside _ingest_one_folder, AFTER
+    # parse_match_local() itself succeeds. Proves the wide try/except (covering the whole
+    # function body, not just the parse call) catches it, rolls back, and records 'failed'
+    # instead of propagating and silently aborting every other folder queued in the same
+    # sync_replays() run.
     monkeypatch.setattr(
-        replay_ingest.live_client, "upload_replay", lambda paths: {"match": {}, "rounds": []}
+        replay_ingest.rec_parser_client, "parse_match_local", lambda f: {"rounds": []}
     )
 
     _cleanup_test_rows(db_conn, folder.name)
@@ -528,7 +901,7 @@ def test_ingest_one_folder_records_failed_on_malformed_response(tmp_path, monkey
         _cleanup_test_rows(db_conn, folder.name)
 
 
-def test_ingest_one_folder_retries_from_failed_to_success(tmp_path, monkeypatch, db_conn):
+def test_ingest_one_folder_local_retries_from_failed_to_success(tmp_path, monkeypatch, db_conn):
     # sync_replays() deliberately retries a 'failed' folder on a later launch (that's the whole
     # point of excluding status='failed' from already_seen) -- but a plain INSERT on a second
     # call would collide with the row the first, failed attempt already wrote, since
@@ -538,19 +911,13 @@ def test_ingest_one_folder_retries_from_failed_to_success(tmp_path, monkeypatch,
     folder.mkdir()
     (folder / "Match-test-fixture-retry-R01.rec").write_bytes(b"fake")
 
-    round0 = _load_round0()
-    real_response = {
-        "matchID": TEST_MATCH_ID,
-        "match": {"started_at_utc": "2026-01-01T00:00:00.000Z", "map": "Theme Park",
-                   "mode": "QuickMatchBomb", "rounds_count": 1},
-        "rounds": [round0],
-    }
+    fake_match = _local_match([_local_round()])
 
     _cleanup_test_rows(db_conn, folder.name)
     try:
         # First attempt: malformed response -> recorded 'failed'.
         monkeypatch.setattr(
-            replay_ingest.live_client, "upload_replay", lambda paths: {"match": {}, "rounds": []}
+            replay_ingest.rec_parser_client, "parse_match_local", lambda f: {"rounds": []}
         )
         replay_ingest._ingest_one_folder(db_conn, folder)
 
@@ -563,7 +930,7 @@ def test_ingest_one_folder_retries_from_failed_to_success(tmp_path, monkeypatch,
         # Second attempt (the retry): a real response this time -> must transition to 'success',
         # not raise a duplicate-key error.
         monkeypatch.setattr(
-            replay_ingest.live_client, "upload_replay", lambda paths: real_response
+            replay_ingest.rec_parser_client, "parse_match_local", lambda f: fake_match
         )
         replay_ingest._ingest_one_folder(db_conn, folder)  # must not raise
 
@@ -580,7 +947,7 @@ def test_ingest_one_folder_retries_from_failed_to_success(tmp_path, monkeypatch,
         _cleanup_test_rows(db_conn, folder.name)
 
 
-def test_ingest_one_folder_retries_from_failed_to_failed_again(tmp_path, monkeypatch, db_conn):
+def test_ingest_one_folder_local_retries_from_failed_to_failed_again(tmp_path, monkeypatch, db_conn):
     # A folder that fails twice in a row must not raise a duplicate-key error on the second
     # attempt either -- it should just stay 'failed' (with an updated timestamp).
     folder = tmp_path / "Match-test-fixture-retry-fail"
@@ -588,7 +955,7 @@ def test_ingest_one_folder_retries_from_failed_to_failed_again(tmp_path, monkeyp
     (folder / "Match-test-fixture-retry-fail-R01.rec").write_bytes(b"fake")
 
     monkeypatch.setattr(
-        replay_ingest.live_client, "upload_replay", lambda paths: {"match": {}, "rounds": []}
+        replay_ingest.rec_parser_client, "parse_match_local", lambda f: {"rounds": []}
     )
 
     _cleanup_test_rows(db_conn, folder.name)
@@ -838,31 +1205,41 @@ def test_get_coaching_signals_returns_none_on_db_error(monkeypatch):
     assert replay_ingest.get_coaching_signals("AnyUser") is None
 
 
-def test_ingest_one_folder_persists_blue_orange_score(tmp_path, monkeypatch, db_conn):
+def test_ingest_one_folder_local_preserves_existing_blue_orange_score_on_conflict(
+    tmp_path, monkeypatch, db_conn
+):
+    # r6-rec-parser can't determine blue_score/orange_score (design spec's "Backfill UPDATE
+    # semantics") -- the new INSERT's column list and its ON CONFLICT ... DO UPDATE SET clause
+    # both deliberately omit them, so a pre-existing match's scores must survive a local-parser
+    # re-ingestion untouched instead of getting clobbered to NULL, while other columns (e.g.
+    # map) still update normally.
     folder = tmp_path / "Match-test-fixture-score"
     folder.mkdir()
     (folder / "Match-test-fixture-score-R01.rec").write_bytes(b"fake")
 
-    round0 = _load_round0()
-    fake_response = {
-        "matchID": TEST_MATCH_ID,
-        "match": {"started_at_utc": "2026-01-01T00:00:00.000Z", "map": "Theme Park",
-                   "mode": "QuickMatchBomb", "rounds_count": 1,
-                   "blue_score": 7, "orange_score": 3},
-        "rounds": [round0],
-    }
-    monkeypatch.setattr(replay_ingest.live_client, "upload_replay", lambda paths: fake_response)
-
     _cleanup_test_rows(db_conn, folder.name)
     try:
-        replay_ingest._ingest_one_folder(db_conn, folder)
-
         cur = db_conn.cursor()
         cur.execute(
-            "SELECT blue_score, orange_score FROM replay_matches WHERE match_id = %s",
+            "INSERT INTO replay_matches (match_id, blue_score, orange_score, source) "
+            "VALUES (%s, 7, 3, 'rec-parser')",
             (TEST_MATCH_ID,),
         )
-        assert cur.fetchone() == (7, 3)
+        db_conn.commit()
+
+        fake_match = _local_match([_local_round()])
+        monkeypatch.setattr(
+            replay_ingest.rec_parser_client, "parse_match_local", lambda f: fake_match
+        )
+        replay_ingest._ingest_one_folder(db_conn, folder)
+
+        cur.execute(
+            "SELECT blue_score, orange_score, map FROM replay_matches WHERE match_id = %s",
+            (TEST_MATCH_ID,),
+        )
+        blue, orange, map_name = cur.fetchone()
+        assert (blue, orange) == (7, 3)      # preserved, not clobbered to NULL
+        assert map_name == "BorderY10"       # other columns still update normally
     finally:
         _cleanup_test_rows(db_conn, folder.name)
 
@@ -979,42 +1356,38 @@ def test_get_match_history_non_int_n_applies_no_limit(match_history_fixture):
 
 # The tests below exercise sync_replays_with_progress()'s progress-reporting contract. Unlike
 # _ingest_one_folder's tests above (which hit the real local Postgres to exercise a genuine
-# schema round-trip), these fake out get_conn() entirely -- the two SELECTs sync_replays_with_
-# progress() issues (row count + already-seen folder names) are the only DB interaction on this
-# path, and faking them keeps these tests fast and independent of DB state.
+# schema round-trip), these fake out get_conn() entirely -- the single JOIN SELECT
+# sync_replays_with_progress() issues (folder_name -> stored parser_version, via
+# ingested_replays LEFT JOIN replay_matches) is the only DB interaction on this path, and
+# faking it keeps these tests fast and independent of DB state.
 
 class _FakeCursor:
-    """Answers the two SELECTs sync_replays_with_progress() issues against ingested_replays;
-    everything else (INSERT/commit) is a no-op, matching the skip_backlog branch's needs."""
+    """Answers the folder_name/parser_version JOIN SELECT sync_replays_with_progress() issues;
+    everything else (INSERT/commit) is a no-op."""
 
-    def __init__(self, count_result, already_seen_folders):
-        self._count_result = count_result
-        self._already_seen_folders = already_seen_folders
+    def __init__(self, stored_versions):
+        self._stored_versions = stored_versions
         self._last_query_kind = None
 
     def execute(self, query, params=None):
         normalized = " ".join(query.split())
-        if "SELECT COUNT(*) FROM ingested_replays" in normalized:
-            self._last_query_kind = "count"
-        elif "SELECT folder_name FROM ingested_replays" in normalized:
-            self._last_query_kind = "already_seen"
+        if "LEFT JOIN replay_matches" in normalized:
+            self._last_query_kind = "stored_versions"
         else:
             self._last_query_kind = "other"
 
     def fetchone(self):
-        if self._last_query_kind == "count":
-            return (self._count_result,)
         return None
 
     def fetchall(self):
-        if self._last_query_kind == "already_seen":
-            return [(name,) for name in self._already_seen_folders]
+        if self._last_query_kind == "stored_versions":
+            return list(self._stored_versions.items())
         return []
 
 
 class _FakeConn:
-    def __init__(self, count_result=1, already_seen_folders=()):
-        self._cursor = _FakeCursor(count_result, already_seen_folders)
+    def __init__(self, stored_versions=None):
+        self._cursor = _FakeCursor(stored_versions or {})
 
     def cursor(self):
         return self._cursor
@@ -1042,17 +1415,36 @@ def test_sync_with_progress_reports_planning_then_per_folder(tmp_path, monkeypat
 
     calls = []
     monkeypatch.setattr(replay_ingest, "_ingest_one_folder", lambda conn, folder: 7)
-    # count_result=1 (non-zero) -> is_first_run=False; already_seen_folders=() -> both folders
-    # are new, so both get the "ingest" action (not "skip_backlog").
-    monkeypatch.setattr(
-        replay_ingest, "get_conn", lambda: _FakeConn(count_result=1, already_seen_folders=())
-    )
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "current_parser_version", lambda: "0.2.0")
+    # stored_versions is empty -- neither folder has a replay_matches row yet, so both mismatch
+    # current_version and get the "ingest" action.
+    monkeypatch.setattr(replay_ingest, "get_conn", lambda: _FakeConn(stored_versions={}))
 
     replay_ingest.sync_replays_with_progress(str(tmp_path), calls.append)
 
     assert calls[0] == {"matches_done": 0, "matches_total": 2, "rounds_ingested": 0}
     assert calls[1] == {"matches_done": 1, "matches_total": 2, "rounds_ingested": 7}
     assert calls[2] == {"matches_done": 2, "matches_total": 2, "rounds_ingested": 14}
+
+
+def test_sync_with_progress_skips_up_to_date_folder(tmp_path, monkeypatch):
+    _make_match_folder(tmp_path, "Match-A")
+    _make_match_folder(tmp_path, "Match-B")
+
+    calls = []
+    monkeypatch.setattr(replay_ingest, "_ingest_one_folder", lambda conn, folder: 7)
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "current_parser_version", lambda: "0.2.0")
+    # Match-A is already stored at the current version -- it must be excluded from the plan
+    # entirely (not even reported as an "ingest" action), while Match-B (stale) still ingests.
+    monkeypatch.setattr(
+        replay_ingest, "get_conn",
+        lambda: _FakeConn(stored_versions={"Match-A": "0.2.0", "Match-B": "0.1.0"}),
+    )
+
+    replay_ingest.sync_replays_with_progress(str(tmp_path), calls.append)
+
+    assert calls[0] == {"matches_done": 0, "matches_total": 1, "rounds_ingested": 0}
+    assert calls[1] == {"matches_done": 1, "matches_total": 1, "rounds_ingested": 7}
 
 
 def test_sync_with_progress_never_raises_even_if_callback_raises(tmp_path):
@@ -1064,21 +1456,16 @@ def test_sync_with_progress_never_raises_even_if_callback_raises(tmp_path):
     replay_ingest.sync_replays_with_progress(str(tmp_path), bad_cb)  # must not raise
 
 
-def test_ingest_one_folder_returns_round_stat_count(tmp_path, monkeypatch, db_conn):
+def test_ingest_one_folder_local_returns_round_stat_count(tmp_path, monkeypatch, db_conn):
     folder = tmp_path / "Match-test-fixture-count"
     folder.mkdir()
     (folder / "Match-test-fixture-count-R01.rec").write_bytes(b"fake")
 
-    round0 = _load_round0()
-    fake_response = {
-        "matchID": TEST_MATCH_ID,
-        "match": {"started_at_utc": "2026-01-01T00:00:00.000Z", "map": "Theme Park",
-                   "mode": "QuickMatchBomb", "rounds_count": 1},
-        "rounds": [round0],
-    }
-    monkeypatch.setattr(replay_ingest.live_client, "upload_replay", lambda paths: fake_response)
+    round_json = _local_round()
+    fake_match = _local_match([round_json])
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "parse_match_local", lambda f: fake_match)
 
-    expected_count = len(replay_ingest.derive_operator_round_stats(round0))
+    expected_count = len(replay_ingest.derive_local_round_stats(round_json))
 
     _cleanup_test_rows(db_conn, folder.name)
     try:
@@ -1088,7 +1475,7 @@ def test_ingest_one_folder_returns_round_stat_count(tmp_path, monkeypatch, db_co
         _cleanup_test_rows(db_conn, folder.name)
 
 
-def test_ingest_one_folder_returns_zero_on_empty_folder(tmp_path, db_conn):
+def test_ingest_one_folder_local_empty_folder_records_failed(tmp_path, db_conn):
     folder = tmp_path / "Match-test-fixture-empty"
     folder.mkdir()  # no .rec files
 
@@ -1096,29 +1483,79 @@ def test_ingest_one_folder_returns_zero_on_empty_folder(tmp_path, db_conn):
     try:
         result = replay_ingest._ingest_one_folder(db_conn, folder)
         assert result == 0
+
+        cur = db_conn.cursor()
+        cur.execute("SELECT status FROM ingested_replays WHERE folder_name = %s", (folder.name,))
+        assert cur.fetchone()[0] == "failed"
     finally:
         _cleanup_test_rows(db_conn, folder.name)
 
 
-def test_ingest_one_folder_returns_zero_on_exception_path(tmp_path, monkeypatch, db_conn):
+def test_ingest_one_folder_local_parse_error_rolls_back_and_records_failed(
+    tmp_path, monkeypatch, db_conn
+):
     folder = tmp_path / "Match-test-fixture-bad-count"
     folder.mkdir()
     (folder / "Match-test-fixture-bad-count-R01.rec").write_bytes(b"fake")
 
-    monkeypatch.setattr(
-        replay_ingest.live_client, "upload_replay", lambda paths: {"match": {}, "rounds": []}
-    )
+    def _raise(f):
+        raise replay_ingest.rec_parser_client.RecParserError("boom")
+
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "parse_match_local", _raise)
 
     _cleanup_test_rows(db_conn, folder.name)
     try:
         result = replay_ingest._ingest_one_folder(db_conn, folder)
         assert result == 0
+
+        cur = db_conn.cursor()
+        cur.execute("SELECT status FROM ingested_replays WHERE folder_name = %s", (folder.name,))
+        assert cur.fetchone()[0] == "failed"
     finally:
         _cleanup_test_rows(db_conn, folder.name)
 
 
 def test_sync_replays_still_never_raises(tmp_path):
     replay_ingest.sync_replays(str(tmp_path / "nonexistent"))  # unchanged contract
+
+
+# reingest_local_matches() (issue #66, Task 11): the standalone one-shot backfill wrapper.
+# Real-Postgres round-trip like the _ingest_one_folder tests above; own match ID + cleanup
+# so re-runs stay green (a leftover success row at the current parser version would make the
+# planner skip the folder on the next run).
+
+REINGEST_LOCAL_ID = "test-match-reingest-local"
+
+
+def _cleanup_reingest_rows(conn, folder_name):
+    cur = conn.cursor()
+    cur.execute("DELETE FROM replay_engagements WHERE match_id = %s", (REINGEST_LOCAL_ID,))
+    cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (REINGEST_LOCAL_ID,))
+    cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (REINGEST_LOCAL_ID,))
+    cur.execute("DELETE FROM ingested_replays WHERE folder_name = %s", (folder_name,))
+    conn.commit()
+
+
+def test_reingest_local_matches_ingests_stale_and_new_folders(tmp_path, monkeypatch, db_conn):
+    replay_dir = tmp_path / "replays"
+    replay_dir.mkdir()
+    folder = replay_dir / "Match-2026-01-01_00-00-00-00002"
+    folder.mkdir()
+    (folder / "Match-...-R01.rec").write_bytes(b"fake")
+
+    fake_match = {
+        "parserVersion": "0.2.0",
+        "matchID": REINGEST_LOCAL_ID,
+        "rounds": [LOCAL_ROUND_BASIC],
+    }
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "parse_match_local", lambda f: fake_match)
+
+    _cleanup_reingest_rows(db_conn, folder.name)
+    try:
+        summary = replay_ingest.reingest_local_matches(str(replay_dir))
+        assert summary == {"ingested": 1, "failed": 0}
+    finally:
+        _cleanup_reingest_rows(db_conn, folder.name)
 
 
 # Hand-built round data for clutch testing -- the one real fixture available has no clutch
@@ -1336,6 +1773,66 @@ def test_get_match_detail_skips_kill_events_missing_text(db_conn):
 
         assert detail is not None, "a malformed gameEvents entry must not discard the whole match_detail response"
         assert detail["play_by_play"] == ["GoodUser killed Bot1"]
+    finally:
+        cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
+        cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
+        db_conn.commit()
+
+
+def test_get_match_detail_play_by_play_for_rec_parser_sourced_match(db_conn):
+    # Regression guard for the whole-branch-review finding: rec-parser-sourced raw_response
+    # has a completely different shape than r6data's (matchFeedback, not analysis.gameEvents).
+    # Without a source-aware branch, play_by_play silently stays [] for every rec-parser match.
+    match_id = "test-md-recparser"
+    cur = db_conn.cursor()
+    cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
+    cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
+    db_conn.commit()
+
+    raw_response = {
+        "matchID": match_id,
+        "rounds": [
+            {
+                "matchFeedback": [
+                    {"type": {"name": "Kill", "id": 0}, "username": "BallCradler",
+                     "target": "Xquiset", "headshot": True, "time": "2:32",
+                     "timeInSeconds": 152.0},
+                    {"type": {"name": "Kill", "id": 0}, "username": "GreasyJam",
+                     "target": "wiseIdea", "headshot": True, "time": "2:14",
+                     "timeInSeconds": 134.0},
+                    # non-Kill event -- must be skipped
+                    {"type": {"name": "Plant", "id": 5}, "username": "GreasyJam",
+                     "time": "2:00", "timeInSeconds": 120.0},
+                    # missing target -- must be skipped, not crash
+                    {"type": {"name": "Kill", "id": 0}, "username": "NoTarget",
+                     "time": "1:50", "timeInSeconds": 110.0},
+                ],
+                "hits": [], "shots": [], "loadouts": [], "players": [], "teams": [],
+            },
+        ],
+    }
+    try:
+        cur.execute(
+            "INSERT INTO replay_matches "
+            "(match_id, played_at, map, mode, rounds_count, raw_response, source) "
+            "VALUES (%s, '2026-07-20T00:00:00Z', 'Border', 'QuickMatchBomb', 1, %s, 'rec-parser')",
+            (match_id, psycopg2.extras.Json(raw_response)),
+        )
+        cur.execute(
+            "INSERT INTO replay_operator_round_stats "
+            "(match_id, round_number, username, operator, side, shots_fired, shots_hit, kills, deaths) "
+            "VALUES (%s, 0, 'GreasyJam', 'Osa', 'Attacker', 10, 3, 1, 0)",
+            (match_id,),
+        )
+        db_conn.commit()
+
+        detail = replay_ingest.get_match_detail("GreasyJam", match_id)
+
+        assert detail is not None
+        assert detail["play_by_play"] == [
+            "BallCradler killed Xquiset",
+            "GreasyJam killed wiseIdea",
+        ]
     finally:
         cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
         cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
