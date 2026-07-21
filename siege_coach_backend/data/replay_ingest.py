@@ -181,6 +181,52 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
 SIDE_BY_TEAM_ROLE = {"Attack": "Attacker", "Defense": "Defender"}
 
 
+def _derive_local_clutches(round_json: dict) -> Dict[str, bool]:
+    """Local-parser equivalent of derive_clutches(): {username: is_clutch} for every player
+    who was ever the sole living member of their team during the round -- True only if they
+    were also alive at the round's end AND their team won. Ported from r6data's
+    deathTimings/outcome.winningTeam shape to r6-rec-parser's matchFeedback Kill events
+    (target=victim, timeInSeconds=death time) and teams[].won (a boolean per team here,
+    not an index) -- otherwise identical logic to derive_clutches().
+
+    COUNTDOWN CLOCK: matchFeedback's timeInSeconds decreases as the round progresses, so real
+    chronological order is DESCENDING timeInSeconds -- the opposite of derive_clutches()'s
+    sort direction against r6data's elapsed clock.
+    """
+    players = round_json["players"]
+    team_of = {p["username"]: p["teamIndex"] for p in players}
+    team_size = Counter(team_of.values())
+    winning_team = next(i for i, t in enumerate(round_json["teams"]) if t["won"])
+
+    deaths_in_order = sorted(
+        (u for u in round_json["matchFeedback"]
+         if u["type"]["name"] == "Kill" and u.get("target")),
+        key=lambda u: u["timeInSeconds"],
+        reverse=True,  # countdown clock: descending value = real chronological order
+    )
+    all_who_die = {u["target"] for u in deaths_in_order}
+    dead_so_far: Dict[int, set] = {}
+    result: Dict[str, bool] = {}
+
+    for death in deaths_in_order:
+        victim = death["target"]
+        team = team_of[victim]
+        dead_so_far.setdefault(team, set()).add(victim)
+        alive_count = team_size[team] - len(dead_so_far[team])
+        if alive_count == 1:
+            survivor = next(
+                u for u, t in team_of.items() if t == team and u not in dead_so_far[team]
+            )
+            enemies_alive = any(
+                t != team and u not in dead_so_far.get(t, set())
+                for u, t in team_of.items()
+            )
+            if enemies_alive:
+                result[survivor] = (survivor not in all_who_die) and (team == winning_team)
+
+    return result
+
+
 def derive_local_round_stats(round_json: dict) -> List[dict]:
     """
     Issue #66 (r6-rec-parser ingestion). Given one round's r6-rec-parser dict (matchFeedback,
@@ -223,6 +269,7 @@ def derive_local_round_stats(round_json: dict) -> List[dict]:
 
     loadout_by_name = {lo["username"]: lo for lo in round_json["loadouts"]}
     teams = round_json["teams"]
+    clutches = _derive_local_clutches(round_json)
 
     rows = []
     for p in round_json["players"]:
@@ -249,7 +296,7 @@ def derive_local_round_stats(round_json: dict) -> List[dict]:
                               else round(hs / hit * 100, 2)),
             "primary_weapon": loadout.get("primaryWeapon"),
             "secondary_weapon": loadout.get("secondaryWeapon"),
-            "is_clutch": False,  # Task 5 replaces this with _derive_local_clutches()
+            "is_clutch": clutches.get(name, False),
         })
     return rows
 
