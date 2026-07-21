@@ -5,7 +5,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "siege-coach-backend"
 version = "0.1.0"
-requires-python = ">=3.10"
+# r6-rec-parser (editable dep) needs 3.14+ for stdlib compression.zstd
+requires-python = ">=3.14"
 
 [tool.setuptools.packages.find]
 include = ["siege_coach_backend*"]
