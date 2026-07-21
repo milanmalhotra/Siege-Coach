@@ -521,6 +521,44 @@ def _insert_derived_rows(cur, match_id: str, response: dict) -> int:
     return inserted
 
 
+def _insert_derived_rows_local(cur, match_id: str, match_json: dict) -> int:
+    """r6-rec-parser equivalent of _insert_derived_rows(): derives and inserts round stats +
+    engagements for every round in match_json (r6-rec-parser's parse_match_local() output),
+    using derive_local_round_stats()/derive_local_engagements() instead of the r6data-sourced
+    functions. Same transaction/return contract -- runs inside the caller's transaction,
+    raises on failure, returns the number of replay_operator_round_stats rows inserted."""
+    inserted = 0
+    for round_number, round_data in enumerate(match_json["rounds"]):
+        for row in derive_local_round_stats(round_data):
+            cur.execute(
+                """
+                INSERT INTO replay_operator_round_stats
+                    (match_id, round_number, username, operator, side, shots_fired,
+                     shots_hit, shot_accuracy_pct, kills, deaths, headshots, headshot_pct,
+                     primary_weapon, secondary_weapon, is_clutch)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (match_id, round_number, row["username"], row["operator"], row["side"],
+                 row["shots_fired"], row["shots_hit"], row["shot_accuracy_pct"],
+                 row["kills"], row["deaths"], row["headshots"], row["headshot_pct"],
+                 row["primary_weapon"], row["secondary_weapon"], row["is_clutch"]),
+            )
+            inserted += 1
+        for eng in derive_local_engagements(round_data):
+            cur.execute(
+                """
+                INSERT INTO replay_engagements
+                    (match_id, round_number, player_a, player_b, first_shooter, winner,
+                     outcome, headshot, is_trade, time_in_seconds, kill_sequence)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (match_id, round_number, eng["player_a"], eng["player_b"],
+                 eng["first_shooter"], eng["winner"], eng["outcome"], eng["headshot"],
+                 eng["is_trade"], eng["time_in_seconds"], eng["kill_sequence"]),
+            )
+    return inserted
+
+
 def _ingest_one_folder(conn, folder: Path) -> int:
     """
     Uploads, derives, and persists one match folder. The entire body after the empty-folder
