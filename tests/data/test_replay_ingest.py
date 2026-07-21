@@ -338,6 +338,98 @@ def test_derive_local_round_stats_no_clutch_when_never_sole_survivor():
     assert ally["is_clutch"] is False
 
 
+# --- derive_local_engagements (issue #66) ------------------------------------------------
+
+def test_derive_local_engagements_basic_fields():
+    engs = replay_ingest.derive_local_engagements(LOCAL_ROUND_BASIC)
+    (e,) = engs
+    assert e["player_a"] == "alice"
+    assert e["player_b"] == "bob"
+    assert e["winner"] == "alice"
+    assert e["headshot"] is True
+    assert e["is_trade"] is False
+    assert e["time_in_seconds"] == 140.0
+    assert e["kill_sequence"] == 0
+
+
+def test_derive_local_engagements_kill_sequence_is_feed_order():
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "matchFeedback": [
+            _kill_event("alice", "bob", 150.0),
+            _kill_event("bob", "alice", 50.0),
+        ],
+    }
+    engs = replay_ingest.derive_local_engagements(round_json)
+    assert [e["kill_sequence"] for e in engs] == [0, 1]
+
+
+def test_derive_local_engagements_no_return_fire():
+    # alice fires only well before the kill (outside the window); bob never fires at all.
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "matchFeedback": [_kill_event("alice", "bob", 140.0)],
+        "shots": [_shot("alice", 140.0)],  # alice's kill shot itself, no return fire from bob
+    }
+    engs = replay_ingest.derive_local_engagements(round_json)
+    (e,) = engs
+    assert e["first_shooter"] == "alice"
+    assert e["outcome"] == "shooter_won_no_return_fire"
+
+
+def test_derive_local_engagements_shooter_fired_first_countdown_aware():
+    # Countdown clock: kill at 140.0. alice (killer) fired at 141.0 (1s BEFORE the kill --
+    # higher countdown value). bob (victim) fired at 140.5 (0.5s before the kill, but LATER
+    # than alice's shot in real time -- lower countdown value than alice's, higher than the
+    # kill). alice fired first in real time -> shooter_won_after_return_fire.
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "matchFeedback": [_kill_event("alice", "bob", 140.0)],
+        "shots": [_shot("alice", 141.0), _shot("bob", 140.5)],
+    }
+    engs = replay_ingest.derive_local_engagements(round_json)
+    (e,) = engs
+    assert e["first_shooter"] == "alice"
+    assert e["outcome"] == "shooter_won_after_return_fire"
+
+
+def test_derive_local_engagements_victim_fired_first_countdown_aware():
+    # Same shape, but bob (victim) fired at 141.5 -- EARLIER in real time than alice's 141.0
+    # shot (higher countdown value) -- bob got the drop, alice still won.
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "matchFeedback": [_kill_event("alice", "bob", 140.0)],
+        "shots": [_shot("alice", 141.0), _shot("bob", 141.5)],
+    }
+    engs = replay_ingest.derive_local_engagements(round_json)
+    (e,) = engs
+    assert e["first_shooter"] == "bob"
+    assert e["outcome"] == "shooter_won_despite_taking_first_shot"
+
+
+def test_derive_local_engagements_honesty_guard_no_kill_anchor():
+    # alice has a kill but zero shots[] entries attributed to her by name (issue #4's
+    # no_kill_anchor case) -- first_shooter/outcome must be None, not a guessed
+    # "shooter_won_no_return_fire".
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "matchFeedback": [_kill_event("alice", "bob", 140.0)],
+        "shots": [_shot(None, 140.0)],
+    }
+    engs = replay_ingest.derive_local_engagements(round_json)
+    (e,) = engs
+    assert e["first_shooter"] is None
+    assert e["outcome"] is None
+
+
+def test_derive_local_engagements_skips_events_missing_username_or_target():
+    round_json = {**LOCAL_ROUND_BASIC, "matchFeedback": [
+        {"type": {"name": "Kill", "id": 0}, "time": "0:00", "timeInSeconds": 140.0},
+    ]}
+    engs = replay_ingest.derive_local_engagements(round_json)
+    assert engs == []
+
+
 def test_derive_engagements_no_return_fire():
     round0 = _load_round0()
     engagements = replay_ingest.derive_engagements(round0)

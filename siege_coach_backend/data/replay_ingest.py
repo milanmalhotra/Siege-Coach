@@ -301,6 +301,89 @@ def derive_local_round_stats(round_json: dict) -> List[dict]:
     return rows
 
 
+def derive_local_engagements(
+    round_json: dict, window_secs: float = ENGAGEMENT_WINDOW_SECS,
+) -> List[dict]:
+    """
+    Issue #66 (r6-rec-parser ingestion). Local-parser equivalent of derive_engagements(). One
+    row per kill: {"player_a" (killer), "player_b" (victim), "first_shooter", "winner",
+    "outcome", "headshot", "is_trade", "time_in_seconds", "kill_sequence"}.
+
+    Kills enumerate from matchFeedback (r6-rec-parser's 100%-eval-parity kill feed) -- every
+    real kill gets a row. "kill_sequence" is the kill's 0-based rank in matchFeedback's own
+    list order (feed order).
+
+    COUNTDOWN CLOCK: r6-rec-parser's timeInSeconds/timeSecs DECREASE as the round progresses
+    (matches r6-dissect), the opposite of r6data's elapsed-time convention
+    derive_engagements() was written against. "Within window_secs BEFORE the kill" therefore
+    means a HIGHER countdown value than the kill's own timestamp, not lower -- every
+    comparison below is intentionally inverted from derive_engagements()'s, not a
+    copy-paste-with-renamed-fields.
+
+    "first_shooter"/"outcome": same derived-heuristic semantics as derive_engagements()
+    (comparing shot timestamps in the window before the kill) -- possible for local data now
+    that r6-rec-parser decodes real per-shot timing (the original hybrid-replay-ingestion
+    design's "no local shot-level parsing" non-goal no longer applies). Same honesty guard: a
+    killer with zero shots ever attributed to them in the round (r6-rec-parser issue #4's
+    no_kill_anchor case) gets first_shooter/outcome = None rather than a false
+    "shooter_won_no_return_fire".
+
+    "is_trade" is always False this pass, matching derive_engagements() (Siege Coach issue
+    #23).
+    """
+    kills = [u for u in round_json["matchFeedback"] if u["type"]["name"] == "Kill"]
+
+    shots_by_name: Dict[str, List[float]] = {}
+    for s in round_json["shots"]:
+        if s["shooter"]:
+            shots_by_name.setdefault(s["shooter"], []).append(s["timeSecs"])
+
+    engagements = []
+    for kill_sequence, event in enumerate(kills):
+        killer = event.get("username")
+        victim = event.get("target")
+        if not killer or not victim:
+            continue
+        kill_time = event["timeInSeconds"]
+
+        if not shots_by_name.get(killer):
+            first_shooter = None
+            outcome = None
+        else:
+            # countdown clock: "within window_secs BEFORE the kill" = timeInSeconds in
+            # [kill_time, kill_time + window_secs] (higher value = earlier in real time)
+            window_end = kill_time + window_secs
+            killer_shots = [t for t in shots_by_name[killer] if kill_time <= t <= window_end]
+            victim_shots = [t for t in shots_by_name.get(victim, []) if kill_time <= t <= window_end]
+
+            killer_first_shot = max(killer_shots) if killer_shots else kill_time
+            victim_first_shot = max(victim_shots) if victim_shots else None
+
+            if victim_first_shot is not None:
+                if victim_first_shot > killer_first_shot:
+                    first_shooter = victim
+                    outcome = "shooter_won_despite_taking_first_shot"
+                else:
+                    first_shooter = killer
+                    outcome = "shooter_won_after_return_fire"
+            else:
+                first_shooter = killer
+                outcome = "shooter_won_no_return_fire"
+
+        engagements.append({
+            "player_a": killer,
+            "player_b": victim,
+            "first_shooter": first_shooter,
+            "winner": killer,
+            "outcome": outcome,
+            "headshot": event.get("headshot", False),
+            "is_trade": False,
+            "time_in_seconds": kill_time,
+            "kill_sequence": kill_sequence,
+        })
+    return engagements
+
+
 def derive_engagements(round_data: dict, window_secs: float = ENGAGEMENT_WINDOW_SECS) -> List[dict]:
     """
     Given one round's raw dict, returns one row per kill: {"player_a" (shooter), "player_b"
