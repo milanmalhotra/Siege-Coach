@@ -11,7 +11,7 @@ import logging
 import os
 from collections import Counter
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional
 
 import psycopg2
 import psycopg2.extras
@@ -457,20 +457,24 @@ def scan_match_folders(replay_dir: Path) -> List[Path]:
     return sorted(p for p in replay_dir.iterdir() if p.is_dir() and p.name.startswith("Match-"))
 
 
-def plan_ingestion(folders: List[Path], already_seen: Set[str], is_first_run: bool) -> List[dict]:
+def plan_ingestion(
+    folders: List[Path], stored_versions: Dict[str, Optional[str]], current_version: str,
+) -> List[dict]:
     """
-    Pure decision logic, no DB/API/filesystem access: given the folders found, the set of
-    folder names already recorded in ingested_replays, and whether this is the very first
-    run ever, returns one {"folder": Path, "action": "skip_backlog"|"ingest"} entry per
-    folder not already seen. On the first run ever, every folder is skipped as backlog
-    (never uploaded) to preserve the full replay-storage quota for matches going forward.
+    Issue #66: pure decision logic, no DB/API/filesystem access. Given the folders found and a
+    map of {folder_name: stored r6-rec-parser parser_version or None}, returns one
+    {"folder": Path, "action": "ingest"} entry per folder that needs (re-)ingestion -- any
+    folder whose stored version doesn't exactly match current_version. This single rule covers
+    never-ingested folders, r6data-sourced/legacy rows (stored_versions maps them to None),
+    and future r6-rec-parser version bumps automatically -- a permanent fix for staleness, not
+    a one-time backfill. Replaces the old is_first_run/skip_backlog model entirely: since
+    ingestion no longer spends any quota (full replacement of r6data's replay-upload), there's
+    no reason to skip anything on a first run.
     """
     plan = []
     for folder in folders:
-        if folder.name in already_seen:
-            continue
-        action = "skip_backlog" if is_first_run else "ingest"
-        plan.append({"folder": folder, "action": action})
+        if stored_versions.get(folder.name) != current_version:
+            plan.append({"folder": folder, "action": "ingest"})
     return plan
 
 
@@ -647,8 +651,8 @@ def sync_replays_with_progress(replay_dir_str: Optional[str], progress_cb) -> No
     """
     Same behavior as sync_replays() but reports cumulative progress through progress_cb,
     which receives {"matches_done", "matches_total", "rounds_ingested"} once after planning
-    and once per ingested folder. matches_total counts only "ingest" actions -- first-run
-    backlog skips are invisible to progress (they're instant bookkeeping, not work).
+    and once per ingested folder. matches_total counts every folder needing (re-)ingestion --
+    there is no more backlog-skip concept now that ingestion has no quota cost (issue #66).
     Never raises: ingestion failures AND callback failures are both swallowed, so a broken
     progress consumer can't abort ingestion.
     """
@@ -671,32 +675,30 @@ def sync_replays_with_progress(replay_dir_str: Optional[str], progress_cb) -> No
         conn = get_conn()
         try:
             cur = conn.cursor()
-            cur.execute("SELECT COUNT(*) FROM ingested_replays")
-            is_first_run = cur.fetchone()[0] == 0
-
             # Deliberately excludes status='failed' -- a failed folder must be retried on a
-            # future launch (network blip, transient error), not permanently skipped the way
-            # a successful or backlog-skipped one is.
-            cur.execute("SELECT folder_name FROM ingested_replays WHERE status != 'failed'")
-            already_seen = {row[0] for row in cur.fetchall()}
+            # future launch (network blip, transient error), not treated as "has a version".
+            cur.execute(
+                """
+                SELECT ir.folder_name, rm.parser_version
+                FROM ingested_replays ir
+                LEFT JOIN replay_matches rm ON rm.match_id = ir.match_id
+                WHERE ir.status != 'failed'
+                """
+            )
+            stored_versions = {row[0]: row[1] for row in cur.fetchall()}
 
-            plan = plan_ingestion(folders, already_seen, is_first_run)
-            total = sum(1 for item in plan if item["action"] == "ingest")
+            plan = plan_ingestion(
+                folders, stored_versions, rec_parser_client.current_parser_version(),
+            )
+            total = len(plan)
             done = 0
             rounds = 0
             _report(done, total, rounds)
 
             for item in plan:
-                if item["action"] == "skip_backlog":
-                    cur.execute(
-                        "INSERT INTO ingested_replays (folder_name, status) VALUES (%s, 'skipped_backlog')",
-                        (item["folder"].name,),
-                    )
-                    conn.commit()
-                else:
-                    rounds += _ingest_one_folder(conn, item["folder"])
-                    done += 1
-                    _report(done, total, rounds)
+                rounds += _ingest_one_folder(conn, item["folder"])
+                done += 1
+                _report(done, total, rounds)
         finally:
             conn.close()
     except Exception:
