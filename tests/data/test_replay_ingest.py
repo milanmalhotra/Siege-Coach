@@ -635,25 +635,41 @@ def test_scan_match_folders_missing_directory_returns_empty():
     assert replay_ingest.scan_match_folders(Path("/nonexistent/path")) == []
 
 
-def test_plan_ingestion_first_run_skips_all_as_backlog():
-    folders = [Path("Match-A"), Path("Match-B")]
-    plan = replay_ingest.plan_ingestion(folders, already_seen=set(), is_first_run=True)
-    assert [item["action"] for item in plan] == ["skip_backlog", "skip_backlog"]
-    assert [item["folder"] for item in plan] == folders
+def test_plan_ingestion_never_ingested_folder_needs_ingest(tmp_path):
+    folder = tmp_path / "Match-new"
+    folder.mkdir()
+    plan = replay_ingest.plan_ingestion([folder], stored_versions={}, current_version="0.2.0")
+    assert plan == [{"folder": folder, "action": "ingest"}]
 
 
-def test_plan_ingestion_normal_run_ingests_only_new_folders():
-    folders = [Path("Match-A"), Path("Match-B")]
-    plan = replay_ingest.plan_ingestion(folders, already_seen={"Match-A"}, is_first_run=False)
-    assert len(plan) == 1
-    assert plan[0]["folder"] == Path("Match-B")
-    assert plan[0]["action"] == "ingest"
-
-
-def test_plan_ingestion_normal_run_with_no_new_folders_is_empty():
-    folders = [Path("Match-A")]
-    plan = replay_ingest.plan_ingestion(folders, already_seen={"Match-A"}, is_first_run=False)
+def test_plan_ingestion_up_to_date_folder_is_skipped(tmp_path):
+    folder = tmp_path / "Match-current"
+    folder.mkdir()
+    plan = replay_ingest.plan_ingestion(
+        [folder], stored_versions={"Match-current": "0.2.0"}, current_version="0.2.0",
+    )
     assert plan == []
+
+
+def test_plan_ingestion_stale_version_needs_reingest(tmp_path):
+    folder = tmp_path / "Match-stale"
+    folder.mkdir()
+    plan = replay_ingest.plan_ingestion(
+        [folder], stored_versions={"Match-stale": "0.1.0"}, current_version="0.2.0",
+    )
+    assert plan == [{"folder": folder, "action": "ingest"}]
+
+
+def test_plan_ingestion_r6data_sourced_row_needs_reingest(tmp_path):
+    # A row with parser_version None (never derived with a trackable version -- either a
+    # pre-#58-fix legacy r6data row, or an old 'skipped_backlog' row) always mismatches, so
+    # it's always eligible.
+    folder = tmp_path / "Match-legacy"
+    folder.mkdir()
+    plan = replay_ingest.plan_ingestion(
+        [folder], stored_versions={"Match-legacy": None}, current_version="0.2.0",
+    )
+    assert plan == [{"folder": folder, "action": "ingest"}]
 
 
 # The tests below exercise _ingest_one_folder() against the REAL local Postgres database (the
@@ -1304,42 +1320,38 @@ def test_get_match_history_non_int_n_applies_no_limit(match_history_fixture):
 
 # The tests below exercise sync_replays_with_progress()'s progress-reporting contract. Unlike
 # _ingest_one_folder's tests above (which hit the real local Postgres to exercise a genuine
-# schema round-trip), these fake out get_conn() entirely -- the two SELECTs sync_replays_with_
-# progress() issues (row count + already-seen folder names) are the only DB interaction on this
-# path, and faking them keeps these tests fast and independent of DB state.
+# schema round-trip), these fake out get_conn() entirely -- the single JOIN SELECT
+# sync_replays_with_progress() issues (folder_name -> stored parser_version, via
+# ingested_replays LEFT JOIN replay_matches) is the only DB interaction on this path, and
+# faking it keeps these tests fast and independent of DB state.
 
 class _FakeCursor:
-    """Answers the two SELECTs sync_replays_with_progress() issues against ingested_replays;
-    everything else (INSERT/commit) is a no-op, matching the skip_backlog branch's needs."""
+    """Answers the folder_name/parser_version JOIN SELECT sync_replays_with_progress() issues;
+    everything else (INSERT/commit) is a no-op."""
 
-    def __init__(self, count_result, already_seen_folders):
-        self._count_result = count_result
-        self._already_seen_folders = already_seen_folders
+    def __init__(self, stored_versions):
+        self._stored_versions = stored_versions
         self._last_query_kind = None
 
     def execute(self, query, params=None):
         normalized = " ".join(query.split())
-        if "SELECT COUNT(*) FROM ingested_replays" in normalized:
-            self._last_query_kind = "count"
-        elif "SELECT folder_name FROM ingested_replays" in normalized:
-            self._last_query_kind = "already_seen"
+        if "LEFT JOIN replay_matches" in normalized:
+            self._last_query_kind = "stored_versions"
         else:
             self._last_query_kind = "other"
 
     def fetchone(self):
-        if self._last_query_kind == "count":
-            return (self._count_result,)
         return None
 
     def fetchall(self):
-        if self._last_query_kind == "already_seen":
-            return [(name,) for name in self._already_seen_folders]
+        if self._last_query_kind == "stored_versions":
+            return list(self._stored_versions.items())
         return []
 
 
 class _FakeConn:
-    def __init__(self, count_result=1, already_seen_folders=()):
-        self._cursor = _FakeCursor(count_result, already_seen_folders)
+    def __init__(self, stored_versions=None):
+        self._cursor = _FakeCursor(stored_versions or {})
 
     def cursor(self):
         return self._cursor
@@ -1367,17 +1379,36 @@ def test_sync_with_progress_reports_planning_then_per_folder(tmp_path, monkeypat
 
     calls = []
     monkeypatch.setattr(replay_ingest, "_ingest_one_folder", lambda conn, folder: 7)
-    # count_result=1 (non-zero) -> is_first_run=False; already_seen_folders=() -> both folders
-    # are new, so both get the "ingest" action (not "skip_backlog").
-    monkeypatch.setattr(
-        replay_ingest, "get_conn", lambda: _FakeConn(count_result=1, already_seen_folders=())
-    )
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "current_parser_version", lambda: "0.2.0")
+    # stored_versions is empty -- neither folder has a replay_matches row yet, so both mismatch
+    # current_version and get the "ingest" action.
+    monkeypatch.setattr(replay_ingest, "get_conn", lambda: _FakeConn(stored_versions={}))
 
     replay_ingest.sync_replays_with_progress(str(tmp_path), calls.append)
 
     assert calls[0] == {"matches_done": 0, "matches_total": 2, "rounds_ingested": 0}
     assert calls[1] == {"matches_done": 1, "matches_total": 2, "rounds_ingested": 7}
     assert calls[2] == {"matches_done": 2, "matches_total": 2, "rounds_ingested": 14}
+
+
+def test_sync_with_progress_skips_up_to_date_folder(tmp_path, monkeypatch):
+    _make_match_folder(tmp_path, "Match-A")
+    _make_match_folder(tmp_path, "Match-B")
+
+    calls = []
+    monkeypatch.setattr(replay_ingest, "_ingest_one_folder", lambda conn, folder: 7)
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "current_parser_version", lambda: "0.2.0")
+    # Match-A is already stored at the current version -- it must be excluded from the plan
+    # entirely (not even reported as an "ingest" action), while Match-B (stale) still ingests.
+    monkeypatch.setattr(
+        replay_ingest, "get_conn",
+        lambda: _FakeConn(stored_versions={"Match-A": "0.2.0", "Match-B": "0.1.0"}),
+    )
+
+    replay_ingest.sync_replays_with_progress(str(tmp_path), calls.append)
+
+    assert calls[0] == {"matches_done": 0, "matches_total": 1, "rounds_ingested": 0}
+    assert calls[1] == {"matches_done": 1, "matches_total": 1, "rounds_ingested": 7}
 
 
 def test_sync_with_progress_never_raises_even_if_callback_raises(tmp_path):
