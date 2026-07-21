@@ -1,5 +1,72 @@
 # Changelog
 
+## v3.31 — Local Match-Replay Ingestion via r6-rec-parser (Issue #66, Phase 4)
+**Historical eval 49/49 (100%), live smoke 33/33 (100%) after an accepted drift re-seed, API
+eval 7/7 (100%). The live-smoke re-seed's diff is fully attributable to the 30 matches this
+work's backfill newly ingested (previously blocked by r6data's replay-upload quota or never
+synced), NOT to a regression — `replay_matches` went from 46 r6data-sourced rows to 46 + 30 = 76
+total. Three cases needed re-seeding: `live_match_history_all` (46→76 rows, exactly the +30),
+`live_match_history_quickmatch_filter` (36→48 rows, +12 of the 30 backfilled matches were
+QuickMatch mode), and `live_match_history_last3` (now surfaces genuinely more recent real matches
+dated 2026-07-19/20 instead of the older "Tower" match, with `blue_score`/`orange_score` correctly
+NULL on the new rec-parser-sourced rows). Same precedent as the v3.30 live-smoke re-seed.**
+
+### What shipped
+Match-replay ingestion (`replay_matches`/`replay_operator_round_stats`/`replay_engagements`)
+now sources from **r6-rec-parser** (`github.com/milanmalhotra/r6-rec-parser`, a from-scratch,
+quota-free `.rec` parser) instead of r6data's replay-upload endpoint, which had a ~50-upload
+lifetime cap. Full replacement, not hybrid: r6data's replay-upload is no longer called for new
+matches; r6data's separate live-player-stats API (`fetch_stats`, etc.) is untouched.
+
+- New `rec_parser_client.py` (single-door wrapper, in-process import — both repos run
+  Python 3.14, so no subprocess needed).
+- `derive_local_round_stats()`/`derive_local_engagements()`: same output shape as the
+  r6data-sourced functions, sourced from r6-rec-parser's `matchFeedback` (100%-eval-parity
+  kill feed — never `hits[]`/`shots[]`, which carry known per-hit shooter-attribution gaps).
+- **Permanent staleness fix**: ingestion now triggers on `parser_version` mismatch, not a
+  one-time backfill — covers never-ingested folders, r6data-sourced legacy rows, and future
+  r6-rec-parser upgrades automatically. Replaces the old first-run-backlog/upload-retry model
+  entirely (no longer needed once ingestion has no quota cost).
+- New capability from any source for the first time: per-round loadout weapons
+  (`primary_weapon`/`secondary_weapon`), real per-shot timing (unblocking `first_shooter`/
+  `outcome` for local data).
+- Schema: `replay_matches.source`, `replay_engagements.time_in_seconds`/`kill_sequence`.
+- Backfill: `scripts/reingest_local.py` (one-shot standalone entrypoint for the same
+  reingest-trigger logic `sync_replays_with_progress()` runs on every launch). Result: 30
+  matches newly ingested (previously quota-blocked or never synced); `replay_matches` went from
+  46 to 76 rows.
+
+### Known limitations (documented, not blocking)
+- Per-hit/per-shot shooter attribution can be unknown (no kill anchor that match) or, rarely,
+  wrong in cross-firefight edge cases (r6-rec-parser issues #4/#6) — never affects the kill
+  feed itself.
+- `blue_score`/`orange_score` stay NULL for rec-parser-only matches (no blue/orange mapping
+  available); preserved from prior r6data ingestion when backfilling an existing match.
+- 22 of 97 r6-rec-parser weapon names don't exactly match `weapons.csv`'s casing — documented,
+  non-blocking (plain TEXT columns, no FK; regression-tested in
+  `test_derive_local_round_stats_passes_weapon_names_through_unnormalized`).
+- Positions data (also decoded by r6-rec-parser) is NOT ingested by this work — feeds a
+  separate future spec for issue #55's engagement map.
+
+### Live-smoke re-seed (drift, not a fix)
+`eval/live_cases.json`'s three `mode: local_db` match-history cases were re-seeded via
+`eval/run_live_smoke.py --seed` (the same mechanism used for the v3.22 and v3.30 local_db
+re-seeds), which re-runs each case's independent `seed_sql` ground truth against the current
+database:
+- `live_match_history_all`: 46 → 76 rows (exactly the 30 backfilled matches).
+- `live_match_history_quickmatch_filter`: 36 → 48 rows (+12 of the 30 were QuickMatch mode).
+- `live_match_history_last3`: now returns 3 genuinely more recent matches (2026-07-19/20)
+  instead of the prior "Tower" match, with `blue_score`/`orange_score` correctly NULL —
+  confirming the rec-parser-can't-determine-blue/orange design decision works as intended.
+
+No other case changed. This mirrors the v3.30 CHANGELOG entry's precedent: the backfill in
+*this* work is exactly what surfaced these 30 previously quota-blocked/unsynced matches, so the
+diff is drift, not a regression.
+
+### Eval scores
+Historical: **49/49** (100%, untouched path). Live smoke: **33/33** (100%, after the re-seed
+above). API: **7/7** (100%, untouched path). Full pytest suite: **305 passed**.
+
 ## v3.30 — Replay Kill Re-Derivation: Count Kills from `gameEvents`, Not `analysis.hits` (#58)
 **Historical eval 49/49 (100%), live smoke 33/33 (100%) after an accepted drift re-seed, API
 eval 7/7 (100%). The live-smoke re-seed's diff is fully attributable to 14 legitimate new
