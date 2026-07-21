@@ -430,6 +430,51 @@ def test_derive_local_engagements_skips_events_missing_username_or_target():
     assert engs == []
 
 
+# --- real r6-rec-parser fixture (issue #66, Task 7): end-to-end schema-shape validation ------
+
+REC_PARSER_FIXTURE_PATH = os.path.join(
+    os.path.dirname(__file__), "..", "fixtures", "_rec_parser_response.json"
+)
+
+
+def _load_local_round0():
+    raw = json.loads(open(REC_PARSER_FIXTURE_PATH).read())
+    return raw["rounds"][0]
+
+
+@pytest.mark.skipif(
+    not os.path.exists(REC_PARSER_FIXTURE_PATH), reason="_rec_parser_response.json not generated"
+)
+def test_derive_local_round_stats_against_real_fixture():
+    round0 = _load_local_round0()
+    rows = replay_ingest.derive_local_round_stats(round0)
+    # Every real player has a row; every row's fields are the right types (not asserting
+    # specific values -- the fixture may be regenerated as r6-rec-parser improves, and the
+    # hand-built tests in Task 4/5 already pin exact expected values).
+    assert len(rows) == len(round0["players"])
+    for row in rows:
+        assert isinstance(row["username"], str) and row["username"]
+        assert isinstance(row["kills"], int)
+        assert isinstance(row["deaths"], int)
+        assert isinstance(row["is_clutch"], bool)
+        assert row["side"] in ("Attacker", "Defender", None)
+
+
+@pytest.mark.skipif(
+    not os.path.exists(REC_PARSER_FIXTURE_PATH), reason="_rec_parser_response.json not generated"
+)
+def test_derive_local_engagements_against_real_fixture():
+    round0 = _load_local_round0()
+    engs = replay_ingest.derive_local_engagements(round0)
+    real_kills = sum(1 for u in round0["matchFeedback"] if u["type"]["name"] == "Kill"
+                      and u.get("username") and u.get("target"))
+    assert len(engs) == real_kills
+    for e in engs:
+        assert isinstance(e["player_a"], str)
+        assert isinstance(e["player_b"], str)
+        assert e["kill_sequence"] >= 0
+
+
 def test_derive_engagements_no_return_fire():
     round0 = _load_round0()
     engagements = replay_ingest.derive_engagements(round0)
