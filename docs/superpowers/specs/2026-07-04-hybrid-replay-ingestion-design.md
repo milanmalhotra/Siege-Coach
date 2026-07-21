@@ -1,7 +1,9 @@
 # Hybrid Replay Ingestion (local r6-dissect + r6data) — Design
 
 **Date:** 2026-07-04
-**Status:** Approved (design), not yet planned/implemented
+**Status:** Superseded by `docs/superpowers/specs/2026-07-20-rec-parser-ingestion-design.md`
+(issue #66) — r6-rec-parser covers everything this design's local-parse half would have, plus
+shots/hits/weapons/positions this design explicitly scoped out.
 
 ## Problem
 
