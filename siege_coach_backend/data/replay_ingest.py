@@ -720,6 +720,12 @@ def rederive_stored_matches(match_ids: Optional[List[str]] = None) -> dict:
     parser_version. One transaction per match: a failing match rolls back atomically, is
     logged, and never blocks the rest. Matches with NULL raw_response (pre-v3.18 ingestions)
     cannot be re-derived locally and are only counted.
+
+    Issue #66: raw_response's shape depends on source ('r6data' or 'rec-parser') -- dispatches
+    to _insert_derived_rows/_extract_parser_version (r6data) or _insert_derived_rows_local /
+    raw_response["parserVersion"] (rec-parser, whose top-level parserVersion has no per-round
+    equivalent) accordingly, mirroring _ingest_one_folder()'s own source dispatch.
+
     Returns {"rederived": int, "skipped_no_raw": int, "failed": int}. Never raises past a
     connection failure; per-match errors are folded into the "failed" count.
     """
@@ -736,13 +742,13 @@ def rederive_stored_matches(match_ids: Optional[List[str]] = None) -> dict:
         summary["skipped_no_raw"] = cur.fetchone()[0]
 
         cur.execute(
-            "SELECT match_id FROM replay_matches WHERE raw_response IS NOT NULL" + id_filter
-            + " ORDER BY match_id",
+            "SELECT match_id, source FROM replay_matches WHERE raw_response IS NOT NULL"
+            + id_filter + " ORDER BY match_id",
             params,
         )
-        todo = [r[0] for r in cur.fetchall()]
+        todo = [(r[0], r[1]) for r in cur.fetchall()]
 
-        for match_id in todo:
+        for match_id, source in todo:
             try:
                 cur.execute(
                     "SELECT raw_response FROM replay_matches WHERE match_id = %s", (match_id,)
@@ -752,10 +758,15 @@ def rederive_stored_matches(match_ids: Optional[List[str]] = None) -> dict:
                     "DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,)
                 )
                 cur.execute("DELETE FROM replay_engagements WHERE match_id = %s", (match_id,))
-                _insert_derived_rows(cur, match_id, raw_response)
+                if source == "rec-parser":
+                    _insert_derived_rows_local(cur, match_id, raw_response)
+                    parser_version = raw_response.get("parserVersion")
+                else:
+                    _insert_derived_rows(cur, match_id, raw_response)
+                    parser_version = _extract_parser_version(raw_response)
                 cur.execute(
                     "UPDATE replay_matches SET parser_version = %s WHERE match_id = %s",
-                    (_extract_parser_version(raw_response), match_id),
+                    (parser_version, match_id),
                 )
                 conn.commit()
                 summary["rederived"] += 1
