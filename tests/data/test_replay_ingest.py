@@ -338,6 +338,26 @@ def test_derive_local_round_stats_no_clutch_when_never_sole_survivor():
     assert ally["is_clutch"] is False
 
 
+def test_derive_local_round_stats_clutch_skips_kill_with_victim_not_in_players():
+    # Real backfill data (3/30 folders): a matchFeedback Kill event's target can reference a
+    # username that isn't in this round's players[] roster (e.g. someone who disconnected but
+    # still appears in the kill feed). This death can't tell us anything about a KNOWN player's
+    # clutch status, so it must be skipped for clutch-tracking purposes -- not guessed at, and
+    # never a crash. The legitimate alice/ally/bob clutch scenario must still resolve correctly
+    # alongside the unresolvable event.
+    round_json = {
+        **LOCAL_CLUTCH_ROUND,
+        "matchFeedback": [
+            _kill_event("bob", "ally", 150.0),
+            _kill_event("someone_who_left", "ghost_player", 120.0),
+            _kill_event("alice", "bob", 50.0),
+        ],
+    }
+    rows = replay_ingest.derive_local_round_stats(round_json)
+    alice = {r["username"]: r for r in rows}["alice"]
+    assert alice["is_clutch"] is True
+
+
 # --- derive_local_engagements (issue #66) ------------------------------------------------
 
 def test_derive_local_engagements_basic_fields():
