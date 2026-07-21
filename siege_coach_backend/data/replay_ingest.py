@@ -17,6 +17,7 @@ import psycopg2
 import psycopg2.extras
 
 import siege_coach_backend.clients.r6data_client as live_client
+import siege_coach_backend.clients.rec_parser_client as rec_parser_client
 from siege_coach_backend.data.connection import get_conn
 
 logger = logging.getLogger(__name__)
@@ -561,11 +562,13 @@ def _insert_derived_rows_local(cur, match_id: str, match_json: dict) -> int:
 
 def _ingest_one_folder(conn, folder: Path) -> int:
     """
-    Uploads, derives, and persists one match folder. The entire body after the empty-folder
-    check is wrapped in one try/except -- not just the upload call -- so a malformed API
-    response (unexpected key) or a DB error partway through inserting rows also gets caught,
-    rolled back, and recorded as 'failed' (so it's retried next launch), rather than
-    propagating out and silently aborting every other folder still queued in this run.
+    Parses one match folder locally with r6-rec-parser, derives, and persists it. Issue #66:
+    replaces the previous r6data-upload-based implementation entirely (full replacement, not
+    hybrid -- see the design spec). The entire body after the empty-folder check is wrapped
+    in one try/except -- not just the parse call -- so a malformed match dict or a DB error
+    partway through inserting rows also gets caught, rolled back, and recorded as 'failed' (so
+    it's retried next launch), rather than propagating out and silently aborting every other
+    folder still queued in this run.
     Returns the number of replay_operator_round_stats rows inserted (0 on the empty-folder
     and exception paths), so callers can report cumulative "rounds ingested" progress.
     """
@@ -587,25 +590,30 @@ def _ingest_one_folder(conn, folder: Path) -> int:
     inserted = 0
     match_id = None
     try:
-        response = live_client.upload_replay(round_files)
+        match_json = rec_parser_client.parse_match_local(folder)
 
-        match_id = response["matchID"]
-        match_meta = response["match"]
+        match_id = match_json["matchID"]
+        rounds = match_json["rounds"]
+        first_round = rounds[0] if rounds else {}
         cur.execute(
             """
             INSERT INTO replay_matches
-                (match_id, played_at, map, mode, rounds_count, blue_score, orange_score,
-                 raw_response, parser_version)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (match_id) DO NOTHING
+                (match_id, played_at, map, mode, rounds_count, raw_response, parser_version,
+                 source)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, 'rec-parser')
+            ON CONFLICT (match_id) DO UPDATE SET
+                map = EXCLUDED.map, mode = EXCLUDED.mode, rounds_count = EXCLUDED.rounds_count,
+                raw_response = EXCLUDED.raw_response, parser_version = EXCLUDED.parser_version,
+                source = EXCLUDED.source
             """,
-            (match_id, match_meta.get("started_at_utc"), match_meta.get("map"),
-             match_meta.get("mode"), match_meta.get("rounds_count"),
-             match_meta.get("blue_score"), match_meta.get("orange_score"),
-             psycopg2.extras.Json(response), _extract_parser_version(response)),
+            (match_id, first_round.get("timestamp") or None,
+             first_round.get("map", {}).get("name"), first_round.get("gamemode", {}).get("name"),
+             len(rounds), psycopg2.extras.Json(match_json), match_json.get("parserVersion")),
         )
 
-        inserted = _insert_derived_rows(cur, match_id, response)
+        cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
+        cur.execute("DELETE FROM replay_engagements WHERE match_id = %s", (match_id,))
+        inserted = _insert_derived_rows_local(cur, match_id, match_json)
 
         cur.execute(
             """
