@@ -394,19 +394,19 @@
     "notes": "v3.18: 'last N matches' must route to local replay data (source assertion), return exactly 3 rows (--seed writes expected_row_count), and match the view's ground truth. Rows come straight from get_match_history() with no LLM shaping, so exact matching is safe.",
     "expected_answer": [
       {
-        "map": "Tower",
-        "kills": 4,
-        "deaths": 3
+        "map": "KafeDostoyevskyY10",
+        "kills": 0,
+        "deaths": 1
       },
       {
-        "map": "Coastline",
-        "kills": 7,
+        "map": "BorderY10",
+        "kills": 2,
         "deaths": 0
       },
       {
-        "map": "Oregon",
-        "kills": 7,
-        "deaths": 5
+        "map": "BorderY10",
+        "kills": 0,
+        "deaths": 0
       }
     ],
     "expected_row_count": 3
@@ -421,6 +421,66 @@
     "seed_sql": "SELECT map, kills, deaths FROM replay_match_player_summary WHERE LOWER(username) = LOWER('GreasyJam') AND mode ILIKE '%quick%' ORDER BY played_at DESC",
     "notes": "v3.18 mode filter. Uses quick-match (matches the DB's 'QuickMatchBomb' mode label via MODE_PATTERNS['quick-match'] = '%quick%') instead of the spec's 'ranked' example -- the local DB has no ranked-mode replays, which would seed empty ground truth. If the router extracts a spurious match_count from this phrasing, the row-count check fails; adjust phrasing once if needed and note it.",
     "expected_answer": [
+      {
+        "map": "KafeDostoyevskyY10",
+        "kills": 0,
+        "deaths": 1
+      },
+      {
+        "map": "Map(398899676157)",
+        "kills": 4,
+        "deaths": 4
+      },
+      {
+        "map": "Map(434715462383)",
+        "kills": 4,
+        "deaths": 4
+      },
+      {
+        "map": "ClubHouseY10",
+        "kills": 4,
+        "deaths": 3
+      },
+      {
+        "map": "Map(423767322185)",
+        "kills": 5,
+        "deaths": 3
+      },
+      {
+        "map": "Map(419965653950)",
+        "kills": 1,
+        "deaths": 3
+      },
+      {
+        "map": "BorderY10",
+        "kills": 1,
+        "deaths": 3
+      },
+      {
+        "map": "Stadium2020",
+        "kills": 4,
+        "deaths": 3
+      },
+      {
+        "map": "Map(436375283234)",
+        "kills": 1,
+        "deaths": 4
+      },
+      {
+        "map": "Map(441842102525)",
+        "kills": 4,
+        "deaths": 2
+      },
+      {
+        "map": "Map(439976373310)",
+        "kills": 2,
+        "deaths": 2
+      },
+      {
+        "map": "ChaletY10",
+        "kills": 3,
+        "deaths": 0
+      },
       {
         "map": "Tower",
         "kills": 4,
@@ -602,7 +662,7 @@
         "deaths": 1
       }
     ],
-    "expected_row_count": 36
+    "expected_row_count": 48
   },
   {
     "id": "live_match_history_all",
@@ -614,6 +674,156 @@
     "seed_sql": "SELECT map, kills, deaths FROM replay_match_player_summary WHERE LOWER(username) = LOWER('GreasyJam') ORDER BY played_at DESC",
     "notes": "v3.18: no N named -> all ingested matches for the player (12 at seeding time; --seed keeps the count current).",
     "expected_answer": [
+      {
+        "map": "KafeDostoyevskyY10",
+        "kills": 0,
+        "deaths": 1
+      },
+      {
+        "map": "BorderY10",
+        "kills": 2,
+        "deaths": 0
+      },
+      {
+        "map": "BorderY10",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "BorderY10",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "BorderY10",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "BorderY10",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "NighthavenLabsY10",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "Map(398899676157)",
+        "kills": 4,
+        "deaths": 4
+      },
+      {
+        "map": "ChaletY10",
+        "kills": 2,
+        "deaths": 4
+      },
+      {
+        "map": "Map(434715462383)",
+        "kills": 4,
+        "deaths": 4
+      },
+      {
+        "map": "ConsulateY10",
+        "kills": 3,
+        "deaths": 3
+      },
+      {
+        "map": "LairY10",
+        "kills": 5,
+        "deaths": 3
+      },
+      {
+        "map": "Map(419965653950)",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
+        "map": "Map(430788891316)",
+        "kills": 11,
+        "deaths": 5
+      },
+      {
+        "map": "ClubHouseY10",
+        "kills": 4,
+        "deaths": 3
+      },
+      {
+        "map": "Map(423767322185)",
+        "kills": 5,
+        "deaths": 3
+      },
+      {
+        "map": "Map(419965653950)",
+        "kills": 7,
+        "deaths": 7
+      },
+      {
+        "map": "NighthavenLabsY10",
+        "kills": 3,
+        "deaths": 5
+      },
+      {
+        "map": "NighthavenLabsY10",
+        "kills": 3,
+        "deaths": 0
+      },
+      {
+        "map": "BorderY10",
+        "kills": 4,
+        "deaths": 4
+      },
+      {
+        "map": "ClubHouseY10",
+        "kills": 3,
+        "deaths": 4
+      },
+      {
+        "map": "Map(434715462383)",
+        "kills": 3,
+        "deaths": 2
+      },
+      {
+        "map": "Map(419965653950)",
+        "kills": 1,
+        "deaths": 3
+      },
+      {
+        "map": "BorderY10",
+        "kills": 1,
+        "deaths": 3
+      },
+      {
+        "map": "ChaletY10",
+        "kills": 5,
+        "deaths": 4
+      },
+      {
+        "map": "Stadium2020",
+        "kills": 4,
+        "deaths": 3
+      },
+      {
+        "map": "Map(436375283234)",
+        "kills": 1,
+        "deaths": 4
+      },
+      {
+        "map": "Map(441842102525)",
+        "kills": 4,
+        "deaths": 2
+      },
+      {
+        "map": "Map(439976373310)",
+        "kills": 2,
+        "deaths": 2
+      },
+      {
+        "map": "ChaletY10",
+        "kills": 3,
+        "deaths": 0
+      },
       {
         "map": "Tower",
         "kills": 4,
@@ -845,7 +1055,7 @@
         "deaths": 1
       }
     ],
-    "expected_row_count": 46
+    "expected_row_count": 76
   },
   {
     "id": "live_match_history_two_players_error",
