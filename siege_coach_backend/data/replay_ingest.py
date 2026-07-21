@@ -771,6 +771,49 @@ def sync_replays(replay_dir_str: Optional[str]) -> None:
     sync_replays_with_progress(replay_dir_str, lambda p: None)
 
 
+def reingest_local_matches(replay_dir_str: str) -> dict:
+    """
+    Issue #66: standalone, one-shot entrypoint for the same reingest-trigger logic
+    sync_replays_with_progress() already runs on every launch -- exists only to make backfill
+    scriptable without a running server (mirrors rederive_stored_matches() +
+    scripts/rederive_replays.py's precedent). Never raises past a connection failure; folder
+    failures are folded into the "failed" count via _ingest_one_folder()'s own never-raise
+    contract. Returns {"ingested": int, "failed": int}.
+    """
+    summary = {"ingested": 0, "failed": 0}
+    conn = get_conn()
+    try:
+        folders = scan_match_folders(Path(replay_dir_str))
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT ir.folder_name, rm.parser_version
+            FROM ingested_replays ir
+            LEFT JOIN replay_matches rm ON rm.match_id = ir.match_id
+            WHERE ir.status != 'failed'
+            """
+        )
+        stored_versions = {row[0]: row[1] for row in cur.fetchall()}
+        plan = plan_ingestion(folders, stored_versions, rec_parser_client.current_parser_version())
+
+        for item in plan:
+            _ingest_one_folder(conn, item["folder"])
+            cur.execute(
+                "SELECT status FROM ingested_replays WHERE folder_name = %s",
+                (item["folder"].name,),
+            )
+            status = cur.fetchone()[0]
+            if status == "success":
+                summary["ingested"] += 1
+                logger.info("reingested %s", item["folder"].name)
+            else:
+                summary["failed"] += 1
+                logger.warning("reingest failed for %s", item["folder"].name)
+        return summary
+    finally:
+        conn.close()
+
+
 def _accuracy_trend(values: List[float]) -> Optional[str]:
     """
     values must be in chronological order. Compares the average of the first half of rounds to

@@ -1483,6 +1483,45 @@ def test_sync_replays_still_never_raises(tmp_path):
     replay_ingest.sync_replays(str(tmp_path / "nonexistent"))  # unchanged contract
 
 
+# reingest_local_matches() (issue #66, Task 11): the standalone one-shot backfill wrapper.
+# Real-Postgres round-trip like the _ingest_one_folder tests above; own match ID + cleanup
+# so re-runs stay green (a leftover success row at the current parser version would make the
+# planner skip the folder on the next run).
+
+REINGEST_LOCAL_ID = "test-match-reingest-local"
+
+
+def _cleanup_reingest_rows(conn, folder_name):
+    cur = conn.cursor()
+    cur.execute("DELETE FROM replay_engagements WHERE match_id = %s", (REINGEST_LOCAL_ID,))
+    cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (REINGEST_LOCAL_ID,))
+    cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (REINGEST_LOCAL_ID,))
+    cur.execute("DELETE FROM ingested_replays WHERE folder_name = %s", (folder_name,))
+    conn.commit()
+
+
+def test_reingest_local_matches_ingests_stale_and_new_folders(tmp_path, monkeypatch, db_conn):
+    replay_dir = tmp_path / "replays"
+    replay_dir.mkdir()
+    folder = replay_dir / "Match-2026-01-01_00-00-00-00002"
+    folder.mkdir()
+    (folder / "Match-...-R01.rec").write_bytes(b"fake")
+
+    fake_match = {
+        "parserVersion": "0.2.0",
+        "matchID": REINGEST_LOCAL_ID,
+        "rounds": [LOCAL_ROUND_BASIC],
+    }
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "parse_match_local", lambda f: fake_match)
+
+    _cleanup_reingest_rows(db_conn, folder.name)
+    try:
+        summary = replay_ingest.reingest_local_matches(str(replay_dir))
+        assert summary == {"ingested": 1, "failed": 0}
+    finally:
+        _cleanup_reingest_rows(db_conn, folder.name)
+
+
 # Hand-built round data for clutch testing -- the one real fixture available has no clutch
 # situation (round 0 is a clean 5-0 elimination where the eventual sole survivor on the losing
 # team also dies before the round ends; verified during planning). Same pattern as this
