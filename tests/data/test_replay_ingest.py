@@ -295,6 +295,49 @@ def test_derive_local_round_stats_zero_shots_without_kills_stays_zero():
     assert alice["headshot_pct"] is None
 
 
+# Clutch scenario: alice's team (0) starts with 2 players (alice, ally). ally dies first,
+# leaving alice the sole survivor on team 0 while enemies are still alive. alice then wins
+# the round (team 0's "won": True) -- a real clutch. Named LOCAL_CLUTCH_ROUND (not the
+# brief's CLUTCH_ROUND) because a module-level CLUTCH_ROUND already exists further down for
+# the r6data-shaped derive_clutches() tests -- reusing the name would rebind it for whichever
+# tests run against the later definition.
+LOCAL_CLUTCH_ROUND = {
+    "players": [
+        {"username": "alice", "teamIndex": 0, "operator": {"name": "Ash", "id": 1}},
+        {"username": "ally", "teamIndex": 0, "operator": {"name": "Sledge", "id": 3}},
+        {"username": "bob", "teamIndex": 1, "operator": {"name": "Rook", "id": 2}},
+    ],
+    "teams": [
+        {"name": "YOUR TEAM", "startingScore": 0, "score": 1, "won": True, "role": "Attack"},
+        {"name": "ENEMY TEAM", "startingScore": 1, "score": 0, "won": False, "role": "Defense"},
+    ],
+    # countdown clock: HIGHER timeInSeconds = EARLIER in real time. ally dies at 150 (early),
+    # bob dies at 50 (later) -- so real order is ally's death, then bob's.
+    "matchFeedback": [
+        _kill_event("bob", "ally", 150.0),
+        _kill_event("alice", "bob", 50.0),
+    ],
+    "hits": [], "shots": [],
+    "loadouts": [],
+}
+
+
+def test_derive_local_round_stats_clutch_detected():
+    rows = replay_ingest.derive_local_round_stats(LOCAL_CLUTCH_ROUND)
+    alice = {r["username"]: r for r in rows}["alice"]
+    assert alice["is_clutch"] is True
+
+
+def test_derive_local_round_stats_no_clutch_when_never_sole_survivor():
+    bob_kills_nobody = {
+        **LOCAL_CLUTCH_ROUND,
+        "matchFeedback": [_kill_event("alice", "bob", 50.0)],
+    }
+    rows = replay_ingest.derive_local_round_stats(bob_kills_nobody)
+    ally = {r["username"]: r for r in rows}["ally"]
+    assert ally["is_clutch"] is False
+
+
 def test_derive_engagements_no_return_fire():
     round0 = _load_round0()
     engagements = replay_ingest.derive_engagements(round0)
