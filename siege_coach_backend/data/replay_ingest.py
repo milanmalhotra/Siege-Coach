@@ -178,6 +178,82 @@ def derive_operator_round_stats(round_data: dict) -> List[dict]:
     return rows
 
 
+SIDE_BY_TEAM_ROLE = {"Attack": "Attacker", "Defense": "Defender"}
+
+
+def derive_local_round_stats(round_json: dict) -> List[dict]:
+    """
+    Issue #66 (r6-rec-parser ingestion). Given one round's r6-rec-parser dict (matchFeedback,
+    hits, shots, loadouts, players, teams all required), returns one row per player, the SAME
+    shape as derive_operator_round_stats(): {"username", "operator", "side", "shots_fired",
+    "shots_hit", "shot_accuracy_pct", "kills", "deaths", "headshots", "headshot_pct",
+    "primary_weapon", "secondary_weapon", "is_clutch"}.
+
+    Kills/deaths come from matchFeedback Kill events (r6-rec-parser's 100%-eval-parity kill
+    feed, independently decoded and validated against r6-dissect) -- NEVER from hits[]/shots[],
+    whose "shooter" field can be None (r6-rec-parser issue #4, no kill anchor that match) or,
+    rarely, wrong in a cross-firefight edge case (issue #6). Neither issue touches
+    matchFeedback.
+
+    shots_fired/shots_hit/headshots come from shots[]/hits[] by shooter username, with the same
+    telemetry-missing-vs-genuinely-zero guard as derive_operator_round_stats: a player with
+    >=1 kill (from matchFeedback) but zero shots ever attributed to them by name gets an
+    unknown accuracy family (None), not a false zero. Here that's r6-rec-parser's
+    no_kill_anchor case surfacing, not literally-missing data -- same NULL convention either
+    way, so no consumer-visible difference.
+
+    primary_weapon/secondary_weapon come straight from loadouts[] as-is (no name
+    normalization -- see the design spec's weapon-name casing caveat).
+    """
+    match_feedback = round_json["matchFeedback"]
+    kills = [u for u in match_feedback if u["type"]["name"] == "Kill"]
+    kills_by_name = Counter(u["username"] for u in kills if u.get("username"))
+    deaths_by_name = Counter(u["target"] for u in kills if u.get("target"))
+
+    shots_fired = Counter(s["shooter"] for s in round_json["shots"] if s["shooter"])
+    distinct_hits = {
+        (h["shooter"], h["victim"], h["timeSecs"]) for h in round_json["hits"] if h["shooter"]
+    }
+    shots_hit = Counter(shooter for shooter, _, _ in distinct_hits)
+    headshot_by_hit = {
+        (h["shooter"], h["victim"], h["timeSecs"]): h["headshot"]
+        for h in round_json["hits"] if h["shooter"]
+    }
+    headshots = Counter(shooter for (shooter, _, _), is_hs in headshot_by_hit.items() if is_hs)
+
+    loadout_by_name = {lo["username"]: lo for lo in round_json["loadouts"]}
+    teams = round_json["teams"]
+
+    rows = []
+    for p in round_json["players"]:
+        name = p["username"]
+        fired = shots_fired.get(name, 0)
+        hit = shots_hit.get(name, 0)
+        hs = headshots.get(name, 0)
+        kills_n = kills_by_name.get(name, 0)
+        telemetry_missing = kills_n > 0 and fired == 0
+        loadout = loadout_by_name.get(name, {})
+        team_role = teams[p["teamIndex"]].get("role", "")
+        rows.append({
+            "username": name,
+            "operator": p["operator"]["name"],
+            "side": SIDE_BY_TEAM_ROLE.get(team_role),
+            "shots_fired": None if telemetry_missing else fired,
+            "shots_hit": None if telemetry_missing else hit,
+            "shot_accuracy_pct": (None if telemetry_missing or fired == 0
+                                   else round(hit / fired * 100, 2)),
+            "kills": kills_n,
+            "deaths": deaths_by_name.get(name, 0),
+            "headshots": None if telemetry_missing else hs,
+            "headshot_pct": (None if telemetry_missing or hit == 0
+                              else round(hs / hit * 100, 2)),
+            "primary_weapon": loadout.get("primaryWeapon"),
+            "secondary_weapon": loadout.get("secondaryWeapon"),
+            "is_clutch": False,  # Task 5 replaces this with _derive_local_clutches()
+        })
+    return rows
+
+
 def derive_engagements(round_data: dict, window_secs: float = ENGAGEMENT_WINDOW_SECS) -> List[dict]:
     """
     Given one round's raw dict, returns one row per kill: {"player_a" (shooter), "player_b"

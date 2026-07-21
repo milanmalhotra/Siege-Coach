@@ -204,6 +204,97 @@ def test_derive_operator_round_stats_extracts_weapons_from_header():
     assert greasyjam["secondary_weapon"] == "PMM"
 
 
+# --- derive_local_round_stats (issue #66: r6-rec-parser ingestion) ---------------------------
+
+def _kill_event(username, target, time_in_seconds, headshot=False):
+    return {"type": {"name": "Kill", "id": 0}, "username": username, "target": target,
+            "headshot": headshot, "time": "0:00", "timeInSeconds": time_in_seconds}
+
+
+def _shot(shooter, time_secs, hit=None):
+    return {"shooter": shooter, "shooterUnknownReason": None if shooter else "no_kill_anchor",
+            "timeSecs": time_secs, "hit": hit}
+
+
+def _hit(shooter, victim, time_secs, headshot=False, is_kill=False):
+    return {"shooter": shooter, "victim": victim, "timeSecs": time_secs,
+            "hpBefore": 100.0, "hpAfter": 0.0 if is_kill else 76.0, "maxHp": 100.0,
+            "damage": 24.0, "headshot": headshot, "isKill": is_kill,
+            "shooterUnknownReason": None}
+
+
+LOCAL_ROUND_BASIC = {
+    "players": [
+        {"username": "alice", "teamIndex": 0, "operator": {"name": "Ash", "id": 1}},
+        {"username": "bob", "teamIndex": 1, "operator": {"name": "Rook", "id": 2}},
+    ],
+    "teams": [
+        {"name": "YOUR TEAM", "startingScore": 0, "score": 1, "won": True, "role": "Attack"},
+        {"name": "ENEMY TEAM", "startingScore": 1, "score": 0, "won": False, "role": "Defense"},
+    ],
+    "matchFeedback": [_kill_event("alice", "bob", 140.0, headshot=True)],
+    "hits": [_hit("alice", "bob", 140.0, headshot=True, is_kill=True)],
+    "shots": [_shot("alice", 141.0), _shot("alice", 140.0, hit={"victim": "bob", "damage": 24.0, "isKill": True})],
+    "loadouts": [
+        {"username": "alice", "operator": {"name": "Ash", "id": 1},
+         "primaryWeapon": "R4-C", "secondaryWeapon": "M45 MEUSOC", "gadgets": []},
+        {"username": "bob", "operator": {"name": "Rook", "id": 2},
+         "primaryWeapon": "MP5", "secondaryWeapon": "P9", "gadgets": []},
+    ],
+}
+
+
+def test_derive_local_round_stats_kills_deaths_from_matchfeedback():
+    rows = replay_ingest.derive_local_round_stats(LOCAL_ROUND_BASIC)
+    by_username = {r["username"]: r for r in rows}
+    assert by_username["alice"]["kills"] == 1
+    assert by_username["alice"]["deaths"] == 0
+    assert by_username["bob"]["kills"] == 0
+    assert by_username["bob"]["deaths"] == 1
+
+
+def test_derive_local_round_stats_shots_and_accuracy():
+    rows = replay_ingest.derive_local_round_stats(LOCAL_ROUND_BASIC)
+    alice = {r["username"]: r for r in rows}["alice"]
+    assert alice["shots_fired"] == 2
+    assert alice["shots_hit"] == 1
+    assert alice["shot_accuracy_pct"] == 50.0
+    assert alice["headshots"] == 1
+    assert alice["headshot_pct"] == 100.0
+
+
+def test_derive_local_round_stats_telemetry_missing_guard():
+    # bob's killer (alice) has real shots/hits, but bob himself never fires -- this is the
+    # ordinary "genuinely fired nothing" case, not telemetry-missing. To test the guard we
+    # need a player with a KILL (from matchFeedback) but zero shots[] entries attributed to
+    # them by name -- the r6-rec-parser no_kill_anchor case (issue #4).
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "matchFeedback": [_kill_event("bob", "alice", 140.0)],
+        "shots": [_shot(None, 140.0)],  # bob's shot exists but has no attributed shooter
+        "hits": [],
+    }
+    rows = replay_ingest.derive_local_round_stats(round_json)
+    bob = {r["username"]: r for r in rows}["bob"]
+    assert bob["kills"] == 1
+    assert bob["shots_fired"] is None
+    assert bob["shots_hit"] is None
+    assert bob["shot_accuracy_pct"] is None
+    assert bob["headshots"] is None
+    assert bob["headshot_pct"] is None
+
+
+def test_derive_local_round_stats_zero_shots_without_kills_stays_zero():
+    round_json = {**LOCAL_ROUND_BASIC, "matchFeedback": [], "shots": [], "hits": []}
+    rows = replay_ingest.derive_local_round_stats(round_json)
+    alice = {r["username"]: r for r in rows}["alice"]
+    assert alice["shots_fired"] == 0
+    assert alice["shots_hit"] == 0
+    assert alice["shot_accuracy_pct"] is None
+    assert alice["headshots"] == 0
+    assert alice["headshot_pct"] is None
+
+
 def test_derive_engagements_no_return_fire():
     round0 = _load_round0()
     engagements = replay_ingest.derive_engagements(round0)
