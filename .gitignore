@@ -3,6 +3,9 @@ r6 encyclopedia/
 r6 ranked data - historical/
 *.csv
 
+# Real match replay data — large, contains other players' usernames, don't commit
+Saved Border Match/
+
 # Environment
 .env
 
