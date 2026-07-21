@@ -475,6 +475,41 @@ def test_derive_local_engagements_against_real_fixture():
         assert e["kill_sequence"] >= 0
 
 
+# --- _insert_derived_rows_local (issue #66, Task 8): real-DB write path ----------------------
+# Reuses the module-level db_conn fixture (defined further down with the other real-Postgres
+# tests). Cleanup is rollback-only: nothing in this test ever commits, so the rollback in the
+# finally block guarantees no rows persist even when an assertion fails mid-test.
+
+def test_insert_derived_rows_local_writes_round_stats_and_engagements(db_conn):
+    try:
+        cur = db_conn.cursor()
+        match_id = "test-match-insert-local-rows"
+        cur.execute(
+            "INSERT INTO replay_matches (match_id, source) VALUES (%s, 'rec-parser') "
+            "ON CONFLICT (match_id) DO NOTHING",
+            (match_id,),
+        )
+        match_json = {"rounds": [LOCAL_ROUND_BASIC]}
+        inserted = replay_ingest._insert_derived_rows_local(cur, match_id, match_json)
+        assert inserted == len(LOCAL_ROUND_BASIC["players"])
+
+        cur.execute(
+            "SELECT username, kills FROM replay_operator_round_stats WHERE match_id = %s",
+            (match_id,),
+        )
+        rows = {r[0]: r[1] for r in cur.fetchall()}
+        assert rows["alice"] == 1
+
+        cur.execute(
+            "SELECT player_a, player_b, kill_sequence FROM replay_engagements WHERE match_id = %s",
+            (match_id,),
+        )
+        eng_rows = cur.fetchall()
+        assert eng_rows == [("alice", "bob", 0)]
+    finally:
+        db_conn.rollback()
+
+
 def test_derive_engagements_no_return_fire():
     round0 = _load_round0()
     engagements = replay_ingest.derive_engagements(round0)
