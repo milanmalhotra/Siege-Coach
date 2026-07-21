@@ -1779,6 +1779,66 @@ def test_get_match_detail_skips_kill_events_missing_text(db_conn):
         db_conn.commit()
 
 
+def test_get_match_detail_play_by_play_for_rec_parser_sourced_match(db_conn):
+    # Regression guard for the whole-branch-review finding: rec-parser-sourced raw_response
+    # has a completely different shape than r6data's (matchFeedback, not analysis.gameEvents).
+    # Without a source-aware branch, play_by_play silently stays [] for every rec-parser match.
+    match_id = "test-md-recparser"
+    cur = db_conn.cursor()
+    cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
+    cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
+    db_conn.commit()
+
+    raw_response = {
+        "matchID": match_id,
+        "rounds": [
+            {
+                "matchFeedback": [
+                    {"type": {"name": "Kill", "id": 0}, "username": "BallCradler",
+                     "target": "Xquiset", "headshot": True, "time": "2:32",
+                     "timeInSeconds": 152.0},
+                    {"type": {"name": "Kill", "id": 0}, "username": "GreasyJam",
+                     "target": "wiseIdea", "headshot": True, "time": "2:14",
+                     "timeInSeconds": 134.0},
+                    # non-Kill event -- must be skipped
+                    {"type": {"name": "Plant", "id": 5}, "username": "GreasyJam",
+                     "time": "2:00", "timeInSeconds": 120.0},
+                    # missing target -- must be skipped, not crash
+                    {"type": {"name": "Kill", "id": 0}, "username": "NoTarget",
+                     "time": "1:50", "timeInSeconds": 110.0},
+                ],
+                "hits": [], "shots": [], "loadouts": [], "players": [], "teams": [],
+            },
+        ],
+    }
+    try:
+        cur.execute(
+            "INSERT INTO replay_matches "
+            "(match_id, played_at, map, mode, rounds_count, raw_response, source) "
+            "VALUES (%s, '2026-07-20T00:00:00Z', 'Border', 'QuickMatchBomb', 1, %s, 'rec-parser')",
+            (match_id, psycopg2.extras.Json(raw_response)),
+        )
+        cur.execute(
+            "INSERT INTO replay_operator_round_stats "
+            "(match_id, round_number, username, operator, side, shots_fired, shots_hit, kills, deaths) "
+            "VALUES (%s, 0, 'GreasyJam', 'Osa', 'Attacker', 10, 3, 1, 0)",
+            (match_id,),
+        )
+        db_conn.commit()
+
+        detail = replay_ingest.get_match_detail("GreasyJam", match_id)
+
+        assert detail is not None
+        assert detail["play_by_play"] == [
+            "BallCradler killed Xquiset",
+            "GreasyJam killed wiseIdea",
+        ]
+    finally:
+        cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
+        cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
+        db_conn.commit()
+
+
 # The tests below exercise rederive_stored_matches() (issue #58 backfill) against the REAL
 # local Postgres, reusing the db_conn fixture. Own match IDs; always restricted via the
 # match_ids parameter so the tests never touch real ingested matches.
