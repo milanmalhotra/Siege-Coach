@@ -10,8 +10,6 @@ import logging
 import os
 import json
 import requests
-from pathlib import Path
-from typing import List
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -19,7 +17,6 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.r6data.com/api/stats"
-REPLAY_UPLOAD_URL = "https://r6data.com/api/replays/api/upload"
 
 
 class PlayerNotFoundError(Exception):
@@ -101,33 +98,3 @@ def fetch_seasons_stats(username: str, platform: str) -> dict:
 
 def fetch_is_banned(username: str, platform: str) -> dict:
     return _request({"type": "isBanned", "nameOnPlatform": username, "platformType": platform})
-
-
-def upload_replay(file_paths: List[Path]) -> dict:
-    """
-    Uploads one match's round replay (.rec) files together in a single request -- r6data
-    requires every file in one upload to belong to the same match. Returns the parsed
-    response: {"matchID": str, "match": {...}, "rounds": [...], "quota": {...}}.
-    Never call this with files from more than one match's folder.
-    """
-    headers = {"api-key": _get_api_key()}
-    opened = []
-    try:
-        for p in file_paths:
-            opened.append(open(p, "rb"))
-        files = [("replayFiles", (p.name, fh, "application/octet-stream")) for p, fh in zip(file_paths, opened)]
-        try:
-            r = requests.post(REPLAY_UPLOAD_URL, headers=headers, files=files, timeout=60)
-        except requests.RequestException as e:
-            logger.exception("upload_replay failed for %d file(s)", len(file_paths))
-            raise R6DataAPIError(0, str(e))
-    finally:
-        for fh in opened:
-            fh.close()
-
-    if r.status_code == 401 or r.status_code == 403:
-        raise R6DataAuthError(f"r6data auth failed (status {r.status_code}): {r.text[:300]}")
-    if r.status_code >= 400:
-        raise R6DataAPIError(r.status_code, r.text)
-
-    return r.json()

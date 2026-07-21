@@ -1856,14 +1856,14 @@ def _cleanup_rederive_rows(conn, match_ids):
     conn.commit()
 
 
-def _insert_match_with_raw(conn, match_id, raw_response):
+def _insert_match_with_raw(conn, match_id, raw_response, source="r6data"):
     cur = conn.cursor()
     cur.execute(
         """
-        INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count, raw_response)
-        VALUES (%s, '2026-01-01T00:00:00Z', 'Theme Park', 'QuickMatchBomb', 1, %s)
+        INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count, raw_response, source)
+        VALUES (%s, '2026-01-01T00:00:00Z', 'Theme Park', 'QuickMatchBomb', 1, %s, %s)
         """,
-        (match_id, psycopg2.extras.Json(raw_response) if raw_response is not None else None),
+        (match_id, psycopg2.extras.Json(raw_response) if raw_response is not None else None, source),
     )
     # A deliberately-stale derived row, as written by the old hits-based derivation.
     cur.execute(
@@ -1951,3 +1951,37 @@ def test_rederive_stored_matches_isolates_per_match_failures(db_conn):
         assert cur.fetchone()[0] == 5
     finally:
         _cleanup_rederive_rows(db_conn, ids)
+
+
+REDERIVE_LOCAL_ID = "test-rederive-local"
+
+
+@pytest.mark.skipif(
+    not os.path.exists(REC_PARSER_FIXTURE_PATH), reason="_rec_parser_response.json not generated"
+)
+def test_rederive_stored_matches_dispatches_to_local_derivation_for_rec_parser_source(db_conn):
+    # Issue #66 follow-up: rederive_stored_matches() must dispatch by source, the same way
+    # _ingest_one_folder() already does -- a rec-parser-sourced raw_response has no "analysis"
+    # key at all, so calling the r6data-shaped _insert_derived_rows() on it would raise for
+    # every one of the real 30 backfilled matches whenever this ran without an explicit
+    # match_ids filter excluding them.
+    _cleanup_rederive_rows(db_conn, [REDERIVE_LOCAL_ID])
+    round0 = _load_local_round0()
+    raw_response = {"parserVersion": "0.2.0", "matchID": REDERIVE_LOCAL_ID, "rounds": [round0]}
+    _insert_match_with_raw(db_conn, REDERIVE_LOCAL_ID, raw_response, source="rec-parser")
+    try:
+        summary = replay_ingest.rederive_stored_matches(match_ids=[REDERIVE_LOCAL_ID])
+
+        assert summary == {"rederived": 1, "skipped_no_raw": 0, "failed": 0}
+
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT count(*) FROM replay_operator_round_stats WHERE match_id = %s",
+            (REDERIVE_LOCAL_ID,),
+        )
+        assert cur.fetchone()[0] == len(round0["players"])
+
+        cur.execute("SELECT parser_version FROM replay_matches WHERE match_id = %s", (REDERIVE_LOCAL_ID,))
+        assert cur.fetchone() == ("0.2.0",)
+    finally:
+        _cleanup_rederive_rows(db_conn, [REDERIVE_LOCAL_ID])
