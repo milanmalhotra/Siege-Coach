@@ -295,6 +295,22 @@ def test_derive_local_round_stats_zero_shots_without_kills_stays_zero():
     assert alice["headshot_pct"] is None
 
 
+def test_derive_local_round_stats_passes_weapon_names_through_unnormalized():
+    # Documents the known casing gap (design spec): r6-rec-parser's weapon names don't all
+    # exactly match Siege Coach's weapons.csv encyclopedia (e.g. "1911 TACOPS" vs
+    # "1911 Tacops"). primary_weapon/secondary_weapon are plain TEXT with no FK, so this is a
+    # documented, non-blocking gap -- a future enrichment feature joining against `weapons`
+    # needs case-insensitive matching, not a fix here.
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "loadouts": [{"username": "alice", "operator": {"name": "Ash", "id": 1},
+                       "primaryWeapon": "1911 TACOPS", "secondaryWeapon": None, "gadgets": []}],
+    }
+    rows = replay_ingest.derive_local_round_stats(round_json)
+    alice = {r["username"]: r for r in rows}["alice"]
+    assert alice["primary_weapon"] == "1911 TACOPS"  # passed through as-is, not normalized
+
+
 # Clutch scenario: alice's team (0) starts with 2 players (alice, ally). ally dies first,
 # leaving alice the sole survivor on team 0 while enemies are still alive. alice then wins
 # the round (team 0's "won": True) -- a real clutch. Named LOCAL_CLUTCH_ROUND (not the
