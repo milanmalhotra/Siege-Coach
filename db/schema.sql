@@ -151,7 +151,7 @@ CREATE TABLE IF NOT EXISTS live_api_usage (
 -- assigned by the game itself, so no content hashing is needed.
 CREATE TABLE IF NOT EXISTS ingested_replays (
     folder_name     TEXT PRIMARY KEY,
-    status          TEXT NOT NULL,        -- 'success' | 'failed' | 'skipped_backlog'
+    status          TEXT NOT NULL,        -- 'success' | 'failed'
     match_id        TEXT,                 -- populated on successful upload
     processed_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );

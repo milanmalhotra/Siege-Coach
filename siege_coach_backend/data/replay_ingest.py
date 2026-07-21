@@ -16,7 +16,6 @@ from typing import Dict, List, Optional
 import psycopg2
 import psycopg2.extras
 
-import siege_coach_backend.clients.r6data_client as live_client
 import siege_coach_backend.clients.rec_parser_client as rec_parser_client
 from siege_coach_backend.data.connection import get_conn
 
@@ -1065,7 +1064,8 @@ def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[
 
             cur.execute(
                 """
-                SELECT match_id, played_at, map, mode, blue_score, orange_score, raw_response
+                SELECT match_id, played_at, map, mode, blue_score, orange_score, raw_response,
+                       source
                 FROM replay_matches WHERE match_id = %s
                 """,
                 (match_id,),
@@ -1073,7 +1073,8 @@ def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[
             match_row = cur.fetchone()
             if not match_row:
                 return None
-            m_id, played_at, map_name, mode, blue_score, orange_score, raw_response = match_row
+            (m_id, played_at, map_name, mode, blue_score, orange_score, raw_response,
+             source) = match_row
 
             cur.execute(
                 """
@@ -1112,7 +1113,21 @@ def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[
             engagements = [dict(zip(eng_columns, r)) for r in cur.fetchall()]
 
             play_by_play = []
-            if raw_response:
+            if raw_response and source == "rec-parser":
+                # rec-parser's raw_response has a different shape than r6data's: no "analysis"
+                # key at all, kill events live in each round's "matchFeedback" list instead of
+                # "analysis.gameEvents", and there's no pre-composed "text" field to read --
+                # build "shooter killed victim" text ourselves, matching the r6data branch's
+                # spirit below.
+                for round_data in raw_response.get("rounds", []):
+                    for event in round_data.get("matchFeedback", []):
+                        if event.get("type", {}).get("name") != "Kill":
+                            continue
+                        killer = event.get("username")
+                        target = event.get("target")
+                        if killer and target:
+                            play_by_play.append(f"{killer} killed {target}")
+            elif raw_response:
                 for round_data in raw_response.get("rounds", []):
                     for event in round_data.get("analysis", {}).get("gameEvents", []):
                         if event.get("type") == "kill" and event.get("text"):

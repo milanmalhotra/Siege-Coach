@@ -2,14 +2,11 @@
 imports recparser directly -- everything downstream (derive_local_round_stats,
 derive_local_engagements, the ingestion loop) only ever talks to parse_match_local(). Mirrors
 r6data_client.py's role for the HTTP API and anthropic_client.py's for LLM calls."""
-import logging
 from pathlib import Path
 
 from recparser import PARSER_VERSION
 from recparser.errors import StreamError
 from recparser.match import parse_match
-
-logger = logging.getLogger(__name__)
 
 
 class RecParserError(Exception):
