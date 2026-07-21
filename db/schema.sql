@@ -269,3 +269,16 @@ SELECT
 FROM replay_matches m
 JOIN replay_operator_round_stats r ON r.match_id = m.match_id
 GROUP BY m.match_id, m.played_at, m.map, m.mode, m.blue_score, m.orange_score, r.username;
+
+-- Issue #66 (r6-rec-parser ingestion): distinguishes which parser produced a match's rows.
+-- parser_version alone is ambiguous between the two systems' version strings (r6data's are
+-- like "r6-parser-1.0.0", r6-rec-parser's is bare "0.2.0") -- this column is explicit instead
+-- of inferring source from string shape.
+ALTER TABLE replay_matches ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'r6data';
+
+-- Issue #66: kill timing/ordering for #60's future killfeed, and useful now for ordering.
+-- CLOCK CAVEAT: r6-rec-parser's time_in_seconds is the countdown clock (matches r6-dissect);
+-- r6data's is elapsed/count-up. Cross-source ordering must use kill_sequence, not raw time
+-- deltas -- the two sources' time_in_seconds values are not directly comparable.
+ALTER TABLE replay_engagements ADD COLUMN IF NOT EXISTS time_in_seconds NUMERIC;
+ALTER TABLE replay_engagements ADD COLUMN IF NOT EXISTS kill_sequence INTEGER;
