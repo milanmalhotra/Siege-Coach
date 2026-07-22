@@ -920,7 +920,12 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                                 | None if either bucket has fewer than
                                 MIN_ENGAGEMENTS_FOR_WIN_RATE engagements,
      "weakest_map": {"map": str, "accuracy": float, "rounds": int} | None if no map has at
-                     least MIN_ROUNDS_PER_MAP rounds}
+                     least MIN_ROUNDS_PER_MAP rounds,
+     "positioning_approach": {"holding": {"win_rate": float, "engagements": int},
+                               "swinging": {"win_rate": float, "engagements": int}}
+                              | None if either bucket has fewer than
+                              MIN_ENGAGEMENTS_FOR_POSITIONING engagements, or no
+                              rec-parser-sourced engagement data exists yet (issue #68)}
     """
     try:
         conn = get_conn()
@@ -1018,11 +1023,95 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                 if map_row else None
             )
 
+            cur.execute(
+                """
+                SELECT re.match_id, re.round_number, re.winner, re.time_in_seconds
+                FROM replay_engagements re
+                JOIN replay_matches rm ON rm.match_id = re.match_id
+                WHERE (LOWER(re.player_a) = LOWER(%s) OR LOWER(re.player_b) = LOWER(%s))
+                    AND rm.source = 'rec-parser'
+                    AND rm.raw_response IS NOT NULL
+                    AND re.time_in_seconds IS NOT NULL
+                """,
+                (username, username),
+            )
+            positioning_rows = cur.fetchall()
+
+            raw_response_by_match: Dict[str, dict] = {}
+            match_ids = {row[0] for row in positioning_rows}
+            if match_ids:
+                cur.execute(
+                    "SELECT match_id, raw_response FROM replay_matches WHERE match_id = ANY(%s)",
+                    (list(match_ids),),
+                )
+                raw_response_by_match = dict(cur.fetchall())
+
+            holding_wins = holding_total = swinging_wins = swinging_total = 0
+            for match_id, round_number, winner, kill_time in positioning_rows:
+                try:
+                    raw_response = raw_response_by_match.get(match_id)
+                    if not raw_response:
+                        continue
+                    rounds = raw_response.get("rounds") or []
+                    if round_number >= len(rounds):
+                        continue
+                    players = (rounds[round_number].get("positions") or {}).get("players") or []
+                    player_positions = next(
+                        (p for p in players
+                         if (p.get("username") or "").lower() == username.lower()),
+                        None,
+                    )
+                    if player_positions is None:
+                        continue
+
+                    kill_time = float(kill_time)
+                    approach = _classify_positioning_approach(
+                        player_positions.get("trace") or [],
+                        player_positions.get("yaw") or [],
+                        kill_time - ENGAGEMENT_WINDOW_SECS, kill_time,
+                    )
+                    if approach is None:
+                        continue
+
+                    won = winner is not None and winner.lower() == username.lower()
+                    if approach == "holding":
+                        holding_total += 1
+                        if won:
+                            holding_wins += 1
+                    else:
+                        swinging_total += 1
+                        if won:
+                            swinging_wins += 1
+                except Exception:
+                    # A single malformed raw_response/round must not break the whole signal --
+                    # skip this engagement only, matching get_coaching_signals()'s never-raise
+                    # contract for every other computed signal.
+                    logger.warning(
+                        "positioning_approach: skipping engagement match_id=%s round=%s",
+                        match_id, round_number, exc_info=True,
+                    )
+                    continue
+
+            positioning_approach = None
+            if (holding_total >= MIN_ENGAGEMENTS_FOR_POSITIONING
+                    and swinging_total >= MIN_ENGAGEMENTS_FOR_POSITIONING):
+                positioning_approach = {
+                    "holding": {
+                        "win_rate": round(holding_wins / holding_total * 100, 2),
+                        "engagements": holding_total,
+                    },
+                    "swinging": {
+                        "win_rate": round(swinging_wins / swinging_total * 100, 2),
+                        "engagements": swinging_total,
+                    },
+                }
+
             return {
                 "total_rounds": total_rounds,
                 "shot_accuracy": shot_accuracy,
                 "first_shooter_win_rate": first_shooter_win_rate,
                 "weakest_map": weakest_map,
+                "positioning_approach": positioning_approach,
             }
         finally:
             conn.close()
