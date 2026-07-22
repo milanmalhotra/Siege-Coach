@@ -334,6 +334,13 @@ def test_answer_evaluation_includes_coaching_signals_in_single_operator_explanat
     assert "\"trend\": \"improving\"" in captured["prompt"]
 
 
+def test_evaluation_explanation_prompts_mention_positioning_approach():
+    # Both system prompts' coaching-signals parenthetical must mention the new signal so the
+    # LLM knows it's allowed to reference it -- a documentation-only regression guard (issue #68).
+    assert "holding an angle" in evaluation_flow.EVALUATION_EXPLANATION_SYSTEM_PROMPT
+    assert "holding an angle" in evaluation_flow.ROSTER_EVALUATION_EXPLANATION_SYSTEM_PROMPT
+
+
 def test_answer_evaluation_includes_coaching_signals_in_roster_explanation():
     classification = {"usernames": ["GreasyJam"], "platform": "uplay",
                        "stat_type": "evaluation", "operator": None}

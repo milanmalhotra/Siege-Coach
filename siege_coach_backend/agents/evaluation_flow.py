@@ -36,11 +36,12 @@ Rules:
 - Do not mention KOST, Trade Rate, Utility Efficiency, or Objective Contribution -- these are
   not part of this score.
 - If a "coaching_signals" section is present, you may reference specific patterns from it
-  (shot accuracy trends by side, engagement win rate when shooting first vs. not, weakest map)
-  to make the explanation more concrete -- but never let it override or contradict the numeric
-  score breakdown above. If no "coaching_signals" section is present, don't mention shot
-  accuracy, engagement timing, or map-specific patterns at all -- there isn't enough replay
-  data yet to say anything reliable about them.
+  (shot accuracy trends by side, engagement win rate when shooting first vs. not, weakest map,
+  engagement win rate when holding an angle vs. wide-swinging) to make the explanation more
+  concrete -- but never let it override or contradict the numeric score breakdown above. If no
+  "coaching_signals" section is present, don't mention shot accuracy, engagement timing, or
+  map-specific patterns at all -- there isn't enough replay data yet to say anything reliable
+  about them.
 - Keep the explanation to 2-4 sentences.
 
 Respond with ONLY the explanation text, no markdown, no preamble."""
@@ -64,11 +65,12 @@ Rules:
 - Do not mention KOST, Trade Rate, Utility Efficiency, or Objective Contribution -- these are
   not part of this score.
 - If a "coaching_signals" section is present, you may reference specific patterns from it
-  (shot accuracy trends by side, engagement win rate when shooting first vs. not, weakest map)
-  to make the explanation more concrete -- but never let it override or contradict the numeric
-  score breakdown above. If no "coaching_signals" section is present, don't mention shot
-  accuracy, engagement timing, or map-specific patterns at all -- there isn't enough replay
-  data yet to say anything reliable about them.
+  (shot accuracy trends by side, engagement win rate when shooting first vs. not, weakest map,
+  engagement win rate when holding an angle vs. wide-swinging) to make the explanation more
+  concrete -- but never let it override or contradict the numeric score breakdown above. If no
+  "coaching_signals" section is present, don't mention shot accuracy, engagement timing, or
+  map-specific patterns at all -- there isn't enough replay data yet to say anything reliable
+  about them.
 - Keep the explanation to 2-5 sentences total.
 
 Respond with ONLY the explanation text, no markdown, no preamble."""
