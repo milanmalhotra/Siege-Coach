@@ -552,6 +552,17 @@ def test_classify_positioning_approach_handles_lists_not_just_tuples():
     assert replay_ingest._classify_positioning_approach(trace, yaw, 5.0, 10.0) == "swinging"
 
 
+def test_classify_positioning_approach_yaw_wraparound_uses_shortest_angle():
+    # 359 -> 1 degrees is a 2-degree turn through the 0/360 wrap, not the naive 358-degree
+    # difference a plain subtraction would give. With zero position movement, the correct delta
+    # (2.0) scores "holding" (<= POSITIONING_HOLD_MAX_SCORE = 3.0), while the naive/buggy delta
+    # (358.0) would score "swinging" (>= POSITIONING_SWING_MIN_SCORE = 15.0) -- opposite buckets,
+    # so this pins the modular-arithmetic line and would fail if it regressed to abs(b - a).
+    trace = [(10.0, 0.0, 0.0, 0.0), (9.5, 0.0, 0.0, 0.0)]  # no position movement
+    yaw = [(10.0, 359.0), (9.5, 1.0)]
+    assert replay_ingest._classify_positioning_approach(trace, yaw, 5.0, 10.0) == "holding"
+
+
 # --- _insert_derived_rows_local (issue #66, Task 8): real-DB write path ----------------------
 # Reuses the module-level db_conn fixture (defined further down with the other real-Postgres
 # tests). Cleanup is rollback-only: nothing in this test ever commits, so the rollback in the

@@ -49,7 +49,7 @@ One new real match was ingested during this session (unrelated to this feature â
 `get_coaching_signals()`, zero ingestion-path changes). Both `live_match_history_all` and
 `live_match_history_last3` query `replay_match_player_summary` for the same player ordered by
 `played_at DESC`, so the single new match naturally reordered both: `live_match_history_all`
-drifted 76->77 rows, and `live_match_history_last3` had its array reordered (a new entry
+drifted 76â†’77 rows, and `live_match_history_last3` had its array reordered (a new entry
 inserted at the top, the prior third entry dropped) with `expected_row_count` unchanged at 3.
 Same precedented pattern as the v3.22/v3.24/v3.30/v3.31 `local_db` re-seeds; re-seeded via
 `eval/run_live_smoke.py --seed`. `live_match_history_quickmatch_filter` was unaffected.
