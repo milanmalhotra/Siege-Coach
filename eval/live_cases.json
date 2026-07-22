@@ -394,6 +394,11 @@
     "notes": "v3.18: 'last N matches' must route to local replay data (source assertion), return exactly 3 rows (--seed writes expected_row_count), and match the view's ground truth. Rows come straight from get_match_history() with no LLM shaping, so exact matching is safe.",
     "expected_answer": [
       {
+        "map": "BorderY10",
+        "kills": 0,
+        "deaths": 0
+      },
+      {
         "map": "KafeDostoyevskyY10",
         "kills": 0,
         "deaths": 1
@@ -401,11 +406,6 @@
       {
         "map": "BorderY10",
         "kills": 2,
-        "deaths": 0
-      },
-      {
-        "map": "BorderY10",
-        "kills": 0,
         "deaths": 0
       }
     ],
@@ -674,6 +674,11 @@
     "seed_sql": "SELECT map, kills, deaths FROM replay_match_player_summary WHERE LOWER(username) = LOWER('GreasyJam') ORDER BY played_at DESC",
     "notes": "v3.18: no N named -> all ingested matches for the player (12 at seeding time; --seed keeps the count current).",
     "expected_answer": [
+      {
+        "map": "BorderY10",
+        "kills": 0,
+        "deaths": 0
+      },
       {
         "map": "KafeDostoyevskyY10",
         "kills": 0,
@@ -1055,7 +1060,7 @@
         "deaths": 1
       }
     ],
-    "expected_row_count": 76
+    "expected_row_count": 77
   },
   {
     "id": "live_match_history_two_players_error",
