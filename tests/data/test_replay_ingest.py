@@ -1160,7 +1160,7 @@ def test_get_coaching_signals_positioning_approach_buckets_hold_vs_swing(db_conn
         ]
         for round_number, player_a, player_b, winner in engagements:
             _insert_positioning_engagement(
-                db_conn, pos_match_id, round_number, player_a, player_b, winner, 10.0,
+                db_conn, pos_match_id, round_number, player_a, player_b, winner, 5.0,
             )
 
         result = replay_ingest.get_coaching_signals(POSITION_USERNAME)
@@ -1195,12 +1195,12 @@ def test_get_coaching_signals_positioning_approach_none_below_minimum_engagement
         for round_number in range(5):
             _insert_positioning_engagement(
                 db_conn, pos_match_id, round_number,
-                "GapPositionUser", f"Bot{round_number}", "GapPositionUser", 10.0,
+                "GapPositionUser", f"Bot{round_number}", "GapPositionUser", 5.0,
             )
         for round_number in range(5, 8):
             _insert_positioning_engagement(
                 db_conn, pos_match_id, round_number,
-                f"Bot{round_number}", "GapPositionUser", f"Bot{round_number}", 10.0,
+                f"Bot{round_number}", "GapPositionUser", f"Bot{round_number}", 5.0,
             )
 
         result = replay_ingest.get_coaching_signals("GapPositionUser")
