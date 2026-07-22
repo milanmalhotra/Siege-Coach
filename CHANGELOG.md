@@ -1,5 +1,66 @@
 # Changelog
 
+## v3.32 — Repo Maintenance Audit (docs, dead code, comments, org, consistency)
+**No eval-affecting changes — no code logic touched (docstring/comment fixes only), so historical
+49/49, live smoke 33/33, API 7/7 all carry over unchanged from v3.31. Verified the 54 non-DB-dependent
+tests in `tests/data/test_replay_ingest.py` still pass after the docstring edit there.**
+
+### What this was
+A 6-phase staff-engineer-style audit (repo comprehension → documentation → dead code →
+comments → repo organization → consistency) to bring docs back in sync with the actual
+shipped state, 13 versions after `siege-coach-plan.md` was last updated.
+
+### Documentation fixes
+- `siege-coach-plan.md`: status header v3.18→v3.31; `hybrid-replay-ingestion` corrected from
+  "approved, not yet started" to Superseded; removed a false "only plan kept in repo" claim and
+  two other stale body references to the same superseded work.
+- 18 specs in `docs/superpowers/specs/`: corrected/added "Shipped in vX.XX" status lines —
+  most still said "Approved, pending implementation" despite having shipped (range: v3.11–v3.31).
+- `docs/architecture-review-2026-07-10.md`: added a note that all 4 "Critical Issues" from the
+  2026-07-10 review are resolved (v3.24/25/26/28), with remaining real backlog listed.
+- `docs/R6S_Player_Evaluation_Knowledge_Base.md`: noted its 10-metric rubric is the superseded
+  input to the shipped 6-metric Impact Score; tier bands remain authoritative.
+- `.env.example`: documented 5 previously-undocumented env vars
+  (`LIVE_API_MINUTE_CAP`/`HOUR_CAP`/`DAY_CAP`/`SAFETY_FRACTION`, `LIVE_STATS_TTL_HOURS`) with
+  real defaults.
+- `CLAUDE.md` / `docs/schema.md`: corrected a false "only ALTER TABLE was v3.18" claim (there
+  have been 15+ since); added missing `tests/scripts/` to CLAUDE.md's file map; fixed a stale
+  pre-v3.28 `agent/replay_ingest.py` path reference in `docs/schema.md`.
+
+### Dead documentation removed
+Deleted 5 implementation plans in `docs/superpowers/plans/` whose features had already shipped
+or been abandoned, restoring the repo's own stated convention (plans are dropped once shipped;
+only specs are kept permanently): `hybrid-replay-ingestion` (superseded, never shipped),
+`replay-kill-rederivation` (shipped v3.30), `rec-parser-ingestion` (shipped v3.31),
+`encyclopedia-api-migration` (shipped v3.21, was also never git-tracked), and
+`match-detail-replay-derivation` (shipped v3.27, also never git-tracked).
+
+### Dependency fixes
+- Added `Pillow>=11.0.0` to `requirements.txt` — a real fresh-install breaker (`voyageai`
+  transitively imports it; matches already-open issue #59).
+- Added `pydantic>=2.0.0` — imported directly in `server.py`, previously only present
+  transitively via `fastapi`.
+
+### Comment fixes
+- `siege_coach_backend/data/replay_ingest.py`: fixed `_insert_derived_rows()`'s docstring,
+  which falsely claimed it's shared by `_ingest_one_folder()` (that function only calls the
+  `_local` variant now; the non-local path is only reached from `rederive_stored_matches()` for
+  legacy `source == 'r6data'` rows).
+- `eval/run_eval.py`: removed a stale "(once agent.py is implemented)" comment predating the
+  v3.28 `agent/`→`siege_coach_backend/` package rename.
+
+### Repo organization
+- Removed 2 stale, fully-merged git worktrees (`sql-guardrails`, `backend-package-restructure`).
+- Closed GitHub issue #66 (shipped as v3.31, had been left open).
+
+### Not done — dead code / low-confidence items
+Dead-code analysis across the full backend and frontend found **zero** unused files, functions,
+exports, or duplicate implementations — a clean result, not an incomplete search (one plausible
+candidate, `_insert_derived_rows()`, turned out to still be load-bearing). Flagged but
+intentionally not acted on: 10 already-merged local branches (left for explicit pruning
+decision), `README.md`'s known Phase-4-deferred staleness, and a `tests/fixtures/` naming
+inconsistency not worth a cross-file rename.
+
 ## v3.31 — Local Match-Replay Ingestion via r6-rec-parser (Issue #66, Phase 4)
 **Historical eval 49/49 (100%), live smoke 33/33 (100%) after an accepted drift re-seed, API
 eval 7/7 (100%). The live-smoke re-seed's diff is fully attributable to the 30 matches this

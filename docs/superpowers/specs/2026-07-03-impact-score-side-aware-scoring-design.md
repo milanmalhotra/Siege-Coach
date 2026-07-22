@@ -1,6 +1,6 @@
 # Siege Coach Impact Score — Side-Aware Scoring & Attacker/Defender Split Design
 
-**Status:** Approved for implementation planning
+**Status:** Shipped in v3.12
 **Context:** This follows directly from the Impact Score feature (Phase 3.5.4, spec:
 `2026-07-03-player-evaluation-impact-score-design.md`), currently mid-implementation on branch
 `impactScore1`. While reviewing that feature's eval case `live_best_operator_greasyjam` against

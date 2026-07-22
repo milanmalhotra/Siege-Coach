@@ -1,6 +1,7 @@
 # Design: Backend Logging (#25)
 
 **Date:** 2026-07-11
+**Status:** Shipped in v3.26
 **Origin:** architecture review 2026-07-10 (`docs/architecture-review-2026-07-10.md`, §3.2),
 last remaining Phase A item after #24 (SQL guardrails, shipped v3.25).
 

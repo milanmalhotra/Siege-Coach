@@ -1,7 +1,7 @@
 # Viz Pipeline Redesign — Design Spec
 
 **Date:** 2026-07-12
-**Status:** Approved (brainstorm 2026-07-06, resumed and completed 2026-07-12)
+**Status:** Shipped in v3.29 (brainstorm 2026-07-06, resumed and completed 2026-07-12)
 **Related issues:** #8 (umbrella — this spec resolves it), #57 (r6data research feeding this design),
 #58 (kill-undercount caution), #60 (out-of-scope backend extension), #61 (narration round leak),
 #55/#52/#54 (positional-data guardrail)

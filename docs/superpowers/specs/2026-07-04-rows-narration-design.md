@@ -1,6 +1,6 @@
 # Rows Narration — Coach-Voice Prose for Rows Answers
 
-**Status:** Approved in brainstorming, pending implementation plan.
+**Status:** Shipped in v3.16.
 
 **Context:** Rows-type answers (live season history, comparisons, historical SQL results) render
 as raw JSON in the chat UI (`renderAnswer()` falls through to `JSON.stringify(result.rows)`), and

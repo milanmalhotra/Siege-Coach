@@ -1,7 +1,7 @@
 # Rich Match-Detail Answers from Replay Data — Design Spec
 
 **Date:** 2026-07-05
-**Status:** Approved (brainstormed with user; Approach A chosen from two candidates)
+**Status:** Shipped in v3.27 (brainstormed with user; Approach A chosen from two candidates)
 **Branch:** not yet created — implementation starts fresh off master
 
 ## Problem

@@ -1,8 +1,8 @@
 # Match History Routing — Design Spec
 
 **Date:** 2026-07-04
-**Status:** Approved (brainstormed with user; Option C — SQL views + deterministic Python query —
-chosen over open-ended LLM SQL generation and over a view-free hand-written query)
+**Status:** Shipped in v3.18 (brainstormed with user; Option C — SQL views + deterministic Python
+query — chosen over open-ended LLM SQL generation and over a view-free hand-written query)
 **Branch:** `match-history-routing`
 
 ## Problem

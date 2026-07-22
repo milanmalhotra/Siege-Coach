@@ -2,7 +2,7 @@
 
 **Date:** 2026-07-10
 **Issue:** #24 (architecture review 2026-07-10, §3.1)
-**Status:** Approved (Approach A; user delegated detail decisions 2026-07-10)
+**Status:** Shipped in v3.25 (Approach A; user delegated detail decisions 2026-07-10)
 
 ## Problem
 

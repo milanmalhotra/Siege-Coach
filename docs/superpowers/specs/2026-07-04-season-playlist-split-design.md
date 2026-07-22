@@ -1,7 +1,7 @@
 # Season History Playlist Split — Design Spec
 
 **Date:** 2026-07-04
-**Status:** Approved (brainstormed with user; Option C chosen from three candidates)
+**Status:** Shipped in v3.17 (brainstormed with user; Option C chosen from three candidates)
 **Branch:** `season-playlist-split`
 
 ## Problem

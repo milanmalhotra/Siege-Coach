@@ -1,5 +1,10 @@
 # Rainbow Six Siege Player Evaluation Knowledge Base
 
+**Note:** this is the original 10-metric input rubric. The shipped Impact Score
+(`siege_coach_backend/domain/impact_score.py`) re-normalizes it to 6 computable metrics — see
+`docs/superpowers/specs/2026-07-03-player-evaluation-impact-score-design.md` for the actual
+shipped weights. The tier bands below are unchanged and still authoritative.
+
 ## Goal
 
 Evaluate player skill using impact on winning rounds rather than raw

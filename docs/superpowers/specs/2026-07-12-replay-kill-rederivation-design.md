@@ -1,7 +1,7 @@
 # Replay Kill Re-Derivation (Issue #58) — Design Spec
 
 **Date:** 2026-07-12
-**Status:** Approved (brainstormed 2026-07-12; sequenced ahead of #60 by explicit decision)
+**Status:** Shipped in v3.30 (brainstormed 2026-07-12; sequenced ahead of #60 by explicit decision)
 **Related issues:** #58 (this fix), #60 (scoreboard + killfeed, deliberately paused until this
 ships), #55 (stale positions — unaffected, still blocked upstream), #23 (is_trade, unchanged)
 

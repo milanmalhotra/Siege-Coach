@@ -1,6 +1,7 @@
 # Design: Backend Package Restructure (#26, #28, #30)
 
 **Date:** 2026-07-11
+**Status:** Shipped in v3.28
 **Origin:** architecture review 2026-07-10, issues #26 (package restructure), #28 (consolidate
 9 duplicated `get_conn()` definitions), #30 (split `agent.py`'s god module) — folded into one
 branch since #26 touches every import site in the repo regardless, and #30's own issue text says

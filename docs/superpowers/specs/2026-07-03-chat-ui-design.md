@@ -1,6 +1,6 @@
 # Personal Local Chat UI — FastAPI + React Design (Phase 3.5.3a)
 
-**Status:** Approved for implementation planning
+**Status:** Shipped in v3.19
 
 **Context:** Phase 3.5.3 ("chat UI") was originally blocked on a web-vs-installed-app decision,
 because the assumed end-state was an installed desktop app specifically so it could access local
