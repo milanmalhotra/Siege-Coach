@@ -1068,7 +1068,7 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                     approach = _classify_positioning_approach(
                         player_positions.get("trace") or [],
                         player_positions.get("yaw") or [],
-                        kill_time - ENGAGEMENT_WINDOW_SECS, kill_time,
+                        kill_time, kill_time + ENGAGEMENT_WINDOW_SECS,
                     )
                     if approach is None:
                         continue
