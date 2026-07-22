@@ -511,6 +511,47 @@ def test_derive_local_engagements_against_real_fixture():
         assert e["kill_sequence"] >= 0
 
 
+# --- _classify_positioning_approach (issue #68: positioning approach signal) -----------------
+
+def test_classify_positioning_approach_holding_when_movement_negligible():
+    trace = [(10.0, 0.0, 0.0, 0.0), (9.5, 0.02, 0.01, 0.0)]
+    yaw = []
+    assert replay_ingest._classify_positioning_approach(trace, yaw, 5.0, 10.0) == "holding"
+
+
+def test_classify_positioning_approach_swinging_when_movement_large():
+    trace = [(10.0, 0.0, 0.0, 0.0), (9.5, 3.0, 4.0, 0.0)]
+    yaw = [(10.0, 0.0), (9.7, 90.0), (9.4, 180.0)]
+    assert replay_ingest._classify_positioning_approach(trace, yaw, 5.0, 10.0) == "swinging"
+
+
+def test_classify_positioning_approach_none_when_score_ambiguous():
+    trace = [(10.0, 0.0, 0.0, 0.0), (9.5, 1.0, 0.0, 0.0)]
+    yaw = [(10.0, 0.0), (9.5, 5.0)]
+    assert replay_ingest._classify_positioning_approach(trace, yaw, 5.0, 10.0) is None
+
+
+def test_classify_positioning_approach_none_when_trace_empty():
+    assert replay_ingest._classify_positioning_approach([], [], 5.0, 10.0) is None
+
+
+def test_classify_positioning_approach_ignores_points_outside_window():
+    # A huge displacement sits entirely outside [5.0, 10.0] -- must not count.
+    trace = [
+        (20.0, 0.0, 0.0, 0.0), (19.5, 50.0, 50.0, 0.0),   # outside window, ignored
+        (10.0, 0.0, 0.0, 0.0), (9.5, 0.02, 0.01, 0.0),    # inside window, negligible
+    ]
+    assert replay_ingest._classify_positioning_approach(trace, [], 5.0, 10.0) == "holding"
+
+
+def test_classify_positioning_approach_handles_lists_not_just_tuples():
+    # raw_response comes back from JSONB as lists (JSON has no tuple type), not tuples --
+    # the function must not assume tuple indexing/unpacking only works on tuples.
+    trace = [[10.0, 0.0, 0.0, 0.0], [9.5, 3.0, 4.0, 0.0]]
+    yaw = [[10.0, 0.0], [9.7, 90.0], [9.4, 180.0]]
+    assert replay_ingest._classify_positioning_approach(trace, yaw, 5.0, 10.0) == "swinging"
+
+
 # --- _insert_derived_rows_local (issue #66, Task 8): real-DB write path ----------------------
 # Reuses the module-level db_conn fixture (defined further down with the other real-Postgres
 # tests). Cleanup is rollback-only: nothing in this test ever commits, so the rollback in the

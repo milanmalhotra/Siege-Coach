@@ -8,6 +8,7 @@ does real DB/filesystem/API work.
 """
 
 import logging
+import math
 import os
 from collections import Counter
 from pathlib import Path
@@ -31,6 +32,17 @@ MIN_TREND_ROUNDS_PER_SIDE = 4
 MIN_ENGAGEMENTS_FOR_WIN_RATE = 5
 MIN_ROUNDS_PER_MAP = 3
 TREND_STABLE_THRESHOLD_PCT = 3.0
+
+# Issue #68: positioning-approach signal. A movement-intensity score (position displacement in
+# meters + cumulative absolute yaw rotation in degrees, summed) inside the window before an
+# engagement's first shot. Below POSITIONING_HOLD_MAX_SCORE = holding a static angle; at or
+# above POSITIONING_SWING_MIN_SCORE = wide-swinging; the gap between is deliberately excluded
+# from the signal rather than forced into a bucket (same honesty-over-guessing precedent as
+# first_shooter=None engagements). Starting values, not empirically tuned against real matches
+# yet -- see the design spec's "Open items to verify during implementation".
+MIN_ENGAGEMENTS_FOR_POSITIONING = 5
+POSITIONING_HOLD_MAX_SCORE = 3.0
+POSITIONING_SWING_MIN_SCORE = 15.0
 
 
 def derive_clutches(round_data: dict) -> Dict[str, bool]:
@@ -848,6 +860,48 @@ def _accuracy_trend(values: List[float]) -> Optional[str]:
     if abs(diff) < TREND_STABLE_THRESHOLD_PCT:
         return "stable"
     return "improving" if diff > 0 else "declining"
+
+
+def _classify_positioning_approach(
+    trace: List, yaw: List, window_start: float, window_end: float,
+) -> Optional[str]:
+    """
+    Classifies a player's movement inside [window_start, window_end] (countdown seconds) as
+    "holding" (static, low movement/rotation) or "swinging" (high movement/rotation), or None
+    if the score falls between the two thresholds (ambiguous -- excluded from the signal, not
+    forced into a bucket) or `trace` is empty (no position data for this player in this round
+    at all -- a pawn-attribution failure, distinct from a genuinely stationary player, whose
+    trace/yaw simply go quiet per r6-rec-parser's own documented keyframe semantics).
+
+    `trace` is a list of (t, x, y, z)-shaped sequences (countdown seconds, meters); `yaw` is a
+    list of (t, deg)-shaped sequences. Both may be plain Python lists (as read back from JSONB)
+    rather than tuples -- indexing only, never tuple-specific unpacking assumptions.
+
+    Score = total position displacement (meters) + total absolute yaw rotation (degrees) among
+    only the points whose timestamp falls inside the window. Deliberately geometry-free (no
+    map/wall-corner detection) -- see the design spec's "Explicitly out of scope".
+    """
+    if not trace:
+        return None
+
+    trace_in_window = [p for p in trace if window_start <= p[0] <= window_end]
+    yaw_in_window = [p for p in yaw if window_start <= p[0] <= window_end]
+
+    displacement = 0.0
+    for a, b in zip(trace_in_window, trace_in_window[1:]):
+        displacement += math.dist((a[1], a[2], a[3]), (b[1], b[2], b[3]))
+
+    yaw_delta = 0.0
+    for a, b in zip(yaw_in_window, yaw_in_window[1:]):
+        diff = (b[1] - a[1] + 180.0) % 360.0 - 180.0
+        yaw_delta += abs(diff)
+
+    score = displacement + yaw_delta
+    if score <= POSITIONING_HOLD_MAX_SCORE:
+        return "holding"
+    if score >= POSITIONING_SWING_MIN_SCORE:
+        return "swinging"
+    return None
 
 
 def get_coaching_signals(username: str) -> Optional[dict]:
