@@ -1,5 +1,57 @@
 # Changelog
 
+## v3.33 — Positioning Approach Coaching Signal (Issue #68)
+**Historical eval 49/49 (100%), live smoke 33/33 (100%, after an unrelated one-case re-seed --
+see below), 316/316 pytest -- no regressions, no new eval cases (replay data still too sparse for
+exact-value eval cases, same precedent as the original coaching-signals feature).**
+
+### What shipped
+A 4th signal in `get_coaching_signals()` (Phase 3.5.2, shipped v3.14): `"positioning_approach"`,
+classifying each rec-parser-sourced engagement a player was part of as "holding" (static, low
+movement) or "swinging" (high position + yaw movement) in the seconds before the kill, bucketed
+by win rate. Unblocked by v3.31's rec-parser ingestion, which has stored r6-rec-parser's
+per-tick position/yaw traces in `replay_matches.raw_response` since it shipped -- this is a
+read-only derivation over already-stored data, no new ingestion or schema work.
+
+- `_classify_positioning_approach()`: pure function, movement-intensity score (position
+  displacement + cumulative yaw rotation) inside the pre-kill window, geometry-free (no
+  map/wall-corner detection -- deferred, would need #55's per-map calibration work). Window is
+  `[kill_time, kill_time + ENGAGEMENT_WINDOW_SECS]` on the countdown clock, matching
+  `derive_local_engagements()`'s established convention ("higher value = earlier in real time")
+  -- caught and corrected during implementation after an intermediate commit inverted the
+  direction to match the *other*, unrelated r6data elapsed-time convention.
+- Same honesty-over-guessing precedent as `first_shooter = None` engagements: ambiguous scores
+  (between the hold/swing thresholds) are excluded from the signal rather than forced into a
+  bucket; missing trace data (pawn-attribution failure) is distinguished from genuine stillness
+  (r6-rec-parser's keyframes go silent while stationary -- a valid "holding" signal, not missing
+  data, confirmed as the intended design during review).
+- Legacy r6data-sourced matches (no `positions` data in their `raw_response` shape) don't
+  contribute -- the signal is `None` for usernames with no rec-parser-sourced engagement data,
+  same as it would be below `MIN_ENGAGEMENTS_FOR_POSITIONING`.
+- `EVALUATION_EXPLANATION_SYSTEM_PROMPT` / `ROSTER_EVALUATION_EXPLANATION_SYSTEM_PROMPT` updated
+  to mention the new signal -- no other prompt-plumbing change needed, since
+  `get_coaching_signals()`'s dict already flows into both prompts via existing `json.dumps()`
+  call sites.
+
+### Known limitations (documented, not blocking)
+- Hold/swing thresholds (`POSITIONING_HOLD_MAX_SCORE`/`POSITIONING_SWING_MIN_SCORE`) and the
+  window length (reusing `ENGAGEMENT_WINDOW_SECS = 5.0`) are starting values, not empirically
+  calibrated against real matches yet -- flagged in the design spec as an open item to verify
+  once real rec-parser-sourced engagement volume is available.
+- Wall-corner/map-geometry detection (the literal "swinging around a wall" framing) is out of
+  scope for this pass -- see design spec.
+- Feeds #69 ("why do I keep losing gunfights" narrative) as one ingredient; that synthesis is
+  separate, not-yet-designed work.
+
+### Unrelated: live-smoke re-seed (drift, not a fix)
+`live_match_history_all` drifted 76->77 rows (one new real match ingested during this session,
+unrelated to this feature -- verified via `git diff --stat` that this branch's commits touch
+only `_classify_positioning_approach()` and `get_coaching_signals()`, zero ingestion-path
+changes). Same precedented pattern as the v3.22/v3.24/v3.30/v3.31 `local_db` re-seeds; re-seeded
+via `eval/run_live_smoke.py --seed`, diff scoped to exactly this one case.
+
+Design: `docs/superpowers/specs/2026-07-22-positioning-approach-signal-design.md`.
+
 ## v3.32 — Repo Maintenance Audit (docs, dead code, comments, org, consistency)
 **No eval-affecting changes — no code logic touched (docstring/comment fixes only), so historical
 49/49, live smoke 33/33, API 7/7 all carry over unchanged from v3.31. Verified the 54 non-DB-dependent
