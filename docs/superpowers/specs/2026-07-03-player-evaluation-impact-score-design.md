@@ -1,6 +1,6 @@
 # Player Evaluation / "Siege Coach Impact Score" Design (Phase 3.5.4)
 
-**Status:** Approved for implementation planning
+**Status:** Shipped in v3.11
 **Context:** Siege Coach closed Phase 3.5.1 (eval expansion) at 49/49 historical + 18/18 live
 smoke (20/20 with `--live`). Of the four remaining Phase 3.5 items (3.5.2 live-data retrieval,
 3.5.3 chat UI, 3.5.4 player evaluation, 3.5.5 replay ingestion), the user chose to close out

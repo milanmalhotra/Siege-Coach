@@ -1,6 +1,6 @@
 # Replay-Derived Coaching Signals — Additive Overlay Design (Phase 3.5.2)
 
-**Status:** Approved for implementation planning
+**Status:** Shipped in v3.14
 
 **Context:** Phase 3.5.2 ("live-data retrieval architecture") was captured in the plan doc as an
 open question about whether/how to add vector retrieval over live-player and replay data, and was

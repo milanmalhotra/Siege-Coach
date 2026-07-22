@@ -1,7 +1,7 @@
 # Encyclopedia Data Migration to r6data API — Design Spec
 
 **Date:** 2026-07-05
-**Status:** Approved (brainstormed with user; Approach A chosen from three candidates)
+**Status:** Shipped in v3.21 (brainstormed with user; Approach A chosen from three candidates)
 **Branch:** `ground-truth-audit` (carries over from the audit session that surfaced this)
 
 ## Problem

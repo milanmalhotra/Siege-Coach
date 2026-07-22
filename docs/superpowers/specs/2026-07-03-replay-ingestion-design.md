@@ -1,6 +1,6 @@
 # Match Replay Ingestion — On-Demand Local Scan Design (Phase 3.5.5)
 
-**Status:** Approved for implementation planning
+**Status:** Shipped in v3.13
 **Context:** Phase 3.5.5 ("match replay ingestion pipeline") was captured as an idea but never
 brainstormed (`siege-coach-plan.md`), and was tightly coupled to two other undecided items: 3.5.2
 (live-data retrieval architecture) and 3.5.3 (chat UI, blocked on a web-vs-installed-app

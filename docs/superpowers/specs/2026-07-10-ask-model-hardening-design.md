@@ -1,6 +1,7 @@
 # ask_model() Hardening — Design (Issue #27)
 
 **Date:** 2026-07-10
+**Status:** Shipped in v3.24
 **Origin:** architecture review 2026-07-10 (`docs/architecture-review-2026-07-10.md`, §3.4),
 filed as GitHub issue #27. Phase A of the review roadmap.
 **Process note:** the user delegated all design decisions for this task ("choose the best

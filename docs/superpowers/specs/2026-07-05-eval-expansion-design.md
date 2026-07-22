@@ -1,7 +1,7 @@
 # Eval Expansion (v3.20) — Design
 
 **Date:** 2026-07-05
-**Status:** Approved design, pending implementation plan
+**Status:** Shipped in v3.20
 **Branch:** `eval-expansion`
 
 ## Problem

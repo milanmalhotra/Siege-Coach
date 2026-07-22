@@ -1,7 +1,7 @@
 # r6-rec-parser Ingestion (Phase 4 / issue #66) — Design
 
 **Date:** 2026-07-20
-**Status:** Approved (design), not yet planned/implemented
+**Status:** Shipped in v3.31
 **Related issues:** #66 (this work), #55 (positions map — separate future sub-project, unblocked
 by this one), #60 (killfeed + scoreboard — separate future sub-project, unblocked by this one),
 #58 (kill undercounting — already fixed independently in v3.30, unrelated root cause; not solved
