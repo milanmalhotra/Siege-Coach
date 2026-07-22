@@ -6,8 +6,8 @@
             "type": "debugpy",
             "request": "launch",
             "module": "uvicorn",
-            "args": ["server:app", "--port", "8000"],
-            "cwd": "${workspaceFolder}/agent",
+            "args": ["siege_coach_backend.server:app", "--port", "8000", "--reload"],
+            "cwd": "${workspaceFolder}",
             "python": "${workspaceFolder}/venv/Scripts/python.exe",
             "console": "integratedTerminal",
             "justMyCode": true
