@@ -1067,6 +1067,149 @@ def _cleanup_coaching_test_rows(conn, match_ids):
     conn.commit()
 
 
+POSITION_USERNAME = "PositionUser"
+
+
+def _insert_rec_parser_match_with_positions(conn, match_id, played_at, map_name, rounds_positions):
+    """rounds_positions: list of {username: {"trace": [...], "yaw": [...]}}, one dict per round
+    index -- rounds_positions[i] becomes raw_response["rounds"][i]["positions"]["players"].
+    Only the "positions" key is populated; everything else in the round dict this feature
+    doesn't read is omitted."""
+    rounds = [
+        {"positions": {"players": [
+            {"username": username, "attribution": "binding",
+             "trace": data["trace"], "yaw": data["yaw"], "death": None}
+            for username, data in round_players.items()
+        ]}}
+        for round_players in rounds_positions
+    ]
+    raw_response = {"matchID": match_id, "rounds": rounds}
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO replay_matches
+            (match_id, played_at, map, mode, rounds_count, raw_response, source)
+        VALUES (%s, %s, %s, 'QuickMatchBomb', %s, %s, 'rec-parser')
+        ON CONFLICT (match_id) DO NOTHING
+        """,
+        (match_id, played_at, map_name, len(rounds), psycopg2.extras.Json(raw_response)),
+    )
+    conn.commit()
+
+
+def _insert_positioning_engagement(
+    conn, match_id, round_number, player_a, player_b, winner, time_in_seconds,
+):
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO replay_engagements
+            (match_id, round_number, player_a, player_b, winner, outcome, time_in_seconds)
+        VALUES (%s, %s, %s, %s, %s, 'shooter_won_no_return_fire', %s)
+        """,
+        (match_id, round_number, player_a, player_b, winner, time_in_seconds),
+    )
+    conn.commit()
+
+
+def _holding_trace():
+    return [(10.0, 0.0, 0.0, 0.0), (9.5, 0.02, 0.01, 0.0)]
+
+
+def _swinging_trace():
+    return [(10.0, 0.0, 0.0, 0.0), (9.5, 3.0, 4.0, 0.0)]
+
+
+def _swinging_yaw():
+    return [(10.0, 0.0), (9.7, 90.0), (9.4, 180.0)]
+
+
+def test_get_coaching_signals_positioning_approach_buckets_hold_vs_swing(db_conn):
+    # MIN_COACHING_ROUNDS gate: 10 throwaway r6data-sourced rounds, unrelated to positioning.
+    round_stat_match_ids = [f"pos-roundstat-{i}" for i in range(10)]
+    pos_match_id = "pos-match-happy"
+    try:
+        for i, mid in enumerate(round_stat_match_ids):
+            _insert_replay_match(db_conn, mid, f"2026-06-{i + 1:02d}", "Bank")
+            _insert_round_stat(db_conn, mid, POSITION_USERNAME, "Attacker", 25.0)
+
+        # 5 "holding" rounds (0-4), 5 "swinging" rounds (5-9), one PositionUser trace per round.
+        rounds_positions = [
+            {POSITION_USERNAME: {"trace": _holding_trace(), "yaw": []}} for _ in range(5)
+        ] + [
+            {POSITION_USERNAME: {"trace": _swinging_trace(), "yaw": _swinging_yaw()}}
+            for _ in range(5)
+        ]
+        _insert_rec_parser_match_with_positions(
+            db_conn, pos_match_id, "2026-06-20T00:00:00Z", "Border", rounds_positions,
+        )
+
+        # Holding: 4 wins, 1 loss -> 80%. Swinging: 1 win, 4 losses -> 20%. (Mirrors the
+        # first_shooter_win_rate happy-path test's asymmetric split for easy verification.)
+        engagements = [
+            (0, POSITION_USERNAME, "Bot1", POSITION_USERNAME),
+            (1, POSITION_USERNAME, "Bot2", POSITION_USERNAME),
+            (2, POSITION_USERNAME, "Bot3", POSITION_USERNAME),
+            (3, POSITION_USERNAME, "Bot4", POSITION_USERNAME),
+            (4, "Bot5", POSITION_USERNAME, "Bot5"),
+            (5, "Bot6", POSITION_USERNAME, "Bot6"),
+            (6, "Bot7", POSITION_USERNAME, "Bot7"),
+            (7, "Bot8", POSITION_USERNAME, "Bot8"),
+            (8, "Bot9", POSITION_USERNAME, "Bot9"),
+            (9, POSITION_USERNAME, "Bot10", POSITION_USERNAME),
+        ]
+        for round_number, player_a, player_b, winner in engagements:
+            _insert_positioning_engagement(
+                db_conn, pos_match_id, round_number, player_a, player_b, winner, 10.0,
+            )
+
+        result = replay_ingest.get_coaching_signals(POSITION_USERNAME)
+
+        assert result["positioning_approach"] == {
+            "holding": {"win_rate": 80.0, "engagements": 5},
+            "swinging": {"win_rate": 20.0, "engagements": 5},
+        }
+    finally:
+        _cleanup_coaching_test_rows(db_conn, round_stat_match_ids + [pos_match_id])
+
+
+def test_get_coaching_signals_positioning_approach_none_below_minimum_engagements(db_conn):
+    round_stat_match_ids = [f"pos-gap-roundstat-{i}" for i in range(10)]
+    pos_match_id = "pos-match-gap"
+    try:
+        for i, mid in enumerate(round_stat_match_ids):
+            _insert_replay_match(db_conn, mid, f"2026-06-{i + 1:02d}", "Bank")
+            _insert_round_stat(db_conn, mid, "GapPositionUser", "Attacker", 25.0)
+
+        # 5 holding rounds meet the minimum, but only 3 swinging rounds -- below
+        # MIN_ENGAGEMENTS_FOR_POSITIONING, so the whole signal must be None.
+        rounds_positions = [
+            {"GapPositionUser": {"trace": _holding_trace(), "yaw": []}} for _ in range(5)
+        ] + [
+            {"GapPositionUser": {"trace": _swinging_trace(), "yaw": _swinging_yaw()}}
+            for _ in range(3)
+        ]
+        _insert_rec_parser_match_with_positions(
+            db_conn, pos_match_id, "2026-06-20T00:00:00Z", "Border", rounds_positions,
+        )
+        for round_number in range(5):
+            _insert_positioning_engagement(
+                db_conn, pos_match_id, round_number,
+                "GapPositionUser", f"Bot{round_number}", "GapPositionUser", 10.0,
+            )
+        for round_number in range(5, 8):
+            _insert_positioning_engagement(
+                db_conn, pos_match_id, round_number,
+                f"Bot{round_number}", "GapPositionUser", f"Bot{round_number}", 10.0,
+            )
+
+        result = replay_ingest.get_coaching_signals("GapPositionUser")
+
+        assert result["positioning_approach"] is None
+    finally:
+        _cleanup_coaching_test_rows(db_conn, round_stat_match_ids + [pos_match_id])
+
+
 def test_get_coaching_signals_returns_none_below_minimum_total_rounds(db_conn):
     match_ids = ["coach-sparse-1", "coach-sparse-2", "coach-sparse-3"]
     try:
@@ -1119,6 +1262,9 @@ def test_get_coaching_signals_full_happy_path_all_signals_present(db_conn):
             "not_first_shooter": {"win_rate": 20.0, "engagements": 5},
         }
         assert result["weakest_map"] == {"map": "Bank", "accuracy": 10.0, "rounds": 3}
+        # Regression guard: this test's engagements are on r6data-sourced matches (no
+        # raw_response positions data) -- they must not contribute to positioning_approach.
+        assert result["positioning_approach"] is None
     finally:
         _cleanup_coaching_test_rows(db_conn, match_ids)
 
