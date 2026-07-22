@@ -7,7 +7,7 @@ Modes:
 
 Usage after loading data:
   1. python eval/run_eval.py --seed   # fill in expected_answer for all cases
-  2. python eval/run_eval.py          # score the agent (once agent.py is implemented)
+  2. python eval/run_eval.py          # score the agent
 """
 
 import json

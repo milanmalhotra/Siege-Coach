@@ -498,8 +498,9 @@ def _extract_parser_version(response: dict) -> Optional[str]:
 def _insert_derived_rows(cur, match_id: str, response: dict) -> int:
     """Derives and inserts round stats + engagements for every round in response. Returns the
     number of replay_operator_round_stats rows inserted. Runs inside the caller's transaction
-    and raises on failure -- callers own commit/rollback. Shared by _ingest_one_folder() and
-    rederive_stored_matches() so ingestion and re-derivation can never drift apart."""
+    and raises on failure -- callers own commit/rollback. Used by rederive_stored_matches() for
+    legacy r6data-sourced matches (source == 'r6data'); current ingestion via
+    _ingest_one_folder() uses _insert_derived_rows_local() instead."""
     inserted = 0
     for round_number, round_data in enumerate(response["rounds"]):
         for row in derive_operator_round_stats(round_data):
