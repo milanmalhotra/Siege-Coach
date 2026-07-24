@@ -5,10 +5,12 @@
   align-items: center;
   justify-content: center;
   background: var(--bg);
+  padding: 16px;
 }
 
 .welcome-card {
-  width: 460px;
+  width: 100%;
+  max-width: 460px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -54,8 +56,7 @@
 
 .tagline {
   margin: 0;
-  font-family: 'Inter', sans-serif;
-  font-size: 14px;
+  font-size: var(--font-size-md);
   color: var(--text-dim);
 }
 
@@ -66,7 +67,7 @@
 }
 
 .field-label {
-  font-size: 13px;
+  font-size: var(--font-size-base);
   font-weight: 600;
   letter-spacing: 1.5px;
   color: var(--text-dim);
@@ -78,14 +79,13 @@
   border: 1px solid var(--border);
   border-radius: 4px;
   padding: 14px 12px;
-  font-family: 'Inter', sans-serif;
-  font-size: 14px;
+  font-size: var(--font-size-md);
   color: var(--text);
 }
 
 .field.mono {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 13px;
+  font-size: var(--font-size-base);
 }
 
 .field::placeholder {
@@ -97,8 +97,7 @@
 }
 
 .error-text {
-  font-family: 'Inter', sans-serif;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--error);
 }
 
@@ -120,6 +119,19 @@
   opacity: 0.6;
 }
 
+.btn-secondary {
+  width: 100%;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  letter-spacing: 1px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
 .scanning {
   display: flex;
   flex-direction: column;
@@ -127,7 +139,7 @@
 }
 
 .scanning-label {
-  font-size: 13px;
+  font-size: var(--font-size-base);
   font-weight: 600;
   letter-spacing: 1.5px;
   color: var(--text);
@@ -167,7 +179,7 @@
 
 .scanning-count {
   font-family: 'JetBrains Mono', monospace;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-dim);
 }
 
@@ -177,6 +189,13 @@
   display: flex;
   flex-direction: column;
   background: var(--bg);
+}
+
+.app-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .topbar {
@@ -229,7 +248,7 @@
   cursor: pointer;
   border-radius: 4px;
   padding: 4px 10px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   letter-spacing: 1px;
   color: var(--text-dim);
@@ -274,7 +293,8 @@
 }
 
 .prompt-box-lg {
-  width: 720px;
+  width: 100%;
+  max-width: 720px;
   height: 60px;
 }
 
@@ -283,8 +303,7 @@
   height: 100%;
   background: transparent;
   border: none;
-  font-family: 'Inter', sans-serif;
-  font-size: 14px;
+  font-size: var(--font-size-md);
   color: var(--text);
 }
 
@@ -320,8 +339,7 @@
   border: 1px solid var(--border);
   border-radius: 16px;
   padding: 8px 14px;
-  font-family: 'Inter', sans-serif;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-dim);
   cursor: pointer;
 }
@@ -337,8 +355,9 @@
 }
 
 .chat-column {
-  width: 620px;
-  flex: 0 0 auto;
+  flex: 1 1 620px;
+  max-width: 620px;
+  min-width: 280px;
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -376,8 +395,7 @@
   max-width: 452px;
   border-radius: 6px;
   padding: 16px 12px;
-  font-family: 'Inter', sans-serif;
-  font-size: 14px;
+  font-size: var(--font-size-md);
   line-height: 1.5;
 }
 
@@ -408,6 +426,7 @@
 
 .viz-panel {
   flex: 1;
+  min-width: 240px;
   overflow-y: auto;
   padding: 20px 24px;
 }
@@ -418,13 +437,13 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  font-size: 13px;
+  font-size: var(--font-size-base);
   font-weight: 600;
   color: var(--text-dim);
 }
 
 .viz-header {
-  font-size: 13px;
+  font-size: var(--font-size-base);
   font-weight: 600;
   letter-spacing: 1.2px;
   color: var(--text-dim);
@@ -449,7 +468,7 @@
 }
 
 .card-title {
-  font-size: 13px;
+  font-size: var(--font-size-base);
   font-weight: 600;
   letter-spacing: 1.2px;
   color: var(--text-dim);
@@ -461,7 +480,7 @@
 .data-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
 }
 
 .data-table th {
@@ -478,17 +497,73 @@
 }
 
 /* Viz redesign cards */
-.tile-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; }
-.tile { background: var(--inset); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; }
-.tile-label { margin: 0; font-size: 10px; letter-spacing: 0.08em; color: var(--text-dim); text-transform: uppercase; }
-.tile-value { margin: 4px 0 0; font-size: 22px; font-weight: 700; }
-.tile-good { color: var(--good); }
-.tile-bad { color: var(--error); }
+.tile-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 8px;
+}
 
-.rank-card { padding: 6px 2px; }
-.rank-tier { margin: 0; font-size: 26px; font-weight: 700; color: var(--accent); }
-.rank-points { margin: 2px 0 0; font-size: 14px; }
-.rank-sub { margin: 6px 0 0; font-size: 11px; color: var(--text-dim); }
+.tile {
+  background: var(--inset);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
 
-.feed-list { margin: 0; padding-left: 20px; max-height: 240px; overflow-y: auto; font-size: 12px; }
-.feed-item { padding: 3px 0; color: var(--text-dim); }
+.tile-label {
+  margin: 0;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+  text-transform: uppercase;
+}
+
+.tile-value {
+  margin: 4px 0 0;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.tile-good {
+  color: var(--good);
+}
+
+.tile-bad {
+  color: var(--error);
+}
+
+.rank-card {
+  padding: 6px 2px;
+}
+
+.rank-tier {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.rank-points {
+  margin: 2px 0 0;
+  font-size: var(--font-size-md);
+}
+
+.rank-sub {
+  margin: 6px 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--text-dim);
+  text-transform: uppercase;
+}
+
+.feed-list {
+  margin: 0;
+  padding-left: 20px;
+  max-height: 240px;
+  overflow-y: auto;
+  font-size: var(--font-size-sm);
+}
+
+.feed-item {
+  padding: 3px 0;
+  color: var(--text-dim);
+}

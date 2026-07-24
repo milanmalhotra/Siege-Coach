@@ -8,16 +8,36 @@
   --bg: #121417; --panel: #1b1f24; --inset: #14171b; --border: #2a3038;
   --text: #e8eaed; --text-dim: #9aa3ad;
   --accent: #f2a33c; --accent-contrast: #121417;
-  --error: #e5484d; --good: #46a758; --chart-2: #5b8db8;
+  /* #f15258, not the original #e5484d: at 12px on --panel that was ~4.2:1, below AA's 4.5:1
+     small-text minimum -- lightened just enough to clear it (~4.9:1). */
+  --error: #f15258; --good: #46a758; --chart-2: #5b8db8;
   --bubble-user: #2e2517; --bubble-user-border: #4d3d21;
 }
 
 :root[data-theme='light'] {
   --bg: #ffffff; --panel: #f7f8fa; --inset: #ffffff; --border: #e3e6ea;
   --text: #1a1d21; --text-dim: #5c6672;
-  --accent: #d97e06; --accent-contrast: #121417;
+  /* #c17405, not the original #d97e06: on white that was ~3.0:1 -- right at AA's large-text
+     floor with no margin (greeting name/rank tier/radar total are all large-text-sized, so this
+     wasn't a live failure, but had zero room for error). Darkened for headroom (~3.7:1). */
+  --accent: #c17405; --accent-contrast: #121417;
   --error: #c93438; --good: #2f8a44; --chart-2: #3f6e99;
   --bubble-user: #fbf3e6; --bubble-user-border: #ebd9bc;
+}
+
+:root {
+  /* The sizes that actually recur across app.css (11-14px); everything else is a genuine
+     one-off and doesn't need a token. */
+  --font-size-xs: 11px;
+  --font-size-sm: 12px;
+  --font-size-base: 13px;
+  --font-size-md: 14px;
+
+  /* Single source of truth for the two non-default font stacks, so echartsOptions.js (via
+     EChart.jsx's cssVar palette bridge) never needs to hardcode font names that duplicate
+     .rajdhani/.mono below. */
+  --font-heading: 'Rajdhani', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
 }
 
 * { box-sizing: border-box; }
@@ -26,8 +46,8 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: 'Inter', sans-serif;
-  font-size: 14px;
+  font-size: var(--font-size-md);
 }
-.rajdhani { font-family: 'Rajdhani', sans-serif; text-transform: uppercase; }
-.mono { font-family: 'JetBrains Mono', monospace; }
+.rajdhani { font-family: var(--font-heading); text-transform: uppercase; }
+.mono { font-family: var(--font-mono); }
 input, button { font: inherit; color: inherit; }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { answerToVizSpec } from './vizspec.js'
+import { answerToVizSpec, findLatestVizSpec } from './vizspec.js'
 
 const flatScore = {
   operator: 'Ace', side: 'Attacker', total: 72.5, low_sample: false,
@@ -62,5 +62,45 @@ describe('answerToVizSpec', () => {
 
   it('returns null for empty rows with no scores', () => {
     expect(answerToVizSpec('q', { rows: [], error: null, source: 'sql' })).toBeNull()
+  })
+})
+
+describe('findLatestVizSpec', () => {
+  const vizWorthyRows = [
+    { operator: 'Mute', win_rate: 41 }, { operator: 'Ace', win_rate: 61 }, { operator: 'Thorn', win_rate: 58 },
+  ]
+  const vizWorthy = { question: 'win rates?', result: { rows: vizWorthyRows, error: null, source: 'sql' } }
+  const notVizWorthy = { question: 'anything', result: { rows: [], error: null, source: 'sql' } }
+  const noResultYet = { question: 'pending', result: null }
+
+  it('walks backward past non-qualifying messages to find an older viz-worthy one', () => {
+    const spec = findLatestVizSpec([vizWorthy, notVizWorthy, noResultYet])
+    expect(spec).not.toBeNull()
+    expect(spec.cards.some((c) => c.kind === 'bars')).toBe(true)
+  })
+
+  it('finds a viz-worthy message even when it is not the last one', () => {
+    const spec = findLatestVizSpec([notVizWorthy, vizWorthy])
+    expect(spec).not.toBeNull()
+    expect(spec.cards.some((c) => c.kind === 'bars')).toBe(true)
+  })
+
+  it('returns null when no message has a viz-worthy result', () => {
+    expect(findLatestVizSpec([notVizWorthy, noResultYet])).toBeNull()
+  })
+
+  it('returns null for an empty message list', () => {
+    expect(findLatestVizSpec([])).toBeNull()
+  })
+
+  it('stops at the first hit without evaluating older messages', () => {
+    const poison = {
+      question: 'q',
+      result: { get rows() { throw new Error('should not be evaluated') }, error: null, source: 'sql' },
+    }
+    // poison is older (index 0); vizWorthy is newest (index 1) -- the loop must return at
+    // vizWorthy without ever reading poison.result.rows.
+    const spec = findLatestVizSpec([poison, vizWorthy])
+    expect(spec).not.toBeNull()
   })
 })

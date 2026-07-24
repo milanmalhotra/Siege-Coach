@@ -13,6 +13,7 @@ export default function EChart({ card }) {
     text: cssVar('--text'), textDim: cssVar('--text-dim'), border: cssVar('--border'),
     accent: cssVar('--accent'), chart2: cssVar('--chart-2'), good: cssVar('--good'),
     bad: cssVar('--error'), panel: cssVar('--panel'),
+    fontHeading: cssVar('--font-heading'), fontMono: cssVar('--font-mono'),
   }
   return (
     <ReactECharts

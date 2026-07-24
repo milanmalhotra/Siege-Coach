@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { postSetup, getIngestStatus } from '../api.js'
+import { nextPollState } from '../pollState.js'
 
 const POLL_MS = 750
 
@@ -7,21 +8,67 @@ export default function WelcomeCard({ defaults, onStarted }) {
   const [gamertag, setGamertag] = useState(defaults?.gamertag ?? '')
   const [replayDir, setReplayDir] = useState(defaults?.replayDir ?? '')
   const [errors, setErrors] = useState({ gamertag: null, replay_dir: null })
-  const [phase, setPhase] = useState('idle') // 'idle' | 'submitting' | 'scanning'
+  const [phase, setPhase] = useState('idle') // 'idle' | 'submitting' | 'scanning' | 'scan_error'
   const [scan, setScan] = useState(null)
-  const pollRef = useRef(null)
-  const finishedRef = useRef(false)
+  const [startedProfile, setStartedProfile] = useState(null)
 
+  // Always call the latest onStarted without making it an effect dependency -- App.jsx doesn't
+  // memoize the callback it passes down, so including it directly in the deps array below would
+  // restart polling on any unrelated App re-render.
+  const onStartedRef = useRef(onStarted)
   useEffect(() => {
-    // Reset on (re)mount: StrictMode's dev-only mount→cleanup→mount cycle runs the
-    // cleanup below on the SAME fiber (refs persist), which would otherwise leave
-    // finishedRef permanently true and make every poll tick bail forever.
-    finishedRef.current = false
-    return () => {
-      finishedRef.current = true
-      clearInterval(pollRef.current)
+    onStartedRef.current = onStarted
+  })
+
+  // Polling lives entirely in this effect, keyed on phase -- React owns the lifecycle via its
+  // own cleanup, so there's no persistent ref surviving across StrictMode's dev-only
+  // mount->cleanup->mount cycle to special-case: each effect run gets its own local `cancelled`
+  // flag, and cleanup (phase changing away from 'scanning', or unmount) sets it. A
+  // self-rescheduling setTimeout chain (poll -> await -> schedule next), not setInterval, so a
+  // slow response can never overlap with the next tick and resolve out of order (which could
+  // otherwise make the progress bar briefly jump backwards). The actual continue/finish/error
+  // decision is nextPollState() (pollState.js) -- a pure function, unit tested independently of
+  // this setTimeout/DOM orchestration.
+  useEffect(() => {
+    if (phase !== 'scanning' || !startedProfile) return
+
+    let cancelled = false
+    let timeoutId
+    let failureCount = 0
+
+    function scheduleNextPoll() {
+      timeoutId = setTimeout(async () => {
+        if (cancelled) return
+        let decision
+        try {
+          const status = await getIngestStatus()
+          if (cancelled) return
+          setScan(status)
+          decision = nextPollState(failureCount, { type: 'success', status })
+        } catch {
+          decision = nextPollState(failureCount, { type: 'failure' })
+        }
+        failureCount = decision.failureCount
+
+        if (decision.action === 'finish') {
+          onStartedRef.current(startedProfile)
+          return
+        }
+        if (decision.action === 'error') {
+          setPhase('scan_error')
+          return
+        }
+        scheduleNextPoll()
+      }, POLL_MS)
     }
-  }, [])
+
+    scheduleNextPoll()
+
+    return () => {
+      cancelled = true
+      clearTimeout(timeoutId)
+    }
+  }, [phase, startedProfile])
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -35,25 +82,17 @@ export default function WelcomeCard({ defaults, onStarted }) {
         return
       }
       setErrors({ gamertag: null, replay_dir: null })
+      setStartedProfile({ gamertag: gamertag.trim(), replayDir: replayDir.trim() })
       setPhase('scanning')
-      pollRef.current = setInterval(async () => {
-        try {
-          const status = await getIngestStatus()
-          if (finishedRef.current) return
-          setScan(status)
-          if (status.state === 'done' || status.state === 'error') {
-            finishedRef.current = true
-            clearInterval(pollRef.current)
-            onStarted({ gamertag: gamertag.trim(), replayDir: replayDir.trim() })
-          }
-        } catch {
-          return
-        }
-      }, POLL_MS)
     } catch {
       setErrors({ gamertag: null, replay_dir: 'Could not reach the Siege Coach server.' })
       setPhase('idle')
     }
+  }
+
+  function handleCancelScan() {
+    setScan(null)
+    setPhase('idle')
   }
 
   const pct = scan && scan.matches_total > 0
@@ -72,7 +111,16 @@ export default function WelcomeCard({ defaults, onStarted }) {
           <p className="tagline">Your personal Rainbow Six Siege analytics coach</p>
         </div>
 
-        {phase !== 'scanning' ? (
+        {phase === 'scan_error' ? (
+          <div className="scanning">
+            <span className="rajdhani scanning-label" role="status">
+              Lost connection to the Siege Coach server. The scan may still be running.
+            </span>
+            <button type="button" className="rajdhani btn-secondary" onClick={handleCancelScan}>
+              Back
+            </button>
+          </div>
+        ) : phase !== 'scanning' ? (
           <>
             <label className="input-group">
               <span className="rajdhani field-label">Gamertag</span>
@@ -101,17 +149,26 @@ export default function WelcomeCard({ defaults, onStarted }) {
         ) : (
           <div className="scanning">
             <span className="rajdhani scanning-label">Scanning replays…</span>
-            <div className="progress-track">
+            <div
+              className="progress-track"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={pct === null ? undefined : pct}
+            >
               <div
                 className={pct === null ? 'progress-fill indeterminate' : 'progress-fill'}
                 style={pct === null ? undefined : { width: `${pct}%` }}
               />
             </div>
-            <span className="mono scanning-count">
+            <span className="mono scanning-count" role="status">
               {scan
                 ? `${scan.rounds_ingested} rounds ingested · match ${scan.matches_done} of ${scan.matches_total}`
                 : 'Starting…'}
             </span>
+            <button type="button" className="rajdhani btn-secondary" onClick={handleCancelScan}>
+              Cancel
+            </button>
           </div>
         )}
       </form>

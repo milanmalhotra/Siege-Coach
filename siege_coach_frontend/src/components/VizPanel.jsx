@@ -4,7 +4,7 @@ import RankCard from './charts/RankCard.jsx'
 import FeedList from './charts/FeedList.jsx'
 import DataTable from './charts/DataTable.jsx'
 
-const RENDERERS = {
+export const RENDERERS = {
   radar: EChart,
   bars: EChart,
   line: EChart,

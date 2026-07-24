@@ -36,6 +36,20 @@ function evaluationCards(scores) {
   return cards
 }
 
+// Finds the most recent message with a viz-worthy spec. A plain loop that returns on the first
+// hit, walking newest-first, rather than mapping answerToVizSpec over every message and
+// filtering afterward -- that would recompute a spec for every past message on every render,
+// wasted work that grows with conversation length.
+export function findLatestVizSpec(messages) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (!m.result) continue
+    const spec = answerToVizSpec(m.question, m.result)
+    if (spec) return spec
+  }
+  return null
+}
+
 export function answerToVizSpec(question, result) {
   if (result.error || result.source === 'out_of_scope') return null
 

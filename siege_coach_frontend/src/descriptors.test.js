@@ -27,15 +27,17 @@ describe('live:stats', () => {
     const ranks = cards.filter((c) => c.kind === 'rank')
     expect(ranks).toHaveLength(2)
     expect(ranks[0]).toMatchObject({
-      kind: 'rank', title: 'RANKED', tier: 'Platinum 5', points: '3,041 RP',
-      sub: 'MAX: PLATINUM 4 · 3,175 RP',
+      // Uppercase display is applied by CSS (.rajdhani / .rank-sub's text-transform), not baked
+      // into the data -- these fields keep their natural case.
+      kind: 'rank', title: 'ranked', tier: 'Platinum 5', points: '3,041 RP',
+      sub: 'MAX: Platinum 4 · 3,175 RP',
     })
     expect(ranks[1].tier).toBe('Copper 3')
   })
   it('emits a tiles row per board with K/D and W/L tones', () => {
     const cards = structuredCards('rank?', live('stats', rows))
     const tiles = cards.filter((c) => c.kind === 'tiles')
-    expect(tiles[0].title).toBe('RANKED')
+    expect(tiles[0].title).toBe('ranked')
     expect(tiles[0].tiles).toEqual([
       { label: 'K/D', value: '1.05', tone: undefined },
       { label: 'KILLS', value: '130', tone: undefined },
@@ -156,8 +158,12 @@ describe('live:operator_stats', () => {
 })
 
 describe('live:season_history', () => {
+  // Trimmed to 13 significant digits -- the full 17-digit value a real API might send loses
+  // precision as a JS number literal (eslint's no-loss-of-precision), and this fixture doesn't
+  // need more precision than that to exercise the 2-decimal table rounding below.
+  const DAYBREAK_KD = 1.209631728845
   const rows = [
-    { season: 30, season_name: 'Daybreak', playlist: 'ranked', matches_played: 91, matches_won: 54, matches_lost: 37, kd_ratio: 1.2096317288453257, rank_points: 3600, max_rank_points: 3903 },
+    { season: 30, season_name: 'Daybreak', playlist: 'ranked', matches_played: 91, matches_won: 54, matches_lost: 37, kd_ratio: DAYBREAK_KD, rank_points: 3600, max_rank_points: 3903 },
     { season: 29, season_name: 'Prep Phase', playlist: 'ranked', matches_played: 13, matches_won: 6, matches_lost: 7, kd_ratio: 1.02, rank_points: 1500, max_rank_points: 1625 },
   ]
   const result = { source: 'live', rows, error: null, live_meta: { stat_type: 'season_history' } }
@@ -167,7 +173,7 @@ describe('live:season_history', () => {
     const line = cards.find((c) => c.kind === 'line')
     expect(line.x).toEqual(['Prep Phase', 'Daybreak'])
     expect(line.series).toEqual([
-      { name: 'K/D', values: [1.02, 1.2096317288453257] },
+      { name: 'K/D', values: [1.02, DAYBREAK_KD] },
       { name: 'RP', values: [1500, 3600] },
     ])
     const table = cards.find((c) => c.kind === 'table')
@@ -177,10 +183,10 @@ describe('live:season_history', () => {
   it('rounds kd_ratio to 2 decimals in the table without touching the line series', () => {
     const cards = structuredCards('am I improving?', result)
     const line = cards.find((c) => c.kind === 'line')
-    expect(line.series[0].values).toEqual([1.02, 1.2096317288453257])
+    expect(line.series[0].values).toEqual([1.02, DAYBREAK_KD])
     const table = cards.find((c) => c.kind === 'table')
     // rows are in the same (sorted-ascending-by-season) order as the line's x axis:
-    // index 0 = Prep Phase (kd_ratio 1.02), index 1 = Daybreak (kd_ratio 1.2096317288453257 -> '1.21')
+    // index 0 = Prep Phase (kd_ratio 1.02), index 1 = Daybreak (kd_ratio DAYBREAK_KD -> '1.21')
     expect(table.rows[1][2]).toBe('1.21')
     expect(table.rows[0][2]).toBe('1.02')
   })
@@ -229,7 +235,7 @@ describe('replay_match_detail', () => {
     const cards = structuredCards('how did I do?', result)
     const headline = cards[0]
     expect(headline.kind).toBe('tiles')
-    expect(headline.title).toBe('BORDER · QUICKMATCHBOMB')
+    expect(headline.title).toBe('Border · QuickMatchBomb')
     expect(headline.tiles).toEqual([
       { label: 'FINAL', value: '3–0', tone: undefined },
       { label: 'K/D', value: '1/1', tone: undefined },
