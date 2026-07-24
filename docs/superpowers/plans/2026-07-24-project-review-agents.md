@@ -842,18 +842,20 @@ with the other reviewers) since it does open-ended web research and can take a w
 
 3. **Format as one markdown document:**
    - Title: `# Domain & Eval Coverage Review — <today's date>`
-   - The agent's full response verbatim (its phase-by-phase `## Findings` breakdown and
-     `### Overall assessment`), demoted by one heading level so it nests under the note's own
-     top-level title instead of colliding with it.
+   - The agent's full response verbatim, with every heading demoted by exactly one level so it
+     nests under the note's own top-level title instead of colliding with it: `## Findings` →
+     `### Findings`, each `### Phase N: ...` → `#### Phase N: ...`, and `### Overall assessment`
+     → `#### Overall assessment`. Demote every nested heading, not just the outermost one — a
+     literal reading of "demoted by one level" applied only to the outer `## Findings` wrapper
+     would leave the phase subheadings at the same depth as `### Findings` instead of nested
+     under it.
    - A closing line reminding the reader this is report-only: no fixes were applied and no
      GitHub issues were filed automatically — triage findings into issues manually.
 
 4. **Save the note.** Use `mcp__obsidian__vault_write` to write the document to path
    `Project Reviews/YYYY-MM-DD-domain-eval-review.md` (today's date) in the vault. If the write
-   fails because the `Project Reviews/` folder doesn't exist yet, retry by writing the same path
-   again — Obsidian's REST API creates missing parent folders on write; if it still fails, create
-   the folder explicitly first via whatever Obsidian vault tool supports folder creation, then
-   retry the write.
+   fails because the `Project Reviews/` folder doesn't exist yet, create the folder explicitly
+   first via whatever Obsidian vault tool supports folder creation, then write again.
 
 5. **Report back to the user**: confirm the note was saved (give the path), and briefly state how
    many Critical/High findings were surfaced, so they know whether to read it right away or at
@@ -861,6 +863,9 @@ with the other reviewers) since it does open-ended web research and can take a w
 
 ## Common mistakes
 
+- Demoting only the outermost `## Findings` heading and leaving nested `### Phase N: ...`/
+  `### Overall assessment` headings at their original level — every nested heading must drop by
+  the same one level, not just the wrapper.
 - Also launching `backend-reviewer`/`frontend-reviewer`/`repo-hygiene-reviewer` here — this skill
   is deliberately single-agent; use the other two skills for those.
 - Filing GitHub issues or editing `eval/cases.json`/`eval/live_cases.json` based on findings —
