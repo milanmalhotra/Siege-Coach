@@ -1,5 +1,53 @@
 # Changelog
 
+## v3.35 — Repo Hygiene Review Fixes (Issues #93–#96)
+**Historical eval 49/49 (100%), live smoke 33/33 (100%), 320/320 pytest — no regressions.**
+
+### What shipped
+Worked through every actionable finding from the 2026-07-24 repo-hygiene review (saved to
+Obsidian, filed as GitHub issues #93–#96), highest severity first. Two of the review's findings
+(`border-match-walkthrough.md` at the repo root, and the stale `docs/superpowers/plans/...`
+implementation plan) had already been cleaned up by the same-day docs-hygiene migration
+(commit `a60e6e5`) and needed no further action.
+
+**README overhaul (#94, the review's one High finding):** the README documented only the v1-v2.2
+text-to-SQL baseline (3/5 to 18/20 eval scores) and never mentioned the FastAPI backend, React
+chat UI, live r6data integration, Impact Score evaluation, or local replay ingestion that make up
+most of the current system. Rewritten to reflect the actual architecture, current eval scores,
+setup instructions for both backend and frontend, and a real example transcript (captured by
+actually running the CLI, not hand-written). Also fixed: the two placeholder Kaggle attribution
+links now point at the real dataset pages
+([encyclopedia](https://www.kaggle.com/datasets/ektarr/rainbow-six-siege-encyclopedia),
+[S5 ranked](https://www.kaggle.com/datasets/maxcobra/rainbow-six-siege-s5-ranked-dataset)), and
+CLAUDE.md's file map no longer claims the README is "Phase 4, not yet started."
+
+**`requirements.txt`'s unresolvable sibling dependency (#95):** `-e ../r6-rec-parser` broke
+`pip install -r requirements.txt` for anyone who clones only this repo (r6-rec-parser is a
+private companion project). Commented out the line with an explanation. That alone wasn't
+sufficient, though — `rec_parser_client.py` imported `recparser` at module level, and
+`server.py`/`cli.py` import that chain eagerly at startup, so the *entire app* would fail to
+start without it installed, not just the replay features. Made the `recparser` import lazy
+(inside each function instead of at module load), preserving the "single door" pattern the
+module already documented. Caught a follow-on bug while fixing this: the first attempt put the
+lazy import inside the same `try` block as the parse call, so a missing-package `ImportError`
+left `StreamError` unbound and raised `UnboundLocalError` instead of the intended
+`RecParserError` — split into two `try` blocks (import, then parse) to fix. Updated
+`test_parse_match_local_wraps_import_error` to simulate the missing dependency via
+`sys.modules`-patching instead of patching a module-level name that no longer exists.
+
+**Housekeeping (#96):** added `.pytest_cache/` to `.gitignore` (was excluded only by accident —
+never `git add`-ed). Added a retroactive CHANGELOG entry (see v3.33.5 below) for the
+project-review-agents feature (4 reviewer subagents + 3 skills), which shipped between v3.33 and
+the docs-hygiene migration but was never logged.
+
+**Added (#93):** MIT `LICENSE` at the repo root, covering the code — distinct from the CC BY-SA
+4.0 terms that apply only to the Kaggle CSV data.
+
+### Verified, not just claimed
+Full pytest suite re-run after the `rec_parser_client.py` fix (320/320, including the updated
+test), then both eval suites re-run at the end: 49/49 historical, 33/33 live smoke. Frontend
+wasn't touched this sweep, so vitest/lint weren't re-run.
+
 ## v3.34 — Backend+Frontend Review Fixes (Issues #71–#92)
 **Historical eval 49/49 (100%), live smoke 33/33 (100%, genuinely this time — see below),
 320/320 pytest, 83/83 vitest with a clean new `npm run lint` — no regressions.**
@@ -107,6 +155,26 @@ Every fix above was tested individually as it landed (unit tests updated/added p
 `db/schema.sql`/`setup_agent_role.py` actually re-applied against the local dev DB, not just
 edited), then the full suite re-run clean at the end: 49/49 historical, 33/33 live smoke,
 320/320 pytest, 83/83 vitest, 0 lint problems.
+
+## v3.33.5 — Project Review Agents & Skills (retroactive entry, Issue #96)
+**Documentation-only entry, added retroactively during the 2026-07-24 repo-hygiene-review sweep
+— this feature shipped between v3.33 and the docs-hygiene migration but was never logged here.**
+
+### What shipped
+4 principal/staff-level review subagents and 3 slash-command skills that wrap them (commits
+`e8f9134`–`2cf0896`): `backend-reviewer`, `frontend-reviewer`, `domain-eval-reviewer`, and
+`repo-hygiene-reviewer` (`.claude/agents/*.md`), plus `/backend-frontend-review`,
+`/domain-eval-review`, and `/repo-hygiene-review` (`.claude/skills/*/SKILL.md`) — each fans out
+its subagent(s) and saves the findings to an Obsidian note under `Project Reviews/`. Split into 3
+independent skills (rather than one do-everything review skill) so backend/frontend, eval
+coverage, and repo hygiene audits can each be run on their own cadence. This is the tooling that
+produced both the 2026-07-24 backend+frontend review (fixed in v3.34) and the 2026-07-24
+repo-hygiene review (fixed in v3.35).
+
+### Verified, not just claimed
+No code paths changed — all 4 agent definitions and all 3 skills were confirmed present and
+already in active use (this very entry, and v3.34's fixes, came from running them) before writing
+this entry.
 
 ## v3.33 — Positioning Approach Coaching Signal (Issue #68)
 **Historical eval 49/49 (100%), live smoke 33/33 (100%, after an unrelated live-match-history

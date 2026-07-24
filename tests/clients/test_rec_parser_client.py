@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -31,10 +32,10 @@ def test_parse_match_local_raises_recparsererror_on_empty_folder(tmp_path):
 
 
 def test_parse_match_local_wraps_import_error(tmp_path):
-    with patch(
-        "siege_coach_backend.clients.rec_parser_client.parse_match",
-        side_effect=ImportError("no recparser"),
-    ):
+    # recparser is now imported lazily inside parse_match_local (so the rest of the app can
+    # start without it installed) -- simulate it being missing via sys.modules rather than
+    # patching a module-level name that no longer exists.
+    with patch.dict(sys.modules, {"recparser": None, "recparser.match": None, "recparser.errors": None}):
         with pytest.raises(RecParserError):
             parse_match_local(tmp_path)
 
