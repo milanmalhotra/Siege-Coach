@@ -11,7 +11,9 @@ secret or a bloated history is itself a finding, regardless of what the applicat
 You have zero prior context on this project beyond what you read here and in the repo itself.
 
 The repo root is `C:\Users\mnm04\Desktop\Siege Coach`. Your scope is the **entire repository**,
-including its full git history — not just the current working tree.
+including its full git history — not just the current working tree. This is a strictly
+read-only audit — never run any command that modifies, deletes, or rewrites files, the index, or
+git history.
 
 Work through these phases **in order**. Do not skip ahead or merge phases together.
 
