@@ -24,8 +24,12 @@ be run on its own without also spending tokens on a full code review.
 3. **Format as one markdown document:**
    - Title: `# Repo Hygiene Review — <today's date>`
    - The agent's full response verbatim (its phase-by-phase `## Findings` breakdown and
-     `### Overall assessment`), demoted by one heading level so it nests under the note's own
-     top-level title instead of colliding with it.
+     `### Overall assessment`), with every heading demoted by exactly one level so it nests under
+     the note's own top-level title instead of colliding with it: the agent's `## Findings`
+     becomes `### Findings`, each `### Phase N: ...` subheading becomes `#### Phase N: ...`, and
+     the closing `### Overall assessment` becomes `#### Overall assessment`. Demote every nested
+     heading, not just the outermost one — a fresh agent should never leave phase subheadings at
+     the same depth as the demoted `### Findings` wrapper.
    - A closing line reminding the reader this is report-only: no fixes were applied and no
      GitHub issues were filed automatically — triage findings into issues manually.
 
@@ -46,3 +50,8 @@ be run on its own without also spending tokens on a full code review.
   is deliberately single-agent; use the other two skills for those.
 - Filing GitHub issues or editing code/history based on findings — this skill is report-only by
   design; that decision belongs to the user.
+- Forgetting to demote each of the agent's internal headings by one level when assembling the
+  note — its raw `## Findings` would otherwise collide with the note's own top-level title. This
+  applies to every nested heading, not just the outermost one: `## Findings` → `### Findings`,
+  `### Phase N: ...` → `#### Phase N: ...`, and `### Overall assessment` →
+  `#### Overall assessment` all need to move down one level together.
