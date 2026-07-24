@@ -16,9 +16,12 @@ from siege_coach_backend.agents.sql import (
 from siege_coach_backend.agents.evaluation_flow import answer_evaluation
 from siege_coach_backend.agents.live import answer_live
 from siege_coach_backend.agents.match_detail import answer_match_history
+from siege_coach_backend.agents.coaching_signal import answer_coaching_signal
 from siege_coach_backend.agents.narration import _attach_narration
 
 logger = logging.getLogger(__name__)
+
+COACHING_SIGNAL_STAT_TYPES = {"weakest_map", "first_shooter_win_rate", "positioning_approach"}
 
 FOLLOWUP_RESOLUTION_SYSTEM_PROMPT = """You rewrite a follow-up question into a fully
 self-contained standalone question, using the given conversation history for context. Carry
@@ -63,7 +66,8 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
     error is None on success, a string on failure after all retries are exhausted.
     retries is the number of retry attempts used (0 = succeeded on the first try).
     source is "sql" (default, historical dataset), "live" (a specific player's live stats),
-    "replay_match_history" (locally ingested replay data), or "out_of_scope".
+    "replay_match_history" (locally ingested replay data), "replay_coaching_signal" (weakest
+    map / gunfight win rate / positioning approach, also locally ingested), or "out_of_scope".
     live_meta is only present when source == "live".
     narration is only present on sql/live results that returned rows without an error:
     a 1-3 sentence coach-voice prose answer, or None when narration failed (consumers
@@ -110,6 +114,18 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
                                  fetch_ms=fetch_ms,
                                  total_ms=round((time.monotonic() - start) * 1000))
             return result
+        if classification.get("stat_type") in COACHING_SIGNAL_STAT_TYPES:
+            signal_result = answer_coaching_signal(question, classification)
+            fetch_ms = round((time.monotonic() - fetch_start) * 1000)
+            narrate_ms = None
+            if narrate:
+                narrate_start = time.monotonic()
+                signal_result = _attach_narration(question, signal_result)
+                narrate_ms = round((time.monotonic() - narrate_start) * 1000)
+            _log_answer_summary(question, classification, signal_result, classify_ms=classify_ms,
+                                 fetch_ms=fetch_ms, narrate_ms=narrate_ms,
+                                 total_ms=round((time.monotonic() - start) * 1000))
+            return signal_result
         if classification.get("stat_type") == "match_history":
             match_result = answer_match_history(question, classification)
             fetch_ms = round((time.monotonic() - fetch_start) * 1000)

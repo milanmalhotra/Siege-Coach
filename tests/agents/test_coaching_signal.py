@@ -1,0 +1,107 @@
+from unittest.mock import patch
+
+import siege_coach_backend.dispatch as dispatch
+import siege_coach_backend.agents.coaching_signal as coaching_signal
+import siege_coach_backend.agents.narration as narration
+
+SIGNALS = {
+    "total_rounds": 40,
+    "shot_accuracy": {},
+    "weakest_map": {"map": "Kafe Dostoyevsky", "accuracy": 41.2, "rounds": 4},
+    "first_shooter_win_rate": {
+        "first_shooter": {"win_rate": 84.14, "engagements": 145},
+        "not_first_shooter": {"win_rate": 20.16, "engagements": 124},
+    },
+    "positioning_approach": {
+        "holding": {"win_rate": 47.62, "engagements": 21},
+        "swinging": {"win_rate": 52.94, "engagements": 51},
+    },
+}
+
+
+def _classification(stat_type, usernames=("GreasyJam",)):
+    return {"intent": "live_player", "usernames": list(usernames), "platform": None,
+            "stat_type": stat_type, "operator": None, "playlist": None,
+            "match_count": None, "mode": None}
+
+
+def test_answer_coaching_signal_weakest_map():
+    with patch.object(coaching_signal, "get_coaching_signals", return_value=SIGNALS) as mock_fn:
+        result = coaching_signal.answer_coaching_signal(
+            "Which map is GreasyJam weakest on?", _classification("weakest_map"))
+
+    assert result["error"] is None
+    assert result["source"] == "replay_coaching_signal"
+    assert result["rows"] == [{"map": "Kafe Dostoyevsky", "accuracy": 41.2, "rounds": 4}]
+    mock_fn.assert_called_once_with("GreasyJam")
+
+
+def test_answer_coaching_signal_first_shooter_win_rate_flattens_nested_shape():
+    with patch.object(coaching_signal, "get_coaching_signals", return_value=SIGNALS):
+        result = coaching_signal.answer_coaching_signal(
+            "Why does GreasyJam lose 1v1 gunfights?", _classification("first_shooter_win_rate"))
+
+    assert result["error"] is None
+    assert result["rows"] == [{
+        "shot_first_win_rate": 84.14, "shot_first_engagements": 145,
+        "not_shot_first_win_rate": 20.16, "not_shot_first_engagements": 124,
+    }]
+
+
+def test_answer_coaching_signal_positioning_approach_flattens_nested_shape():
+    with patch.object(coaching_signal, "get_coaching_signals", return_value=SIGNALS):
+        result = coaching_signal.answer_coaching_signal(
+            "Should GreasyJam hold angles or swing more?", _classification("positioning_approach"))
+
+    assert result["error"] is None
+    assert result["rows"] == [{
+        "holding_win_rate": 47.62, "holding_engagements": 21,
+        "swinging_win_rate": 52.94, "swinging_engagements": 51,
+    }]
+
+
+def test_answer_coaching_signal_no_data_yet_is_an_error_not_empty_success():
+    with patch.object(coaching_signal, "get_coaching_signals", return_value=None):
+        result = coaching_signal.answer_coaching_signal(
+            "Which map is NobodyReal weakest on?", _classification("weakest_map", usernames=("NobodyReal",)))
+
+    assert result["rows"] == []
+    assert result["error"] is not None
+    assert "NobodyReal" in result["error"]
+
+
+def test_answer_coaching_signal_signal_present_but_this_stat_type_missing():
+    signals_missing_positioning = {**SIGNALS, "positioning_approach": None}
+    with patch.object(coaching_signal, "get_coaching_signals", return_value=signals_missing_positioning):
+        result = coaching_signal.answer_coaching_signal(
+            "Should GreasyJam hold angles or swing more?", _classification("positioning_approach"))
+
+    assert result["rows"] == []
+    assert result["error"] is not None
+
+
+def test_answer_coaching_signal_rejects_multiple_usernames():
+    with patch.object(coaching_signal, "get_coaching_signals") as mock_fn:
+        result = coaching_signal.answer_coaching_signal(
+            "Which map are GreasyJam and Xquiset weakest on?",
+            _classification("weakest_map", usernames=("GreasyJam", "Xquiset")),
+        )
+
+    assert result["rows"] == []
+    assert result["error"] == "This is only supported for one player at a time."
+    mock_fn.assert_not_called()
+
+
+def test_answer_dispatches_coaching_signal_stat_types_to_answer_coaching_signal():
+    classification = _classification("weakest_map")
+    with patch.object(dispatch, "classify_intent", return_value=classification), \
+         patch.object(dispatch, "answer_coaching_signal",
+                      return_value={"sql": None, "rows": [{"map": "Bank", "accuracy": 41.2, "rounds": 4}],
+                                    "error": None, "retries": 0,
+                                    "source": "replay_coaching_signal"}) as mock_fn, \
+         patch.object(narration, "narrate_rows", return_value="Some prose."):
+        result = dispatch.answer("Which map is GreasyJam weakest on?", narrate=True)
+
+    mock_fn.assert_called_once()
+    assert result["source"] == "replay_coaching_signal"
+    assert result["narration"] == "Some prose."

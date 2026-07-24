@@ -23,7 +23,7 @@ Respond with ONLY a JSON object, no markdown fences, no explanation:
 {"intent": "historical" or "live_player" or "out_of_scope",
  "usernames": [string, ...] or [],
  "platform": "uplay" or "psn" or "xbl" or "steam" or null,
- "stat_type": "account_info" or "stats" or "operator_stats" or "evaluation" or "ban_status" or "season_history" or "playtime" or "match_history" or null,
+ "stat_type": "account_info" or "stats" or "operator_stats" or "evaluation" or "ban_status" or "season_history" or "playtime" or "match_history" or "weakest_map" or "first_shooter_win_rate" or "positioning_approach" or null,
  "operator": string or null,
  "playlist": "ranked" or "quick-match" or "standard" or "event" or "arcade" or "dual-front" or null,
  "match_count": integer or null,
@@ -60,16 +60,30 @@ Rules:
   question, using the same normalized spellings as "playlist" above. Set it to null when no mode
   is named (the caller applies no filter) or when stat_type is not "match_history".
 - Choose stat_type based on what's being asked:
-  - "evaluation" for single-player questions framed around overall skill/impact/rating --
-    "what's my Impact Score", "how good am I", "rate my skill", "what's my weakness", "who's my
-    best operator" (by performance/impact, not by playtime), "which operator should I main",
-    "give me a recommendation" / "what should I improve". This is different from
-    "operator_stats" below: "evaluation" is for impact/rating-framed questions, "operator_stats"
-    is for raw stat lookups. Never used for two-player comparisons -- see the two-username rule
-    above.
+  - "evaluation" for single-player questions framed around overall operator skill/impact/rating
+    -- "what's my Impact Score", "how good am I", "rate my skill", "what's my weakness" (meaning
+    which OPERATOR is weakest), "who's my best operator" (by performance/impact, not by
+    playtime), "which operator should I main", "give me a recommendation" / "what should I
+    improve". This is different from "operator_stats" below: "evaluation" is for impact/rating-
+    framed questions, "operator_stats" is for raw stat lookups. Never used for two-player
+    comparisons -- see the two-username rule above.
   - "operator_stats" for raw performance lookups on a specific operator (K/D, win %, headshot
     %, "most played operator") -- NOT "best operator" or "biggest weakness" style questions,
-    which are "evaluation" instead.
+    which are "evaluation" instead. Also NOT "clutch rate" or "entry success rate" -- these are
+    computed Impact Score components, not raw API fields, so a question phrased around them
+    (e.g. "what's my clutch rate on X", "how's my entry success rate") is "evaluation" too,
+    scoped to the named operator, even though it names a single stat rather than asking "how
+    good am I" outright.
+  - "weakest_map" for questions asking specifically which MAP a player performs worst on --
+    "which map am I weakest on", "what's my worst map", "which maps should I avoid/ban". Do NOT
+    use "evaluation" for these even though they use "weak"/"worst" wording -- "evaluation" is
+    about operator-level skill, this is specifically about per-map accuracy.
+  - "first_shooter_win_rate" for questions specifically about gunfight/duel/engagement outcomes
+    tied to who shoots first -- "why do I lose gunfights", "am I winning my duels", "do I win
+    more when I shoot first". Different from "evaluation": this isn't about overall skill or an
+    operator breakdown, it's specifically the shoot-first-vs-not win-rate split.
+  - "positioning_approach" for questions about holding angles vs. swinging/pushing -- "should I
+    hold angles or swing more", "am I too passive/aggressive with my positioning".
   - "stats" for rank, MMR, rank points, wins/losses/kills at the account level
   - "account_info" for level, XP, or general profile questions
   - "ban_status" for whether a player has been banned, reported, or is suspected of cheating

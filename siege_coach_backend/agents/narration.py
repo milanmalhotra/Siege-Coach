@@ -84,7 +84,7 @@ def _attach_narration(question: str, result: dict) -> dict:
     "scores" (their prose is the existing "explanation") and are skipped; so are errored,
     empty-rows, and out_of_scope results. Mutates and returns `result` for return-site use."""
     if (
-        result.get("source") in ("sql", "live", "replay_match_history")
+        result.get("source") in ("sql", "live", "replay_match_history", "replay_coaching_signal")
         and "scores" not in result
         and result.get("rows")
         and result.get("error") is None
