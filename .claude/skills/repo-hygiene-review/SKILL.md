@@ -1,0 +1,48 @@
+---
+name: repo-hygiene-review
+description: Use when running a pre-interview GitHub repo hygiene audit of Siege Coach — launches the repo-hygiene-reviewer subagent and saves its findings to an Obsidian note.
+---
+
+# Repo Hygiene Review
+
+## Overview
+
+Runs a full working-tree-and-git-history hygiene audit of the Siege Coach repo by launching one
+saved, report-only subagent and saving its findings as a note. No code or history is ever changed
+by this skill. Deliberately its own skill (not bundled with the backend/frontend review) so it can
+be run on its own without also spending tokens on a full code review.
+
+## Procedure
+
+1. **Launch the agent:** `subagent_type: "repo-hygiene-reviewer"`, prompt: "Run your full repo
+   hygiene audit and report your findings."
+
+2. **Handle failure.** If the agent errors out or its response doesn't contain a `## Findings`
+   section, do not save a note — report the failure directly to the user instead (there is
+   nothing else to combine it with, unlike the 2-agent skill).
+
+3. **Format as one markdown document:**
+   - Title: `# Repo Hygiene Review — <today's date>`
+   - The agent's full response verbatim (its phase-by-phase `## Findings` breakdown and
+     `### Overall assessment`), demoted by one heading level so it nests under the note's own
+     top-level title instead of colliding with it.
+   - A closing line reminding the reader this is report-only: no fixes were applied and no
+     GitHub issues were filed automatically — triage findings into issues manually.
+
+4. **Save the note.** Use `mcp__obsidian__vault_write` to write the document to path
+   `Project Reviews/YYYY-MM-DD-repo-hygiene-review.md` (today's date) in the vault. If the write
+   fails because the `Project Reviews/` folder doesn't exist yet, retry by writing the same path
+   again — Obsidian's REST API creates missing parent folders on write; if it still fails, create
+   the folder explicitly first via whatever Obsidian vault tool supports folder creation, then
+   retry the write.
+
+5. **Report back to the user**: confirm the note was saved (give the path), and briefly state how
+   many Critical/High findings were surfaced, so they know whether to read it right away or at
+   their leisure.
+
+## Common mistakes
+
+- Also launching `backend-reviewer`/`frontend-reviewer`/`domain-eval-reviewer` here — this skill
+  is deliberately single-agent; use the other two skills for those.
+- Filing GitHub issues or editing code/history based on findings — this skill is report-only by
+  design; that decision belongs to the user.
