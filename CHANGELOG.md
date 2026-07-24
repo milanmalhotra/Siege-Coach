@@ -1,5 +1,113 @@
 # Changelog
 
+## v3.34 — Backend+Frontend Review Fixes (Issues #71–#92)
+**Historical eval 49/49 (100%), live smoke 33/33 (100%, genuinely this time — see below),
+320/320 pytest, 83/83 vitest with a clean new `npm run lint` — no regressions.**
+
+### What shipped
+Worked through every finding from the 2026-07-24 backend+frontend review (saved to Obsidian,
+filed as GitHub issues #71–#92), highest severity first. All 4 High findings, all 9 Medium, and
+all 9 Low findings fixed on one branch.
+
+**Never-raise contract leaks (the review's headline finding — #71, #72, #74):**
+`shape_live_rows()` now folds an Anthropic API failure into its existing fallback instead of
+letting it escape `answer_live()`; `get_live_stats()`'s DB cache read/write are now guarded
+against `psycopg2.Error` (a Postgres outage degrades to a cache-miss/uncached-response instead of
+crashing); `r6data_client._request()` now catches a non-JSON 200 response body and re-raises it
+as `R6DataAPIError`; `normalize_live_rows()` now drops `operator_stats` rows with zero
+`rounds_played` or a null required field before they ever reach `score_operator()`, closing the
+zero-division/None-arithmetic crash on the named-operator evaluation path; `classify_intent()`'s
+`ask_model()` call moved inside its try (also now validates the parsed JSON is an object, not
+just parseable), and `cli.py`'s `main()` got a catch-all around `answer()`.
+
+**Live smoke eval was never actually 33/33 (#73):** the two `local_db` match-history cases
+(`live_match_history_last3`/`_all`) were pinned against frozen row counts from whenever they were
+last seeded, while the local replay DB keeps growing from normal use — the fifth recurrence of
+this exact drift class (v3.22/v3.30/v3.31/v3.33). `run_local_db_cases()` now recomputes each
+case's `expected_answer`/`expected_row_count` live from its `seed_sql` immediately before running
+it, every run, so the ground truth can never go stale. Removed the now-unnecessary `--seed` flag
+and `seed_local_db_cases()` — seeding happens automatically now. Also surfaced: 11 all-zero-stat,
+1-round replay matches in `replay_matches` (map=BorderY10/NighthavenLabsY10/etc., several
+ingested milliseconds apart across three separate dates including today) that look like duplicate
+test-ingestion artifacts — flagged to the user for manual inspection, not deleted here (could be
+custom/training matches, not a call this branch should make unilaterally).
+
+**Accessibility (#81, #82, #83) — the frontend's other headline finding:** the chat message
+stream had no `aria-live` region, so coach answers and the "thinking" state were never announced
+to screen readers — now `aria-live="polite"` on the messages container plus `role="status"` on
+the thinking indicator. Also added: `aria-label`s on both chat inputs and send buttons, a real
+`role="progressbar"` on the setup-scan progress bar, ECharts' `aria: { enabled: true }` on every
+chart, `aria-pressed` on the theme toggle, a `<main>` landmark, focus moved to the chat input on
+the first-question view swap, an `aria-label` on the brand button that includes its visible text,
+and a lightened dark-theme error color / darkened light-theme accent color for better contrast
+margins (see `theme.css`'s inline comments for the exact ratios).
+
+**Other Medium fixes:** `db/schema.sql` was missing the `schema_embeddings` table and
+`CREATE EXTENSION vector` entirely — a fresh `psql siege_coach < db/schema.sql` bootstrap would
+have crashed the historical path; both are now in the file. Brand-click no longer wipes the
+stored profile from localStorage (only clears the current chat view), resolving the contradiction
+with its own "prefill" comment. `api.js`'s three fetch helpers now check `res.ok` and throw a
+typed `ApiError` instead of surfacing a cryptic JSON-parse error on a backend 500. WelcomeCard's
+scanning poll now has a consecutive-failure counter (surfaces a "lost connection" state + a
+cancel/back button) and switched from `setInterval` to a self-rescheduling `setTimeout` chain, so
+a slow response can no longer resolve out of order and jump the progress bar backwards. App.jsx's
+`submitQuestion` now patches the answering message by a generated id instead of assuming it's
+always the last array element. New tests: `pollState.js` (the poll state machine, extracted as a
+pure module so WelcomeCard's setTimeout orchestration doesn't need its own test harness),
+`chatLogic.js` (`renderAnswer`/`buildHistory`, also extracted from App.jsx), and a
+RENDERERS-coverage contract test in `vizspec`/`VizPanel`. `app.css`'s three fixed-pixel-width
+containers (`welcome-card`, `prompt-box-lg`, `chat-column`) now have `max-width` + flex-shrink
+instead of overflowing the viewport under ~900px.
+
+**Low-severity cleanup:** replaced `replay_operator_round_stats`'s dead plain-column
+`idx_rors_username` index with functional `LOWER(...)` indexes matching the actual query pattern
+on that table and on `replay_engagements.player_a`/`player_b`. Hoisted the duplicated
+`DEFAULT_LIVE_PLATFORM` constant into `data/live_stats.py` (was independently defined in both
+`agents/live.py` and `agents/evaluation_flow.py`); promoted `_run_explanation_model` out of
+`evaluation_flow.py` into `agents/narration.py` as public `run_explanation_model`, since
+`match_detail.py` was already importing the "private" version across module boundaries. Removed
+3 unused imports (`validate_generated_sql` in `dispatch.py`, `json` in `r6data_client.py`, `os` in
+`replay_ingest.py`) and the always-`False` `force_refresh` parameter from `get_live_stats()`.
+`db/setup_agent_role.py` now grants the LLM-SQL role `SELECT` on exactly the 7 tables
+`schema_context.py`'s RAG chunks document (not `ALL TABLES IN SCHEMA public`), with an explicit
+`REVOKE` first so re-running the script actually narrows a role that previously held the old
+blanket grant. `schema_context.py`'s RAG retrieval now falls back to a restored v1-era static
+schema string on any Voyage/pgvector failure instead of crashing the historical path outright.
+Frontend: added ESLint (flat config, `eslint-plugin-react` + `eslint-plugin-react-hooks`) with a
+`lint` script — caught 3 real `no-loss-of-precision` literals in a test fixture along the way;
+`api.js`'s base URL now reads `VITE_API_BASE` with the localhost default as fallback; removed 6
+redundant `font-family: 'Inter'` re-declarations (already the `body` default) and introduced
+`--font-size-xs/sm/base/md` tokens for the sizes that actually recur; reformatted the "Viz
+redesign cards" CSS section to the file's expanded style; routed ECharts' hardcoded font names
+through the `cssVar` palette bridge (`--font-heading`/`--font-mono`); moved `.toUpperCase()` calls
+in `descriptors.js` into CSS (`.rajdhani`'s existing `text-transform` plus a new one on
+`.rank-sub`) instead of baking the transform into the data. Chat's raw-JSON fallback (when
+narration fails) now says "See the visuals panel for the full breakdown" instead of dumping
+`JSON.stringify(rows)` into the chat bubble. Theme init is now single-sourced: `App.jsx` reads
+`document.documentElement.dataset.theme` (already set by `main.jsx` pre-mount) instead of
+independently re-deriving it from localStorage. WelcomeCard's StrictMode `finishedRef` workaround
+is gone entirely — polling now lives in a `useEffect` keyed on `phase`, so React's own cleanup
+(not a persistent ref surviving StrictMode's dev-only double-mount) owns the lifecycle. App.jsx's
+viz-spec derivation is now a plain backward-walking loop (`findLatestVizSpec` in `vizspec.js`)
+that returns on the first hit instead of mapping `answerToVizSpec` over every message on every
+render. Removed the unused `DESCRIPTORS` export from `descriptors.js`.
+
+### Decisions made, not changed
+- `round_performance`'s CSV-mirrored flat column names (`nbkills`, `isdead`, etc.) vs. the rest
+  of the schema's snake_case, and `maps.release_date` being TEXT instead of DATE: accepted as-is
+  per the review's own lower-risk option — a one-time migration touching a live-queried table and
+  every SQL-generation prompt that references it wasn't worth the risk for a cosmetic consistency
+  fix.
+- The CHANGELOG's own doc-drift pattern (v3.33 claimed 316 pytest, actual was 317 even then):
+  noting it here rather than editing the historical entry — this branch adds 3 new pytest tests
+  (schema_context fallback) on top of that drift, landing at 320.
+
+### Verified, not just claimed
+Every fix above was tested individually as it landed (unit tests updated/added per change,
+`db/schema.sql`/`setup_agent_role.py` actually re-applied against the local dev DB, not just
+edited), then the full suite re-run clean at the end: 49/49 historical, 33/33 live smoke,
+320/320 pytest, 83/83 vitest, 0 lint problems.
+
 ## v3.33 — Positioning Approach Coaching Signal (Issue #68)
 **Historical eval 49/49 (100%), live smoke 33/33 (100%, after an unrelated live-match-history
 re-seed — see below), 316/316 pytest — no regressions, no new eval cases (replay data still too
