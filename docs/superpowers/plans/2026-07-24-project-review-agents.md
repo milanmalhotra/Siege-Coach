@@ -3,18 +3,20 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build 4 saved, reusable subagent definitions (backend/frontend/repo-hygiene/domain-eval
-reviewers) plus one `/project-review` skill that fans them out in parallel and synthesizes their
-findings into a single Obsidian note.
+reviewers) plus 3 saved skills — `/backend-frontend-review`, `/repo-hygiene-review`,
+`/domain-eval-review` — each independently invocable so no single run launches more than 2 agents
+at once, bounding token spend per invocation.
 
 **Architecture:** Each reviewer is a standalone `.claude/agents/*.md` file — frontmatter sets its
 model and a restricted, read-only-safe tool list; the body is a persona + ordered phase checklist
-+ a shared structured-output format. The `/project-review` skill is orchestration instructions
-only (no new code) for launching all 4 as parallel `Agent` tool calls, collecting their findings,
-and writing one synthesized note to the Obsidian vault.
++ a shared structured-output format. Each of the 3 skills is orchestration instructions only (no
+new code) for launching its 1-2 agents (in parallel where there are 2), and saving a note to the
+Obsidian vault — `backend-frontend-review` combines 2 agents' findings into one note;
+`repo-hygiene-review` and `domain-eval-review` each save one agent's findings directly.
 
-**Tech Stack:** Claude Code subagent definitions (`.claude/agents/*.md`), a project skill
-(`.claude/skills/project-review/SKILL.md`), the Obsidian MCP tools (`vault_write`), the project's
-own `gh` CLI conventions and `venv`-based Python/test tooling.
+**Tech Stack:** Claude Code subagent definitions (`.claude/agents/*.md`), 3 project skills under
+`.claude/skills/`, the Obsidian MCP tools (`vault_write`), the project's own `gh` CLI conventions
+and `venv`-based Python/test tooling.
 
 ## Global Constraints
 
@@ -587,123 +589,308 @@ git commit -m "feat: add domain-eval-reviewer subagent definition"
 
 ---
 
-### Task 5: `/project-review` skill (orchestration + Obsidian synthesis)
+### Task 5: `/backend-frontend-review` skill (2-agent fan-out + Obsidian note)
 
 **Files:**
-- Create: `.claude/skills/project-review/SKILL.md`
+- Create: `.claude/skills/backend-frontend-review/SKILL.md`
 
 **Interfaces:**
-- Consumes: the 4 subagent types from Tasks 1-4 (`backend-reviewer`, `frontend-reviewer`,
-  `repo-hygiene-reviewer`, `domain-eval-reviewer`), each producing a `## Findings` section in the
-  shared format.
-- Produces: a saved note at `Project Reviews/YYYY-MM-DD-project-review.md` in the Obsidian vault
-  at `C:\Users\mnm04\Desktop\Siege Coach Brain`, written via `mcp__obsidian__vault_write`.
+- Consumes: the `backend-reviewer` and `frontend-reviewer` subagent types from Tasks 1-2, each
+  producing a `## Findings` section in the shared format.
+- Produces: a saved note at `Project Reviews/YYYY-MM-DD-backend-frontend-review.md` in the
+  Obsidian vault at `C:\Users\mnm04\Desktop\Siege Coach Brain`, written via
+  `mcp__obsidian__vault_write`.
 
 - [ ] **Step 1: Write the skill**
 
-Create `.claude/skills/project-review/SKILL.md` with this exact content:
+Create `.claude/skills/backend-frontend-review/SKILL.md` with this exact content:
 
 ```markdown
 ---
-name: project-review
-description: Use when running a full staff-engineer-style review of the Siege Coach project — fans out the backend-reviewer, frontend-reviewer, repo-hygiene-reviewer, and domain-eval-reviewer subagents in parallel and synthesizes their findings into one Obsidian note.
+name: backend-frontend-review
+description: Use when running a staff-engineer-style code review of the Siege Coach backend and frontend — fans out the backend-reviewer and frontend-reviewer subagents in parallel and combines their findings into one Obsidian note.
 ---
 
-# Project Review
+# Backend + Frontend Review
 
 ## Overview
 
-Runs a full codebase + repo-hygiene + eval-coverage review of Siege Coach by launching 4 saved,
-report-only subagents in parallel and combining their findings into one synthesized note. No code
-is ever changed by this skill — it only reads, runs read-only verification commands (tests,
-`gh issue list`, `git log`), and writes one new note.
+Runs a codebase review of Siege Coach's backend and frontend by launching 2 saved, report-only
+subagents in parallel and combining their findings into one note. No code is ever changed by this
+skill — it only reads, runs read-only verification commands (pytest, eval suites, vitest), and
+writes one new note. Deliberately scoped to just these 2 agents (not all 4 reviewer types) to
+keep any one run's token spend bounded — see `repo-hygiene-review` and `domain-eval-review` for
+the other two, run separately.
 
 ## Procedure
 
-1. **Launch all 4 agents in parallel, in a single message with 4 `Agent` tool calls:**
+1. **Launch both agents in parallel, in a single message with 2 `Agent` tool calls:**
    - `subagent_type: "backend-reviewer"`, prompt: "Run your full review of the Siege Coach
      backend and report your findings."
    - `subagent_type: "frontend-reviewer"`, prompt: "Run your full review of the Siege Coach
      frontend and report your findings."
-   - `subagent_type: "repo-hygiene-reviewer"`, prompt: "Run your full repo hygiene audit and
-     report your findings."
-   - `subagent_type: "domain-eval-reviewer"`, prompt: "Run your full eval-coverage review and
-     report your findings."
 
-2. **Collect results.** If any one agent errors out or returns something that doesn't contain a
-   `## Findings` section, do not fail the whole run — proceed with the other 3, and note in the
-   synthesized report exactly which section is missing and why (e.g. "Frontend review did not
+2. **Collect results.** If one agent errors out or returns something that doesn't contain a
+   `## Findings` section, do not fail the whole run — proceed with the other one, and note in the
+   combined report exactly which section is missing and why (e.g. "Frontend review did not
    complete: <error>").
 
-3. **Synthesize into one markdown document** with this structure:
-   - Title: `# Project Review — <today's date>`
+3. **Combine into one markdown document** with this structure:
+   - Title: `# Backend + Frontend Review — <today's date>`
    - An **Overview** section: one short paragraph, plus a table of every `Critical` and `High`
-     severity finding across all 4 agents (columns: Agent, Severity, Category, Location,
-     Summary), sorted Critical first. This is the "read this part first" section.
-   - One section per agent, in this order: `## Backend`, `## Frontend`, `## Repo Hygiene`,
-     `## Domain & Eval Coverage` — each containing that agent's full response verbatim (its
-     phase-by-phase `## Findings` breakdown and `### Overall assessment`), demoted by one heading
-     level so it nests under the agent's section instead of colliding with the note's own
-     top-level headings.
+     severity finding across both agents (columns: Agent, Severity, Category, Location, Summary),
+     sorted Critical first. This is the "read this part first" section.
+   - One section per agent, in this order: `## Backend`, `## Frontend` — each containing that
+     agent's full response verbatim (its phase-by-phase `## Findings` breakdown and
+     `### Overall assessment`), demoted by one heading level so it nests under the agent's
+     section instead of colliding with the note's own top-level headings.
    - A closing line reminding the reader this is report-only: no fixes were applied and no
      GitHub issues were filed automatically — triage findings into issues manually.
 
-4. **Save the note.** Use `mcp__obsidian__vault_write` to write the synthesized document to path
-   `Project Reviews/YYYY-MM-DD-project-review.md` (today's date) in the vault. If the write fails
-   because the `Project Reviews/` folder doesn't exist yet, retry by writing the same path again
-   — Obsidian's REST API creates missing parent folders on write; if it still fails, create the
-   folder explicitly first via whatever Obsidian vault tool supports folder creation, then retry
-   the write.
+4. **Save the note.** Use `mcp__obsidian__vault_write` to write the combined document to path
+   `Project Reviews/YYYY-MM-DD-backend-frontend-review.md` (today's date) in the vault. If the
+   write fails because the `Project Reviews/` folder doesn't exist yet, retry by writing the same
+   path again — Obsidian's REST API creates missing parent folders on write; if it still fails,
+   create the folder explicitly first via whatever Obsidian vault tool supports folder creation,
+   then retry the write.
 
 5. **Report back to the user**: confirm the note was saved (give the path), and briefly state how
-   many Critical/High findings were surfaced across all 4 agents, so they know whether to read it
+   many Critical/High findings were surfaced across both agents, so they know whether to read it
    right away or at their leisure.
 
 ## Common mistakes
 
-- Running the 4 agents sequentially instead of in one parallel message — defeats the point of
-  fanning out and makes the review take 4x as long.
-- Treating one agent's failure as a reason to abort the whole run — the other 3 results are still
+- Running the 2 agents sequentially instead of in one parallel message — defeats the point of
+  fanning out and makes the review take 2x as long.
+- Treating one agent's failure as a reason to abort the whole run — the other result is still
   valuable; note the gap and continue.
 - Filing GitHub issues or editing code based on findings — this skill is report-only by design;
   that decision belongs to the user.
 - Forgetting to demote each agent's internal headings by one level when assembling the combined
-  note — their raw `## Findings` would otherwise collide with the synthesized document's own
+  note — their raw `## Findings` would otherwise collide with the combined document's own
   top-level section headings.
+- Also launching `repo-hygiene-reviewer` or `domain-eval-reviewer` here — those are separate
+  skills (`repo-hygiene-review`, `domain-eval-review`) precisely so this one stays 2 agents, not 4.
 ```
 
 - [ ] **Step 2: Verify the skill file is valid**
 
-Run: `cd "C:\Users\mnm04\Desktop\Siege Coach" && git status --short .claude/skills/project-review/SKILL.md`
+Run: `cd "C:\Users\mnm04\Desktop\Siege Coach" && git status --short .claude/skills/backend-frontend-review/SKILL.md`
 Expected: shows the new untracked file, no errors reading it.
 
 - [ ] **Step 3: Full dogfood run**
 
-Invoke the skill (e.g. via `Skill` tool with `skill: "project-review"`, or by the user typing
-`/project-review` once the skill is registered) against the current repo state. Confirm:
-- All 4 agents were launched in parallel (not sequentially).
-- The synthesized document has an Overview table, one section per agent with real findings
-  content (not empty/generic), and the closing report-only reminder.
-- The note was actually written to `Project Reviews/YYYY-MM-DD-project-review.md` in the
+Invoke the skill (e.g. via `Skill` tool with `skill: "backend-frontend-review"`, or by the user
+typing `/backend-frontend-review` once the skill is registered) against the current repo state.
+Confirm:
+- Both agents were launched in parallel (not sequentially).
+- The combined document has an Overview table, one section per agent with real findings content
+  (not empty/generic), and the closing report-only reminder.
+- The note was actually written to `Project Reviews/YYYY-MM-DD-backend-frontend-review.md` in the
   Obsidian vault — verify with `mcp__obsidian__vault_read` on that exact path immediately after.
 
-If any agent fails to invoke this session due to the new-subagent-type recognition caveat noted
-in Tasks 1-4, re-run this dogfood step after a session restart before considering Task 5 done —
-a partial dry run with 3-of-4 agents (deliberately, to test the failure-path note) is an
-acceptable interim check, but the full 4-agent run must be verified at least once before this
-plan is complete.
+If either agent fails to invoke this session due to the new-subagent-type recognition caveat
+noted in Tasks 1-2, re-run this dogfood step after a session restart before considering Task 5
+done — a deliberate one-agent dry run (to test the failure-path note) is an acceptable interim
+check, but the full 2-agent run must be verified at least once before this plan is complete.
 
 - [ ] **Step 4: Verify the failure path**
 
 Temporarily invoke the skill's Step 1 logic with one intentionally wrong `subagent_type` (e.g.
-misspell one, such as `"frontend-reveiwer"`) to confirm the synthesis correctly notes that
-section as missing rather than silently omitting it or crashing the whole run. This does not need
-to be repeated as an automated test — a single manual confirmation is sufficient given this is
+misspell it as `"frontend-reveiwer"`) to confirm the combined note correctly notes that section
+as missing rather than silently omitting it or crashing the whole run. This does not need to be
+repeated as an automated test — a single manual confirmation is sufficient given this is
 orchestration instructions, not code.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add .claude/skills/project-review/SKILL.md
-git commit -m "feat: add /project-review skill to orchestrate the 4 reviewer subagents"
+git add .claude/skills/backend-frontend-review/SKILL.md
+git commit -m "feat: add /backend-frontend-review skill"
+```
+
+---
+
+### Task 6: `/repo-hygiene-review` skill (single-agent + Obsidian note)
+
+**Files:**
+- Create: `.claude/skills/repo-hygiene-review/SKILL.md`
+
+**Interfaces:**
+- Consumes: the `repo-hygiene-reviewer` subagent type from Task 3, producing a `## Findings`
+  section in the shared format.
+- Produces: a saved note at `Project Reviews/YYYY-MM-DD-repo-hygiene-review.md` in the Obsidian
+  vault at `C:\Users\mnm04\Desktop\Siege Coach Brain`, written via `mcp__obsidian__vault_write`.
+
+- [ ] **Step 1: Write the skill**
+
+Create `.claude/skills/repo-hygiene-review/SKILL.md` with this exact content:
+
+```markdown
+---
+name: repo-hygiene-review
+description: Use when running a pre-interview GitHub repo hygiene audit of Siege Coach — launches the repo-hygiene-reviewer subagent and saves its findings to an Obsidian note.
+---
+
+# Repo Hygiene Review
+
+## Overview
+
+Runs a full working-tree-and-git-history hygiene audit of the Siege Coach repo by launching one
+saved, report-only subagent and saving its findings as a note. No code or history is ever changed
+by this skill. Deliberately its own skill (not bundled with the backend/frontend review) so it can
+be run on its own without also spending tokens on a full code review.
+
+## Procedure
+
+1. **Launch the agent:** `subagent_type: "repo-hygiene-reviewer"`, prompt: "Run your full repo
+   hygiene audit and report your findings."
+
+2. **Handle failure.** If the agent errors out or its response doesn't contain a `## Findings`
+   section, do not save a note — report the failure directly to the user instead (there is
+   nothing else to combine it with, unlike the 2-agent skill).
+
+3. **Format as one markdown document:**
+   - Title: `# Repo Hygiene Review — <today's date>`
+   - The agent's full response verbatim (its phase-by-phase `## Findings` breakdown and
+     `### Overall assessment`), demoted by one heading level so it nests under the note's own
+     top-level title instead of colliding with it.
+   - A closing line reminding the reader this is report-only: no fixes were applied and no
+     GitHub issues were filed automatically — triage findings into issues manually.
+
+4. **Save the note.** Use `mcp__obsidian__vault_write` to write the document to path
+   `Project Reviews/YYYY-MM-DD-repo-hygiene-review.md` (today's date) in the vault. If the write
+   fails because the `Project Reviews/` folder doesn't exist yet, retry by writing the same path
+   again — Obsidian's REST API creates missing parent folders on write; if it still fails, create
+   the folder explicitly first via whatever Obsidian vault tool supports folder creation, then
+   retry the write.
+
+5. **Report back to the user**: confirm the note was saved (give the path), and briefly state how
+   many Critical/High findings were surfaced, so they know whether to read it right away or at
+   their leisure.
+
+## Common mistakes
+
+- Also launching `backend-reviewer`/`frontend-reviewer`/`domain-eval-reviewer` here — this skill
+  is deliberately single-agent; use the other two skills for those.
+- Filing GitHub issues or editing code/history based on findings — this skill is report-only by
+  design; that decision belongs to the user.
+```
+
+- [ ] **Step 2: Verify the skill file is valid**
+
+Run: `cd "C:\Users\mnm04\Desktop\Siege Coach" && git status --short .claude/skills/repo-hygiene-review/SKILL.md`
+Expected: shows the new untracked file, no errors reading it.
+
+- [ ] **Step 3: Full dogfood run**
+
+Invoke the skill (e.g. via `Skill` tool with `skill: "repo-hygiene-review"`, or by the user typing
+`/repo-hygiene-review` once the skill is registered) against the current repo state. Confirm:
+- The note has the phase-by-phase findings and the closing report-only reminder.
+- The note was actually written to `Project Reviews/YYYY-MM-DD-repo-hygiene-review.md` in the
+  Obsidian vault — verify with `mcp__obsidian__vault_read` on that exact path immediately after.
+
+If the agent fails to invoke this session due to the new-subagent-type recognition caveat noted
+in Task 3, re-run this dogfood step after a session restart before considering Task 6 done.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add .claude/skills/repo-hygiene-review/SKILL.md
+git commit -m "feat: add /repo-hygiene-review skill"
+```
+
+---
+
+### Task 7: `/domain-eval-review` skill (single-agent + Obsidian note)
+
+**Files:**
+- Create: `.claude/skills/domain-eval-review/SKILL.md`
+
+**Interfaces:**
+- Consumes: the `domain-eval-reviewer` subagent type from Task 4, producing a `## Findings`
+  section in the shared format.
+- Produces: a saved note at `Project Reviews/YYYY-MM-DD-domain-eval-review.md` in the Obsidian
+  vault at `C:\Users\mnm04\Desktop\Siege Coach Brain`, written via `mcp__obsidian__vault_write`.
+
+- [ ] **Step 1: Write the skill**
+
+Create `.claude/skills/domain-eval-review/SKILL.md` with this exact content:
+
+```markdown
+---
+name: domain-eval-review
+description: Use when reviewing Siege Coach's eval coverage against what real Rainbow Six Siege players actually ask — launches the domain-eval-reviewer subagent and saves its findings to an Obsidian note.
+---
+
+# Domain & Eval Coverage Review
+
+## Overview
+
+Runs an eval-coverage review of Siege Coach, from the perspective of an avid R6S player, by
+launching one saved, report-only subagent (with web research access) and saving its findings as a
+note. No code or eval files are ever changed by this skill. Deliberately its own skill (not bundled
+with the other reviewers) since it does open-ended web research and can take a while on its own.
+
+## Procedure
+
+1. **Launch the agent:** `subagent_type: "domain-eval-reviewer"`, prompt: "Run your full
+   eval-coverage review and report your findings."
+
+2. **Handle failure.** If the agent errors out or its response doesn't contain a `## Findings`
+   section, do not save a note — report the failure directly to the user instead.
+
+3. **Format as one markdown document:**
+   - Title: `# Domain & Eval Coverage Review — <today's date>`
+   - The agent's full response verbatim (its phase-by-phase `## Findings` breakdown and
+     `### Overall assessment`), demoted by one heading level so it nests under the note's own
+     top-level title instead of colliding with it.
+   - A closing line reminding the reader this is report-only: no fixes were applied and no
+     GitHub issues were filed automatically — triage findings into issues manually.
+
+4. **Save the note.** Use `mcp__obsidian__vault_write` to write the document to path
+   `Project Reviews/YYYY-MM-DD-domain-eval-review.md` (today's date) in the vault. If the write
+   fails because the `Project Reviews/` folder doesn't exist yet, retry by writing the same path
+   again — Obsidian's REST API creates missing parent folders on write; if it still fails, create
+   the folder explicitly first via whatever Obsidian vault tool supports folder creation, then
+   retry the write.
+
+5. **Report back to the user**: confirm the note was saved (give the path), and briefly state how
+   many Critical/High findings were surfaced, so they know whether to read it right away or at
+   their leisure.
+
+## Common mistakes
+
+- Also launching `backend-reviewer`/`frontend-reviewer`/`repo-hygiene-reviewer` here — this skill
+  is deliberately single-agent; use the other two skills for those.
+- Filing GitHub issues or editing `eval/cases.json`/`eval/live_cases.json` based on findings —
+  this skill is report-only by design; that decision belongs to the user.
+- Treating issue #63 (or whatever the agent finds already tracked) as a new finding — the agent is
+  instructed to check existing issues first; the skill itself doesn't need to re-check this, just
+  pass the agent's output through.
+```
+
+- [ ] **Step 2: Verify the skill file is valid**
+
+Run: `cd "C:\Users\mnm04\Desktop\Siege Coach" && git status --short .claude/skills/domain-eval-review/SKILL.md`
+Expected: shows the new untracked file, no errors reading it.
+
+- [ ] **Step 3: Full dogfood run**
+
+Invoke the skill (e.g. via `Skill` tool with `skill: "domain-eval-review"`, or by the user typing
+`/domain-eval-review` once the skill is registered) against the current repo state. Confirm:
+- The note has the phase-by-phase findings and the closing report-only reminder.
+- Phase 2 (checking existing issues) actually references issue #63 rather than presenting it as a
+  new finding.
+- The note was actually written to `Project Reviews/YYYY-MM-DD-domain-eval-review.md` in the
+  Obsidian vault — verify with `mcp__obsidian__vault_read` on that exact path immediately after.
+
+If the agent fails to invoke this session due to the new-subagent-type recognition caveat noted
+in Task 4, re-run this dogfood step after a session restart before considering Task 7 done.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add .claude/skills/domain-eval-review/SKILL.md
+git commit -m "feat: add /domain-eval-review skill"
 ```
