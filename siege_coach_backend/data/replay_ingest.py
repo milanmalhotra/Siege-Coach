@@ -9,7 +9,6 @@ does real DB/filesystem/API work.
 
 import logging
 import math
-import os
 from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Optional

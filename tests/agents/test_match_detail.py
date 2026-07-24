@@ -86,7 +86,7 @@ DETAIL_FIXTURE = {
 
 
 def test_explain_match_detail_calls_run_explanation_model():
-    with patch.object(match_detail, "_run_explanation_model", return_value="Great match!") as mock_fn:
+    with patch.object(match_detail, "run_explanation_model", return_value="Great match!") as mock_fn:
         result = match_detail._explain_match_detail("How did I do?", DETAIL_FIXTURE)
 
     assert result == "Great match!"
@@ -99,7 +99,7 @@ def test_explain_match_detail_calls_run_explanation_model():
 
 
 def test_explain_match_detail_returns_none_on_explanation_failure():
-    with patch.object(match_detail, "_run_explanation_model", return_value=None):
+    with patch.object(match_detail, "run_explanation_model", return_value=None):
         result = match_detail._explain_match_detail("How did I do?", DETAIL_FIXTURE)
 
     assert result is None

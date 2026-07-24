@@ -2,6 +2,10 @@
 -- run once before loading data:
 --   psql siege_coach < db/schema.sql
 
+-- Required by schema_embeddings' vector column below (Phase 2 RAG). Must exist before that
+-- CREATE TABLE runs, so it's declared here rather than left to scripts/embed_schema.py.
+CREATE EXTENSION IF NOT EXISTS vector;
+
 CREATE TABLE IF NOT EXISTS operators (
     id                  SERIAL PRIMARY KEY,
     name                TEXT NOT NULL,
@@ -281,4 +285,25 @@ ALTER TABLE replay_matches ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT
 -- r6data's is elapsed/count-up. Cross-source ordering must use kill_sequence, not raw time
 -- deltas -- the two sources' time_in_seconds values are not directly comparable.
 ALTER TABLE replay_engagements ADD COLUMN IF NOT EXISTS time_in_seconds NUMERIC;
+
+-- Phase 2 RAG: pgvector embeddings of the hand-written schema chunks (scripts/embed_schema.py's
+-- CHUNKS list) that schema_context.py retrieves against for the historical text-to-SQL path.
+-- 1024 dims matches Voyage AI's voyage-3 model, used both here and for query-time embedding in
+-- schema_context.py. scripts/embed_schema.py is the one-time populate/refresh script; nothing
+-- else writes to this table.
+CREATE TABLE IF NOT EXISTS schema_embeddings (
+    id          SERIAL PRIMARY KEY,
+    chunk_id    TEXT UNIQUE NOT NULL,
+    content     TEXT NOT NULL,
+    embedding   vector(1024)
+);
 ALTER TABLE replay_engagements ADD COLUMN IF NOT EXISTS kill_sequence INTEGER;
+
+-- Every replay query filters on LOWER(username)/LOWER(player_a)/LOWER(player_b) (see
+-- replay_ingest.py), never an exact match -- functional indexes so those predicates are
+-- actually servable, replacing idx_rors_username's plain b-tree, which no query pattern in
+-- this codebase ever hits (replay_ingest.py always wraps the column in LOWER()).
+DROP INDEX IF EXISTS idx_rors_username;
+CREATE INDEX IF NOT EXISTS idx_rors_username_lower ON replay_operator_round_stats(LOWER(username));
+CREATE INDEX IF NOT EXISTS idx_re_player_a_lower ON replay_engagements(LOWER(player_a));
+CREATE INDEX IF NOT EXISTS idx_re_player_b_lower ON replay_engagements(LOWER(player_b));

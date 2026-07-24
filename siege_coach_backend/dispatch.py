@@ -9,7 +9,6 @@ from siege_coach_backend.router import classify_intent
 from siege_coach_backend.data.schema_context import get_schema_context
 from siege_coach_backend.agents.sql import (
     extract_sql,
-    validate_generated_sql,
     run_query,
     build_retry_prompt,
     SYSTEM_PROMPT,

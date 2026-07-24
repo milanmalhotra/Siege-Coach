@@ -5,7 +5,7 @@ import logging
 from typing import Optional
 
 from siege_coach_backend.data.replay_ingest import get_match_detail, get_match_history
-from siege_coach_backend.agents.evaluation_flow import _run_explanation_model
+from siege_coach_backend.agents.narration import run_explanation_model
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +30,7 @@ def _explain_match_detail(question: str, detail: dict) -> Optional[str]:
         f"Rounds:\n" + json.dumps(detail["rounds"], indent=2, default=str) +
         f"\n\nPlay-by-play:\n" + json.dumps(detail["play_by_play"], indent=2)
     )
-    return _run_explanation_model(prompt, MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT)
+    return run_explanation_model(prompt, MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT)
 
 
 def answer_match_detail(question: str, username: str) -> dict:

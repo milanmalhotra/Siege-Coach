@@ -258,9 +258,12 @@ def _raise_no_api(*args, **kwargs):
 def run_local_db_cases(cases: List[dict], answer) -> List[dict]:
     """Runs cases against the real local replay tables. No fixtures are involved, but every
     live_client fetcher is patched to raise, turning 'match history never touches the external
-    API' from a docstring into a hard eval assertion. Cases whose ground truth hasn't been
-    seeded yet (seed_sql present, expected_answer absent) are reported as skipped, mirroring
-    run_eval.py's SKIP semantics."""
+    API' from a docstring into a hard eval assertion. Cases with a seed_sql get their
+    expected_answer/expected_row_count computed fresh from the DB right before running --
+    ground truth is independent (it's the hand-written seed_sql, never derived from
+    get_match_history() itself), but never frozen, so an exact-value case can never go stale
+    just because the local replay DB has grown since the case was written (the recurring drift
+    class this replaced -- see CLAUDE.md/issue history for v3.22/v3.30/v3.31/v3.33)."""
     import siege_coach_backend.clients.r6data_client as live_client
 
     fetcher_names = ["fetch_stats", "fetch_operator_stats", "fetch_account_info",
@@ -270,33 +273,11 @@ def run_local_db_cases(cases: List[dict], answer) -> List[dict]:
         for name in fetcher_names:
             stack.enter_context(patch.object(live_client, name, _raise_no_api))
         for case in cases:
-            if case.get("seed_sql") and case.get("expected_answer") is None:
-                print(f"  [{case['id']}] SKIP -- no expected_answer (run --seed first)")
-                results.append({**case, "status": "skipped"})
-                continue
+            if case.get("seed_sql"):
+                live_rows = run_sql(case["seed_sql"])
+                case = {**case, "expected_answer": live_rows, "expected_row_count": len(live_rows)}
             results.append(_run_one(case, answer))
     return results
-
-
-def seed_local_db_cases():
-    """Fills expected_answer/expected_row_count for every local_db case by running its
-    hand-written seed_sql (independent ground truth -- never derived from
-    get_match_history() itself). Re-run after ingesting new replays."""
-    cases = json.loads(CASES_PATH.read_text())
-    updated = 0
-    for case in cases:
-        if case.get("mode") != "local_db" or not case.get("seed_sql"):
-            continue
-        try:
-            rows = run_sql(case["seed_sql"])
-            case["expected_answer"] = rows
-            case["expected_row_count"] = len(rows)
-            updated += 1
-            print(f"  [{case['id']}] -> {len(rows)} row(s)")
-        except Exception as e:
-            print(f"  [{case['id']}] ERROR: {e}")
-    CASES_PATH.write_text(json.dumps(cases, indent=2, default=str))
-    print(f"\nSeeded {updated} local_db case(s) into {CASES_PATH}")
 
 
 def _run_one(case: dict, answer) -> dict:
@@ -359,13 +340,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--live", action="store_true",
                          help="Also run the real-API canary cases (costs r6data quota)")
-    parser.add_argument("--seed", action="store_true",
-                        help="Populate expected_answer for local_db cases from their seed_sql")
     args = parser.parse_args()
-    if args.seed:
-        print("Seeding local_db expected answers from database...")
-        seed_local_db_cases()
-        return
     run_live_smoke(include_canary=args.live)
 
 

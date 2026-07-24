@@ -8,7 +8,6 @@ rate-limit counters, so callers must account for failed attempts too, not just s
 
 import logging
 import os
-import json
 import requests
 from dotenv import load_dotenv
 
@@ -72,7 +71,10 @@ def _request(params: dict) -> dict:
             )
         raise R6DataAPIError(r.status_code, r.text)
 
-    return r.json()
+    try:
+        return r.json()
+    except ValueError as e:
+        raise R6DataAPIError(r.status_code, f"non-JSON response body: {e}")
 
 
 def fetch_account_info(username: str, platform: str) -> dict:

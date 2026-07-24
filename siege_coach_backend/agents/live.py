@@ -6,7 +6,7 @@ import re
 from typing import Dict, List
 
 from siege_coach_backend.clients.anthropic_client import ask_model
-from siege_coach_backend.data.live_stats import get_live_stats
+from siege_coach_backend.data.live_stats import DEFAULT_LIVE_PLATFORM, get_live_stats
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +23,6 @@ explanation. Copy each selected row EXACTLY as given -- do not add, remove, or m
 field or value. If no row(s) clearly answer the question, return the full original list
 unchanged."""
 
-DEFAULT_LIVE_PLATFORM = "uplay"  # PC; assumed when a live-player question doesn't state one
 DEFAULT_SEASON_PLAYLIST = "ranked"  # "am I improving" in Siege almost always means ranked
 SEASON_HISTORY_MAX_SEASONS = 5  # trend questions show the last N seasons, newest first
 
@@ -45,9 +44,9 @@ def shape_live_rows(question: str, rows: List[Dict]) -> List[Dict]:
 
     original_by_canonical = {_canonical(r) for r in rows}
     prompt = f"Question: {question}\n\nRows:\n{json.dumps(rows, default=str)}"
-    raw = ask_model(prompt, system=SHAPE_SYSTEM_PROMPT)
 
     try:
+        raw = ask_model(prompt, system=SHAPE_SYSTEM_PROMPT)
         text = re.sub(r"^```(?:json)?\s*", "", raw.strip(), flags=re.IGNORECASE)
         text = re.sub(r"\s*```$", "", text)
         shaped = json.loads(text.strip())
@@ -56,8 +55,8 @@ def shape_live_rows(question: str, rows: List[Dict]) -> List[Dict]:
         if not all(_canonical(r) in original_by_canonical for r in shaped):
             return rows  # model altered/invented a row -- don't trust it
         return shaped
-    except (json.JSONDecodeError, ValueError, TypeError) as e:
-        logger.warning("shape_live_rows: model output failed to parse/validate (%s), "
+    except Exception as e:
+        logger.warning("shape_live_rows: model call/output failed (%s), "
                         "falling back to original rows", e)
         return rows
 

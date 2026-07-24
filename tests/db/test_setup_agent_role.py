@@ -43,8 +43,15 @@ def test_creates_role_and_grants_select_when_missing(monkeypatch):
     assert "ALTER ROLE" not in executed
     assert "GRANT CONNECT ON DATABASE" in executed
     assert "GRANT USAGE ON SCHEMA public" in executed
-    assert "GRANT SELECT ON ALL TABLES IN SCHEMA public" in executed
-    assert "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES" in executed
+    assert "REVOKE ALL ON ALL TABLES IN SCHEMA public" in executed
+    assert "ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE SELECT ON TABLES" in executed
+    assert "GRANT SELECT ON" in executed
+    for table in setup_agent_role.AGENT_READABLE_TABLES:
+        assert table in executed
+    assert "replay_matches" not in executed
+    assert "live_stats_cache" not in executed
+    assert "GRANT SELECT ON ALL TABLES IN SCHEMA public" not in executed
+    assert "GRANT SELECT ON TABLES" not in executed  # the old ALTER DEFAULT PRIVILEGES grant
     assert conn.autocommit is True
 
 
