@@ -54,8 +54,6 @@ inserted at the top, the prior third entry dropped) with `expected_row_count` un
 Same precedented pattern as the v3.22/v3.24/v3.30/v3.31 `local_db` re-seeds; re-seeded via
 `eval/run_live_smoke.py --seed`. `live_match_history_quickmatch_filter` was unaffected.
 
-Design: `docs/superpowers/specs/2026-07-22-positioning-approach-signal-design.md`.
-
 ## v3.32 — Repo Maintenance Audit (docs, dead code, comments, org, consistency)
 **No eval-affecting changes — no code logic touched (docstring/comment fixes only), so historical
 49/49, live smoke 33/33, API 7/7 all carry over unchanged from v3.31. Verified the 54 non-DB-dependent
@@ -279,8 +277,7 @@ post-fix eval numbers above were captured with the corrected install (no `PYTHON
   light/dark toggling re-colors them correctly.
 
 ### Design provenance
-Spec: `docs/superpowers/specs/2026-07-12-viz-pipeline-redesign-design.md`, informed by the #57
-r6data research. Resolves issue #8. Follow-ups tracked: #60 (full-lobby scoreboard/killfeed),
+Informed by the #57 r6data research. Resolves issue #8. Follow-ups tracked: #60 (full-lobby scoreboard/killfeed),
 #61 (narration round leak); #58 gained new evidence during verification — `play_by_play` from
 `raw_response` contains kills the derived tables miss, so local re-derivation is likely possible.
 
@@ -359,8 +356,7 @@ Before this version, `agent/` had grown to 916 lines in `agent.py` alone plus a 
 9 different files — real maintenance drag flagged across GitHub issues #26 (directory rename +
 installable package), #28 (`get_conn()` duplication), and #30 (the `agent.py` split), all
 addressed together since the module reorganization made natural boundaries for both the split
-and the consolidation. Design spec:
-`docs/superpowers/specs/2026-07-11-backend-package-restructure-design.md`.
+and the consolidation.
 
 ### Status
 This version is a pure reorganization — no behavior, schema, or eval-case change. The whole
@@ -440,10 +436,9 @@ The richer match-detail feature was explicitly flagged as out-of-scope future wo
 CHANGELOG entry (round-by-round operator/K/D/headshot%/clutch detail, toggleable table/chart UI)
 pending its own design brainstorm. That brainstorm resolved the open questions noted then —
 headshot data is available from r6data's replay parse (it just wasn't being extracted), and a
-clutch is defined here as the round's sole survivor going on to win it — and produced
-`docs/superpowers/specs/2026-07-05-match-detail-replay-derivation-design.md`, which this version
-implements in full across 12 tasks (schema, derivation, persistence, the new answer path,
-routing, CLI display, and eval coverage).
+clutch is defined here as the round's sole survivor going on to win it — and produced a design
+this version implements in full across 12 tasks (schema, derivation, persistence, the new answer
+path, routing, CLI display, and eval coverage).
 
 ### Status
 All three eval suites hold at their expected scores with this feature touching only the
@@ -509,8 +504,7 @@ byte-identical silence, with no way to tell which had happened short of reproduc
 debugger. Flagged by the 2026-07-10 architecture review (§3.2) as the last remaining Phase A
 item after #24 (SQL guardrails, v3.25). The `answer()` timing summary is also the concrete
 prerequisite #34 (merging serial LLM calls) needs — real per-step latency data instead of a
-guess — before deciding what to merge. Design spec:
-`docs/superpowers/specs/2026-07-11-logging-design.md`.
+guess — before deciding what to merge.
 
 ## v3.25 — SQL Guardrails: LLM-Generated Queries Can No Longer Write, Hang, or Multi-Statement (#24)
 **Full test suite: 206/206 (29 new on this branch, on top of v3.24's 177 baseline). Historical
@@ -770,8 +764,7 @@ since the ranked dump was first loaded. Fixing that required correcting the `map
 which made "the encyclopedia data is a stale one-time CSV snapshot" the actual root cause worth
 fixing rather than patching around, since the same staleness (27 vs. the live API's 28 maps, 42
 vs. 43 seasons) was already visible independent of the map-alias bug. Both fixes shipped together
-as one piece of work (design record:
-`docs/superpowers/specs/2026-07-05-encyclopedia-api-migration-design.md`).
+as one piece of work.
 
 Per the house convention established in the season-playlist-split spec: a re-seed that changes
 previously-"passing" eval scores is a **correction surfacing previously-wrong ground truth, not a
@@ -841,8 +834,7 @@ predate this branch and were only surfaced by writing cases against real behavio
    then a deterministic addendum echoing the computed scores if the retry still omits a name), 4
    new tests. Reproduced 1/10 pre-fix, 0/10 post-fix across a 10-run repro loop.
 
-### Deviations from the plan (all in `docs/superpowers/plans/2026-07-05-eval-expansion.md`'s own
-"Deviations" section, verified during planning, not improvised)
+### Deviations from the plan (verified during planning, not improvised)
 1. The spec's planned playlist zero-row error case was replaced with a `dual-front` extraction
    case — inspection showed every router-normalizable playlist has fixture segments, so the
    zero-row error path is unreachable with this fixture (it stays covered by
@@ -863,9 +855,7 @@ Three consecutive versions (v3.17, v3.18, v3.19) shipped real user-facing surfac
 playlist filtering, match-history routing, and the chat UI's endpoints/gamertag backfill — with
 each version's own CHANGELOG entry explicitly flagging that no eval case exercised it yet. This
 version closes that debt in one pass rather than letting it compound further, and adds a genuinely
-new capability (the API-layer suite) rather than only backfilling the two existing ones. Design
-record: `docs/superpowers/specs/2026-07-05-eval-expansion-design.md`; plan:
-`docs/superpowers/plans/2026-07-05-eval-expansion.md`.
+new capability (the API-layer suite) rather than only backfilling the two existing ones.
 
 ### Status
 Implemented via `superpowers:subagent-driven-development` on branch `eval-expansion` (8 plan tasks
@@ -895,7 +885,7 @@ eval: 49/49 (100%). Live smoke eval: 22/22 (100%). No regressions.**
 
 ### What changed
 - **The frontend is no longer barebones.** `frontend/` now implements the approved Figma mockups
-  ("Siege Coach — Chat UI Mockups", spec: `docs/superpowers/specs/2026-07-04-frontend-mockups-design.md`):
+  ("Siege Coach — Chat UI Mockups"):
   welcome screen (gamertag + replay folder inputs with per-field validation errors) → scanning
   progress state → centered empty-chat state (greeting + example-question chips) → split view
   (chat column 620px left, visualization panel right) once the first question lands.
@@ -992,8 +982,7 @@ Closes known-open item (1) from the v3.16 changelog entry (item (2), season play
 closed in v3.17): "how did I do in my last N matches" previously misrouted to `season_history`,
 which has no concept of an individual match — the data that could actually answer it
 (`replay_matches`/`replay_operator_round_stats` from Phase 3.5.5) had no route to it at all.
-Design record: `docs/superpowers/specs/2026-07-04-match-history-routing-design.md`. Investigated
-during brainstorming (via R6Data's public API docs, not a live API call) whether per-player
+Investigated during brainstorming (via R6Data's public API docs, not a live API call) whether per-player
 win/loss could be added too — confirmed `blue_score`/`orange_score` exist and are now persisted,
 but per-player team identity isn't confirmed available without further API investigation, so
 per-player win/loss is deliberately out of scope.
@@ -1034,8 +1023,7 @@ mid-branch regression of 20/22 caught and fixed before merge — see below.**
 ### Why
 Flagged as known-open item (2) in the v3.16 changelog entry: 15 of a real player's 18 seasons
 had 2-5 segments spanning different playlists, all indistinguishable to a "did I improve?"
-question — any answer could silently blend ranked and casual numbers. Evidence and design:
-`docs/superpowers/specs/2026-07-04-season-playlist-split-design.md`.
+question — any answer could silently blend ranked and casual numbers.
 
 ### Status
 Implemented via `superpowers:subagent-driven-development` on branch `season-playlist-split`
@@ -1066,9 +1054,8 @@ views over the replay tables as a candidate architecture.
 ### Why
 Found during 3.5.3a's browser smoke test: rows answers rendered as raw JSON arrays in the chat.
 Root cause wasn't a frontend bug — the pipeline had no step anywhere turning rows into a human
-answer. Design record: `docs/superpowers/specs/2026-07-04-rows-narration-design.md`. In the
-mockups' future UI the preserved `rows` feed the viz panel's data-table card, so nothing here is
-throwaway.
+answer. In the mockups' future UI the preserved `rows` feed the viz panel's data-table card, so
+nothing here is throwaway.
 
 ### Status
 Implemented via `superpowers:subagent-driven-development` on branch `rows-narration` (3 tasks +
@@ -1095,10 +1082,9 @@ route yet; (2) season data isn't split by playlist (ranked/unranked/quickmatch).
   the repo's start, same category as the earlier `.env.example` gap).
 
 ### Status
-Closes Phase 3.5.3a. Spec: `docs/superpowers/specs/2026-07-03-chat-ui-design.md`. 3.5.3b (public
-portfolio demo) remains deferred. Frontend mockups for the next UI iteration (welcome screen,
-split chat + visualization panel, dark/light themes) were designed in Figma the same day: spec
-`docs/superpowers/specs/2026-07-04-frontend-mockups-design.md`.
+Closes Phase 3.5.3a. 3.5.3b (public portfolio demo) remains deferred. Frontend mockups for the
+next UI iteration (welcome screen, split chat + visualization panel, dark/light themes) were
+designed in Figma the same day.
 
 ## v3.14 — Replay-Derived Coaching Signals (Phase 3.5.2)
 **Full test suite: 57/57. No changes to historical/live eval paths (purely additive).**
@@ -1130,21 +1116,18 @@ data, better served by computing exact SQL aggregates (as the project already do
 historical dataset) than by embedding rows for similarity search or fine-tuning a model. This also
 resolved the "additive overlay vs. rubric upgrade vs. new dedicated stat_type" design fork in favor
 of the overlay: the Impact Score stays a stable, comparable-over-time number, and only the
-explanation prose gets richer. Full design record:
-`docs/superpowers/specs/2026-07-03-replay-coaching-signals-design.md`.
+explanation prose gets richer.
 
 ### Status
 Closes Phase 3.5.2. Implemented via `superpowers:subagent-driven-development` on branch
 `replay-coaching-signals` (2 tasks, both task-level reviews and the final whole-branch review
-clean, no Critical/Important findings). Spec:
-`docs/superpowers/specs/2026-07-03-replay-coaching-signals-design.md`.
-Minor items carried from review, not yet acted on: threshold constants
+clean, no Critical/Important findings). Minor items carried from review, not yet acted on: threshold constants
 (`MIN_COACHING_ROUNDS` and friends) are an untuned starting point, to revisit once real replay
 volume is known; the `not_first_shooter` win-rate bucket currently absorbs engagements where the
 `first_shooter` heuristic returned `NULL` (undetermined), slightly diluting that bucket.
 Phase 3.5.3 (chat UI) was brainstormed in the same session and split into 3.5.3a (personal local
 chat UI — FastAPI + React, spec written, not yet planned/implemented) and 3.5.3b (public portfolio
-demo — deferred). See `docs/superpowers/specs/2026-07-03-chat-ui-design.md`.
+demo — deferred).
 
 ## v3.13 — Match Replay Ingestion Pipeline (Phase 3.5.5)
 **Full test suite: 47/47. No changes to historical/live eval paths (purely additive).**
@@ -1197,7 +1180,7 @@ Steam/Ubisoft Connect installs (one explicit `.env` value instead). No retry-sup
 quota-exceeded errors (exact error shape still unobserved).
 
 ### Status
-Closes Phase 3.5.5. Design: `docs/superpowers/specs/2026-07-03-replay-ingestion-design.md`.
+Closes Phase 3.5.5.
 
 ## v3.12 — Router Fix: Two-Player Comparisons + Season-History Eval Flakiness
 **Historical eval: 49/49 (100%). Live smoke: 22/22 (100%).**
@@ -1285,8 +1268,7 @@ Two items surfaced during design were deliberately deferred, not fixed:
   deliberately scoped to ship against `operator_stats` alone.
 
 ### Status
-Closes Phase 3.5.4. Design docs: `docs/superpowers/specs/2026-07-03-player-evaluation-impact-score-design.md`
-and `docs/superpowers/specs/2026-07-03-impact-score-side-aware-scoring-design.md`. Next: decide
+Closes Phase 3.5.4. Next: decide
 sequencing among 3.5.2 (live-data retrieval), 3.5.3 (chat UI), and 3.5.5 (replay ingestion) per
 `siege-coach-plan.md`.
 
@@ -1392,8 +1374,7 @@ The r6data API has real endpoints beyond the 3 already in use — most notably `
 patterns, which was explicitly ruled out as a defamation/harassment risk). Both were verified
 with real API calls against `GreasyJam`/`uplay` before being designed into the pipeline. Full
 reasoning and the explicit backlog (nemesis/kill-attribution, strategy knowledge base, charm-
-season lookup, MMR-squad-gap trivia) is in
-`docs/superpowers/specs/2026-07-02-eval-expansion-design.md`.
+season lookup, MMR-squad-gap trivia) informed the case set below.
 
 ### Explicit scope note
 No natural-language explanation layer was added. "Am I improving?" returns season-by-season
