@@ -31,20 +31,26 @@ the other two, run separately.
    - Title: `# Backend + Frontend Review — <today's date>`
    - An **Overview** section: one short paragraph, plus a table of every `Critical` and `High`
      severity finding across both agents (columns: Agent, Severity, Category, Location, Summary),
-     sorted Critical first. This is the "read this part first" section.
+     sorted Critical first. When two findings tie on severity, order them Backend before Frontend;
+     within one agent's own findings, preserve the order they appear in that agent's `## Findings`
+     section (do not re-sort within an agent). This is the "read this part first" section.
    - One section per agent, in this order: `## Backend`, `## Frontend` — each containing that
      agent's full response verbatim (its phase-by-phase `## Findings` breakdown and
-     `### Overall assessment`), demoted by one heading level so it nests under the agent's
-     section instead of colliding with the note's own top-level headings.
+     `### Overall assessment`), with every heading demoted by exactly one level so it nests under
+     the agent's section instead of colliding with the note's own top-level headings: the agent's
+     `## Findings` becomes `### Findings`, each `### Phase N: ...` subheading becomes `#### Phase
+     N: ...`, and the closing `### Overall assessment` becomes `#### Overall assessment`. Demote
+     every nested heading, not just the outermost one — a fresh agent should never leave phase
+     subheadings at the same depth as the demoted `### Findings` wrapper. If one agent's section
+     didn't complete (see step 2), still emit its `## Backend` or `## Frontend` heading — just put
+     the "did not complete: <error>" note under it instead of a demoted `## Findings` block.
    - A closing line reminding the reader this is report-only: no fixes were applied and no
      GitHub issues were filed automatically — triage findings into issues manually.
 
 4. **Save the note.** Use `mcp__obsidian__vault_write` to write the combined document to path
    `Project Reviews/YYYY-MM-DD-backend-frontend-review.md` (today's date) in the vault. If the
-   write fails because the `Project Reviews/` folder doesn't exist yet, retry by writing the same
-   path again — Obsidian's REST API creates missing parent folders on write; if it still fails,
-   create the folder explicitly first via whatever Obsidian vault tool supports folder creation,
-   then retry the write.
+   write fails because the `Project Reviews/` folder doesn't exist yet, create the folder
+   explicitly first via whatever Obsidian vault tool supports folder creation, then write again.
 
 5. **Report back to the user**: confirm the note was saved (give the path), and briefly state how
    many Critical/High findings were surfaced across both agents, so they know whether to read it
@@ -60,6 +66,8 @@ the other two, run separately.
   that decision belongs to the user.
 - Forgetting to demote each agent's internal headings by one level when assembling the combined
   note — their raw `## Findings` would otherwise collide with the combined document's own
-  top-level section headings.
+  top-level section headings. This applies to every nested heading, not just the outermost one:
+  `## Findings` → `### Findings`, `### Phase N: ...` → `#### Phase N: ...`, and
+  `### Overall assessment` → `#### Overall assessment` all need to move down one level together.
 - Also launching `repo-hygiene-reviewer` or `domain-eval-reviewer` here — those are separate
   skills (`repo-hygiene-review`, `domain-eval-review`) precisely so this one stays 2 agents, not 4.
