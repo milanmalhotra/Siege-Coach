@@ -34,7 +34,7 @@
   },
   {
     "id": "op_ash_total_kills",
-    "question": "How many total kills did Ash players get in the ranked dataset?",
+    "question": "How many total kills does Ash have?",
     "difficulty": "medium",
     "expected_sql": "SELECT SUM(nbkills) AS total_kills FROM round_performance WHERE operator_id = (SELECT id FROM operators WHERE safename = 'ash')",
     "expected_answer": [
@@ -42,7 +42,7 @@
         "total_kills": 198867
       }
     ],
-    "notes": "Cross-dataset join: encyclopedia + ranked dump"
+    "notes": "Cross-dataset join: encyclopedia + ranked dump. Rephrased from 'in the ranked dataset' to natural player phrasing (2026-07-24 domain/eval review, issue #99)."
   },
   {
     "id": "map_clubhouse_top_operator",
@@ -157,7 +157,7 @@
   },
   {
     "id": "op_jager_total_kills",
-    "question": "How many total kills did Jager players get in the ranked dataset?",
+    "question": "How many total kills does Jager have?",
     "difficulty": "medium",
     "expected_sql": "SELECT SUM(rp.nbkills) AS total_kills FROM round_performance rp JOIN operators o ON rp.operator_id = o.id WHERE o.safename = 'jager'",
     "expected_answer": [
@@ -165,7 +165,7 @@
         "total_kills": 214062
       }
     ],
-    "notes": "Same pattern as op_ash_total_kills; uses safename to avoid umlaut encoding issues"
+    "notes": "Same pattern as op_ash_total_kills; uses safename to avoid umlaut encoding issues. Rephrased from 'in the ranked dataset' to natural player phrasing (2026-07-24 domain/eval review, issue #99)."
   },
   {
     "id": "map_most_rounds",
@@ -522,10 +522,10 @@
   },
   {
     "id": "op_compare_ash_thermite_kills",
-    "question": "Compare Ash's and Thermite's total kills in the ranked dataset.",
+    "question": "Who gets more kills, Ash or Thermite?",
     "difficulty": "medium",
     "expected_sql": "SELECT o.name AS operator, SUM(rp.nbkills) AS total_kills FROM round_performance rp JOIN operators o ON rp.operator_id = o.id WHERE o.safename IN ('ash', 'thermite') GROUP BY o.name ORDER BY o.name",
-    "notes": "Two-operator comparison, single table + join, no live path involved",
+    "notes": "Two-operator comparison, single table + join, no live path involved. Rephrased from 'in the ranked dataset' to natural player phrasing (2026-07-24 domain/eval review, issue #99).",
     "expected_answer": [
       {
         "operator": "Ash",
@@ -644,5 +644,28 @@
     "difficulty": "easy",
     "expect_decline": true,
     "notes": "Out-of-scope question, second example to reduce reliance on one classifier call"
+  },
+  {
+    "id": "ambiguous_clubhouse_rounds_played",
+    "question": "How many rounds were played on Clubhouse?",
+    "difficulty": "hard",
+    "acceptable_metrics": [
+      "round",
+      "count"
+    ],
+    "notes": "Natural phrasing that map_clubhouse_round_count deliberately dodges via clinical 'round entries recorded' wording (see that case's notes) to force an exact COUNT(*) match. This variant keeps the COUNT(*) row-count vs COUNT(DISTINCT matchid, roundnumber) ambiguity under test rather than designed around — scored structurally like ambiguous_ash_how_good, since either interpretation is defensible (2026-07-24 domain/eval review, issue #99)."
+  },
+  {
+    "id": "endroundreason_chalet_attacker_losses",
+    "question": "What's the most common reason attackers lose rounds on Chalet?",
+    "difficulty": "medium",
+    "expected_sql": "SELECT rp.endroundreason, COUNT(*) AS count FROM round_performance rp JOIN maps m ON rp.map_id = m.id WHERE m.name = 'Chalet' AND rp.role = 'Attacker' AND rp.haswon = false GROUP BY rp.endroundreason ORDER BY count DESC LIMIT 1",
+    "notes": "Exercises endroundreason, a documented schema column untouched by every other case in this suite. KOST-style round-loss breakdown, a real coaching question (2026-07-24 domain/eval review, issue #98).",
+    "expected_answer": [
+      {
+        "endroundreason": "AttackersEliminated",
+        "count": 49176
+      }
+    ]
   }
 ]
