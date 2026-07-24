@@ -66,6 +66,20 @@
     ]
   },
   {
+    "id": "live_operator_stats_headshot_percent_phrasing_greasyjam",
+    "question": "What's GreasyJam's headshot percentage on Ace?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "expected_answer": [
+      {
+        "operator": "Ace",
+        "headshot_percent": 57.05
+      }
+    ],
+    "notes": "2026-07-24 domain/eval review, issue #101: headshot_percent is a genuine raw API field (headshotPercent), unlike clutch_rate/entry_success_rate, so this confirms the router correctly keeps it on operator_stats rather than routing to evaluation."
+  },
+  {
     "id": "live_playtime_greasyjam",
     "question": "How much has GreasyJam played overall?",
     "mode": "snapshot",
@@ -314,6 +328,82 @@
       "Thorn"
     ],
     "notes": "Confirms Entry Success Rate is excluded for a named Defender operator end-to-end, not just in unit tests."
+  },
+  {
+    "id": "live_evaluation_clutch_rate_phrasing_greasyjam",
+    "question": "What's GreasyJam's clutch rate on Thorn?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "check_evaluation": true,
+    "expected_scores": {
+      "operator": "Thorn",
+      "total": 61.26,
+      "low_sample": false
+    },
+    "required_score_fields": {
+      "components": "object"
+    },
+    "explanation_must_mention": [
+      "Thorn"
+    ],
+    "notes": "2026-07-24 domain/eval review, issue #101: before the router.py fix, this phrasing (a named Impact Score sub-component rather than 'how good'/'best'/'weakness' framing) misrouted to operator_stats, which has no clutch_rate field at all -- confirms the router now generalizes to component-name phrasing."
+  },
+  {
+    "id": "live_evaluation_entry_success_phrasing_greasyjam",
+    "question": "How good is GreasyJam's entry success rate on Ram?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "check_evaluation": true,
+    "expected_scores": {
+      "operator": "Ram",
+      "total": 57.55,
+      "low_sample": false
+    },
+    "required_score_fields": {
+      "components": "object"
+    },
+    "explanation_must_mention": [
+      "Ram"
+    ],
+    "notes": "2026-07-24 domain/eval review, issue #101: same router-generalization gap as live_evaluation_clutch_rate_phrasing_greasyjam, for entry_success_rate (an Attacker-only component) instead."
+  },
+  {
+    "id": "live_weakest_map_greasyjam",
+    "question": "Which map is GreasyJam weakest on?",
+    "mode": "local_db",
+    "expected_intent": "live_player",
+    "expected_source": "replay_coaching_signal",
+    "expect_error": false,
+    "seed_sql": "SELECT rm.map, ROUND(AVG(ror.shot_accuracy_pct)::numeric, 2)::float8 AS accuracy, COUNT(*) AS rounds FROM replay_operator_round_stats ror JOIN replay_matches rm ON rm.match_id = ror.match_id WHERE LOWER(ror.username) = LOWER('GreasyJam') AND ror.shot_accuracy_pct IS NOT NULL AND rm.map IS NOT NULL GROUP BY rm.map HAVING COUNT(*) >= 3 ORDER BY AVG(ror.shot_accuracy_pct) ASC LIMIT 1",
+    "notes": "2026-07-24 domain/eval review, issue #103: before answer_coaching_signal() existed, this question was misclassified as evaluation intent and returned an unrelated operator's Impact Score breakdown as 'scores' instead of the actual weakest-map signal. Ground truth is an independent re-derivation of get_coaching_signals()'s weakest_map query (not a call into that function itself), computed fresh at eval time like the local_db match_history cases, so it can't go stale as the local replay DB grows."
+  },
+  {
+    "id": "live_gunfight_winrate_greasyjam",
+    "question": "Why does GreasyJam lose 1v1 gunfights?",
+    "mode": "local_db",
+    "expected_intent": "live_player",
+    "expected_source": "replay_coaching_signal",
+    "expect_error": false,
+    "seed_sql": "SELECT ROUND(100.0 * SUM(CASE WHEN was_first AND won THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN was_first THEN 1 ELSE 0 END),0), 2)::float8 AS shot_first_win_rate, SUM(CASE WHEN was_first THEN 1 ELSE 0 END) AS shot_first_engagements, ROUND(100.0 * SUM(CASE WHEN NOT was_first AND won THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN NOT was_first THEN 1 ELSE 0 END),0), 2)::float8 AS not_shot_first_win_rate, SUM(CASE WHEN NOT was_first THEN 1 ELSE 0 END) AS not_shot_first_engagements FROM (SELECT first_shooter, winner, (LOWER(first_shooter) = LOWER('GreasyJam')) AS was_first, (winner IS NOT NULL AND LOWER(winner) = LOWER('GreasyJam')) AS won FROM replay_engagements WHERE (LOWER(player_a) = LOWER('GreasyJam') OR LOWER(player_b) = LOWER('GreasyJam')) AND first_shooter IS NOT NULL) e",
+    "notes": "2026-07-24 domain/eval review, issue #104: arguably the single most-searched real-player coaching question (Phase 3 research), previously misrouted the same way as live_weakest_map_greasyjam. Ground truth is an independent re-derivation of get_coaching_signals()'s first_shooter_win_rate query, computed fresh at eval time for the same drift-proofing reason."
+  },
+  {
+    "id": "live_positioning_approach_greasyjam",
+    "question": "Should GreasyJam hold angles or swing more?",
+    "mode": "local_db",
+    "expected_intent": "live_player",
+    "expected_source": "replay_coaching_signal",
+    "expect_error": false,
+    "expected_row_count": 1,
+    "required_fields": {
+      "holding_win_rate": "number",
+      "holding_engagements": "number",
+      "swinging_win_rate": "number",
+      "swinging_engagements": "number"
+    },
+    "notes": "2026-07-24 domain/eval review, issue #100: positioning_approach (v3.33/#68) had zero eval coverage and was misrouted the same way as weakest_map/first_shooter_win_rate before answer_coaching_signal() existed. No seed_sql here (unlike its siblings) -- positioning_approach's derivation from replay position/yaw trace data (_classify_positioning_approach) isn't practically re-derivable as an independent SQL query without duplicating that logic, so this is a structural check (field presence/type) like ambiguous_ash_how_good rather than a pinned exact value that would just restate the code under test."
   },
   {
     "id": "live_season_history_greasyjam",

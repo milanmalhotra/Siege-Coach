@@ -1,5 +1,70 @@
 # Changelog
 
+## v3.36 — Domain/Eval Review Fixes (Issues #97–#101, #103–#104)
+**Historical eval 51/51 (100%), live smoke 39/39 (100%), 327/327 pytest — no regressions.**
+
+### What shipped
+Worked through every actionable finding from the 2026-07-24 domain/eval coverage review (an avid
+R6S player's read on `eval/cases.json`/`eval/live_cases.json` against real player coaching
+questions, saved to Obsidian, filed as GitHub issues #97–#104), low severity first per this
+sweep's explicit request. Issue #102 (cross-referencing a live player's stats against historical
+rank benchmarks) was deferred as a real feature to brainstorm separately, not part of this branch.
+
+**Two real routing bugs found and fixed, not just eval gaps (#100, #103, #104):** the review
+flagged that `get_coaching_signals()`'s `weakest_map`, `first_shooter_win_rate`, and
+`positioning_approach` signals had zero eval coverage. Probing "confirm end-to-end what actually
+happens today" (the review's own recommendation) surfaced that all three questions were
+misclassified as `evaluation` intent and returned an **unrelated operator's** Impact Score
+breakdown as the structured `scores` answer (e.g. asking "which map am I weakest on?" returned a
+Deimos/Caveira operator breakdown) — the narration LLM happened to pull the correct signal into
+prose most of the time by reading `coaching_signals` context, but nothing guaranteed that, and the
+structured data a UI would render was simply wrong. This violated the project's standing
+"live-player and replay data paths are deterministic, not LLM-rescued" rule. Fixed properly rather
+than just pinning the old behavior: added three new `stat_type`s (`weakest_map`,
+`first_shooter_win_rate`, `positioning_approach`) to `router.py`'s classifier, a new
+`siege_coach_backend/agents/coaching_signal.py` agent (`answer_coaching_signal()`) that returns
+the correct signal directly as `rows` — 100% local Postgres via `get_coaching_signals()`, never
+touching the external r6data API, mirroring `answer_match_history()`'s single-player scoping — and
+wired it into `dispatch.py` under a new `source: "replay_coaching_signal"` (added to
+`narration.py`'s allowed-sources tuple so coach-voice prose still attaches). Added 3 live eval
+cases (`live_weakest_map_greasyjam`, `live_gunfight_winrate_greasyjam`,
+`live_positioning_approach_greasyjam`); the first two pin exact values via an independent SQL
+re-derivation of the signal (not a call into the code under test) computed fresh at eval time, the
+third is a structural check since positioning's replay-trace derivation isn't practically
+re-implementable as a seed_sql. Added `tests/agents/test_coaching_signal.py` (7 cases).
+
+**A third, related router bug (#101):** named Impact Score sub-components (`clutch_rate`,
+`entry_success_rate`) were also misrouted — to `operator_stats` instead of `evaluation` — because
+the classifier had no guidance distinguishing a computed score component from a raw API field.
+Asking "what's my clutch rate on Thorn" returned a raw stats row with no `clutch_rate` field at
+all. Fixed with a router prompt clarification (computed components stay on `evaluation` even when
+phrased around one sub-metric, not just "how good am I" framing); `headshot_percent` correctly
+stays on `operator_stats` since that one *is* a real raw API field. Added 3 live cases confirming
+the fix (`live_evaluation_clutch_rate_phrasing_greasyjam`,
+`live_evaluation_entry_success_phrasing_greasyjam`,
+`live_operator_stats_headshot_percent_phrasing_greasyjam`).
+
+**Historical suite coverage (#98, #99):** added `endroundreason_chalet_attacker_losses`, the
+first case anywhere in the suite to exercise `endroundreason` — a documented schema column that
+was completely untested, and the exact column needed for real "what's costing me rounds"
+KOST-style questions. Also a natural-phrasing pass: rephrased three cases
+(`op_ash_total_kills`, `op_jager_total_kills`, `op_compare_ash_thermite_kills`) that used the
+db-engineer meta-phrase "in the ranked dataset" — a real player would just ask "how many kills
+does Ash have" — and added `ambiguous_clubhouse_rounds_played`, a structurally-scored case that
+keeps the COUNT(*) vs. COUNT(DISTINCT matchid, roundnumber) ambiguity under test using natural
+phrasing, rather than only testing the deliberately clinical wording `map_clubhouse_round_count`
+uses to dodge it.
+
+**Docs (#97):** CLAUDE.md's "Eval design" section claimed `season_history`/`match_history` had
+zero eval coverage well after both shipped cases in v3.17/v3.18 — replaced the stale static claim
+with a pointer to GitHub issues as the actual source of truth for coverage gaps, so this can't go
+stale the same way again.
+
+### Verified, not just claimed
+Full pytest suite re-run after each backend change (327/327, including the new
+`test_coaching_signal.py`), both eval suites re-run at the end: 51/51 historical (49 + 2 new),
+39/39 live smoke (33 + 6 new). Frontend wasn't touched this sweep, so vitest/lint weren't re-run.
+
 ## v3.35 — Repo Hygiene Review Fixes (Issues #93–#96)
 **Historical eval 49/49 (100%), live smoke 33/33 (100%), 320/320 pytest — no regressions.**
 
