@@ -77,7 +77,6 @@ input, external API responses) and not defensively re-checked on already-trusted
 — over-validation of trusted internal code is itself a code-smell this project's own CLAUDE.md
 explicitly asks reviewers to avoid rewarding.
 
-<!-- shared output format block starts here -->
 ## Output format
 
 End your review with a single markdown section titled `## Findings`, containing one subsection

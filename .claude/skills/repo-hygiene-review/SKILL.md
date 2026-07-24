@@ -35,10 +35,8 @@ be run on its own without also spending tokens on a full code review.
 
 4. **Save the note.** Use `mcp__obsidian__vault_write` to write the document to path
    `Project Reviews/YYYY-MM-DD-repo-hygiene-review.md` (today's date) in the vault. If the write
-   fails because the `Project Reviews/` folder doesn't exist yet, retry by writing the same path
-   again — Obsidian's REST API creates missing parent folders on write; if it still fails, create
-   the folder explicitly first via whatever Obsidian vault tool supports folder creation, then
-   retry the write.
+   fails because the `Project Reviews/` folder doesn't exist yet, create the folder explicitly
+   first via whatever Obsidian vault tool supports folder creation, then write again.
 
 5. **Report back to the user**: confirm the note was saved (give the path), and briefly state how
    many Critical/High findings were surfaced, so they know whether to read it right away or at
