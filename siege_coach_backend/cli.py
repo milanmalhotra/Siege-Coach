@@ -1,11 +1,14 @@
 """CLI entrypoint. Run: python -m siege_coach_backend.cli "your question here\""""
 
+import logging
 import os
 import sys
 
 from siege_coach_backend.config.logging_config import configure_logging
 from siege_coach_backend.data.replay_ingest import sync_replays
 from siege_coach_backend.dispatch import answer
+
+logger = logging.getLogger(__name__)
 
 
 def main():
@@ -19,7 +22,12 @@ def main():
     question = " ".join(sys.argv[1:])
     print(f"Question: {question}\n")
 
-    result = answer(question, verbose=True)
+    try:
+        result = answer(question, verbose=True)
+    except Exception as e:
+        logger.exception("answer() failed for question=%r", question)
+        print(f"Error: {e}")
+        sys.exit(1)
 
     if result.get("source") == "out_of_scope":
         print(result["error"])

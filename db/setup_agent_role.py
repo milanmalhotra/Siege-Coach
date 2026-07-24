@@ -5,9 +5,16 @@ Reads the role name and password out of AGENT_DATABASE_URL (single source of
 truth -- the script and the runtime can never disagree), connects as the admin
 user from DATABASE_URL, and creates the role or updates its password, then
 (re)grants read access. Idempotent -- safe to re-run any time, mirroring
-schema.sql's design. New tables created later by the admin user are covered
-by the ALTER DEFAULT PRIVILEGES grant, so this script only needs re-running
-if the role or its password should change.
+schema.sql's design.
+
+Grants SELECT on exactly the tables schema_context.py's RAG chunks expose to
+LLM-generated SQL (scripts/embed_schema.py's CHUNKS list) -- not a blanket grant
+on the whole schema, so replay_*/live_stats_cache/schema_embeddings stay
+unreadable by agent-generated SQL even though the prompt-level guardrail
+already keeps the model from querying them. Deliberately no ALTER DEFAULT
+PRIVILEGES grant either: a new table should require adding it to
+AGENT_READABLE_TABLES and re-running this script, not silently becoming
+agent-readable the moment it's created.
 
 Usage: venv/Scripts/python db/setup_agent_role.py
 """
@@ -20,6 +27,13 @@ from psycopg2 import sql
 from dotenv import load_dotenv
 
 load_dotenv()
+
+# Must match the tables scripts/embed_schema.py's CHUNKS list actually documents for the
+# historical text-to-SQL path -- update both together.
+AGENT_READABLE_TABLES = [
+    "operators", "weapons", "operator_weapons", "maps", "ranks", "seasons",
+    "round_performance",
+]
 
 
 def main():
@@ -62,12 +76,21 @@ def main():
         cur.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
             sql.Identifier(dbname), sql.Identifier(role)))
         cur.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(role)))
-        cur.execute(sql.SQL("GRANT SELECT ON ALL TABLES IN SCHEMA public TO {}").format(
+
+        # GRANT is additive -- explicitly revoke first so re-running this script actually
+        # narrows access for a role that previously held the old blanket ALL TABLES grant,
+        # rather than just layering a scoped grant on top of one that's still in effect.
+        cur.execute(sql.SQL("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {}").format(
             sql.Identifier(role)))
         cur.execute(sql.SQL(
-            "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO {}"
+            "ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE SELECT ON TABLES FROM {}"
         ).format(sql.Identifier(role)))
-        print(f"Granted CONNECT, USAGE, and SELECT (current + future tables) to {role}.")
+        cur.execute(sql.SQL("GRANT SELECT ON {} TO {}").format(
+            sql.SQL(", ").join(sql.Identifier(t) for t in AGENT_READABLE_TABLES),
+            sql.Identifier(role),
+        ))
+        print(f"Granted CONNECT, USAGE, and SELECT on {len(AGENT_READABLE_TABLES)} table(s) "
+              f"({', '.join(AGENT_READABLE_TABLES)}) to {role}.")
     finally:
         conn.close()
 

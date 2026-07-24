@@ -98,31 +98,34 @@ def test_local_db_cases_patch_fetchers_to_raise(tmp_path):
     assert seen["raised"] is True
 
 
-def test_local_db_unseeded_case_is_skipped():
-    def fake_answer(question, narrate=True, default_username=None):
-        raise AssertionError("answer() must not run for an unseeded case")
-
-    case = {"id": "x", "question": "q", "mode": "local_db",
-            "expected_intent": "live_player", "expect_error": False,
-            "seed_sql": "SELECT 1"}
-    results = rls.run_local_db_cases([case], fake_answer)
-    assert results[0]["status"] == "skipped"
-
-
-def test_seed_local_db_cases_writes_expected_answer_and_count(tmp_path, monkeypatch):
-    cases = [
-        {"id": "a", "mode": "local_db", "seed_sql": "SELECT x", "expect_error": False},
-        {"id": "b", "mode": "snapshot", "expected_answer": [{"y": 1}]},
-    ]
-    cases_path = tmp_path / "cases.json"
-    import json
-    cases_path.write_text(json.dumps(cases))
-    monkeypatch.setattr(rls, "CASES_PATH", cases_path)
+def test_local_db_case_computes_expected_answer_live(monkeypatch):
+    """A case with seed_sql gets expected_answer/expected_row_count computed fresh from the
+    DB immediately before running -- never a frozen value -- so it can't go stale as the local
+    replay DB grows between eval runs (issue #73, the recurring drift class)."""
     monkeypatch.setattr(rls, "run_sql", lambda sql: [{"map": "Chalet", "kills": 11}])
 
-    rls.seed_local_db_cases()
+    def fake_answer(question, narrate=True, default_username=None):
+        return {"source": "replay_match_history", "error": None,
+                "rows": [{"map": "Chalet", "kills": 11}]}
 
-    reread = json.loads(cases_path.read_text())
-    assert reread[0]["expected_answer"] == [{"map": "Chalet", "kills": 11}]
-    assert reread[0]["expected_row_count"] == 1
-    assert "expected_answer" not in reread[1] or reread[1]["expected_answer"] == [{"y": 1}]
+    case = {"id": "x", "question": "q", "mode": "local_db",
+            "expected_intent": "live_player", "expected_source": "replay_match_history",
+            "expect_error": False, "seed_sql": "SELECT map, kills FROM whatever"}
+    results = rls.run_local_db_cases([case], fake_answer)
+    assert results[0]["status"] == "PASS"
+    assert results[0]["expected_row_count"] == 1
+
+
+def test_local_db_case_fails_when_live_answer_diverges(monkeypatch):
+    """Confirms the live-computed ground truth is actually enforced, not just attached."""
+    monkeypatch.setattr(rls, "run_sql", lambda sql: [{"map": "Chalet", "kills": 11}])
+
+    def fake_answer(question, narrate=True, default_username=None):
+        return {"source": "replay_match_history", "error": None,
+                "rows": [{"map": "Coastline", "kills": 3}]}
+
+    case = {"id": "x", "question": "q", "mode": "local_db",
+            "expected_intent": "live_player", "expected_source": "replay_match_history",
+            "expect_error": False, "seed_sql": "SELECT map, kills FROM whatever"}
+    results = rls.run_local_db_cases([case], fake_answer)
+    assert results[0]["status"].startswith("FAIL")

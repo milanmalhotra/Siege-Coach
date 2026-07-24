@@ -8,15 +8,13 @@ from typing import Dict, List, Optional
 import psycopg2
 import psycopg2.extras
 
-from siege_coach_backend.clients.anthropic_client import ask_model
 from siege_coach_backend.data.connection import get_conn
-from siege_coach_backend.data.live_stats import get_live_stats
+from siege_coach_backend.data.live_stats import DEFAULT_LIVE_PLATFORM, get_live_stats
 from siege_coach_backend.data.replay_ingest import get_coaching_signals
+from siege_coach_backend.agents.narration import run_explanation_model
 import siege_coach_backend.domain.impact_score as evaluation
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_LIVE_PLATFORM = "uplay"  # PC; assumed when a live-player question doesn't state one
 
 EVALUATION_EXPLANATION_SYSTEM_PROMPT = """You are explaining a Rainbow Six Siege player's
 "Siege Coach Impact Score" -- a weighted 0-100 score computed from real performance data on one
@@ -78,7 +76,6 @@ Respond with ONLY the explanation text, no markdown, no preamble."""
 _WEAKNESS_KEYWORDS = ("weak", "worst", "struggl")
 _ATTACKER_KEYWORDS = ("attack",)
 _DEFENDER_KEYWORDS = ("defender", "defense", "defence")
-_FORBIDDEN_EXPLANATION_TERMS = ("kost", "trade rate", "utility efficiency", "objective contribution")
 
 
 def _wants_weakest_operator(question: str) -> bool:
@@ -114,20 +111,6 @@ def _fetch_operator_roles(operator_names: List[str]) -> Dict[str, dict]:
         return {}
 
 
-def _run_explanation_model(prompt: str, system: str) -> Optional[str]:
-    try:
-        explanation = ask_model(prompt, system=system, temperature=1.0).strip()
-    except Exception:
-        logger.exception("_run_explanation_model failed")
-        return None
-
-    lowered = explanation.lower()
-    if any(term in lowered for term in _FORBIDDEN_EXPLANATION_TERMS):
-        return None
-
-    return explanation
-
-
 def _explain_evaluation(
     question: str, scores: dict, role_info: dict, coaching_signals: Optional[dict] = None
 ) -> Optional[str]:
@@ -144,7 +127,7 @@ def _explain_evaluation(
     )
     if coaching_signals:
         prompt += "\n\nReplay-derived coaching signals:\n" + json.dumps(coaching_signals, indent=2)
-    return _run_explanation_model(prompt, EVALUATION_EXPLANATION_SYSTEM_PROMPT)
+    return run_explanation_model(prompt, EVALUATION_EXPLANATION_SYSTEM_PROMPT)
 
 
 def _pick_payload(pick: dict, roles_by_operator: Dict[str, dict]) -> dict:
@@ -197,7 +180,7 @@ def _ensure_all_operators_named(
         + f"\n\nYour previous explanation did not mention: {', '.join(missing)}. Rewrite the "
           f"explanation so it explicitly names every operator listed above by name: {all_names}."
     )
-    retried = _run_explanation_model(retry_prompt, ROSTER_EVALUATION_EXPLANATION_SYSTEM_PROMPT)
+    retried = run_explanation_model(retry_prompt, ROSTER_EVALUATION_EXPLANATION_SYSTEM_PROMPT)
     if retried is not None:
         explanation = retried
         missing = _missing_operator_names(retried, sides_payload)
@@ -224,7 +207,7 @@ def _explain_roster_evaluation(
     prompt = f"Question: {question}\n\nResults:\n" + json.dumps(sides_payload, indent=2)
     if coaching_signals:
         prompt += "\n\nReplay-derived coaching signals:\n" + json.dumps(coaching_signals, indent=2)
-    explanation = _run_explanation_model(prompt, ROSTER_EVALUATION_EXPLANATION_SYSTEM_PROMPT)
+    explanation = run_explanation_model(prompt, ROSTER_EVALUATION_EXPLANATION_SYSTEM_PROMPT)
     return _ensure_all_operators_named(explanation, sides_payload, prompt)
 
 

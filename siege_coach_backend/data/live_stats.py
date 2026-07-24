@@ -25,6 +25,10 @@ logger = logging.getLogger(__name__)
 
 TTL_HOURS = int(os.getenv("LIVE_STATS_TTL_HOURS", "24"))
 
+# PC; assumed when a live-player question doesn't state one. Shared by agents/live.py and
+# agents/evaluation_flow.py so the two live-data paths can't silently disagree on the default.
+DEFAULT_LIVE_PLATFORM = "uplay"
+
 FETCHERS = {
     "account_info": lambda u, p: live_client.fetch_account_info(u, p),
     "stats": lambda u, p: live_client.fetch_stats(u, p, platform_family="pc"),
@@ -85,7 +89,7 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
         }]
 
     if stat_type == "operator_stats":
-        return [
+        rows = [
             {
                 "operator": op.get("operator"),
                 "side": op.get("side"),
@@ -105,6 +109,19 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
                 "match_win_percent": op.get("matchWinPercent"),
             }
             for op in raw_json.get("operators", [])
+        ]
+        # domain/impact_score.py's score_operator() divides by rounds_played and does
+        # arithmetic directly on match_win_percent/kd/headshot_percent/clutches* -- a row with
+        # zero rounds or a null required field would crash it, and answer_evaluation()'s
+        # named-operator path calls score_operator() directly, bypassing score_roster()'s
+        # min-rounds filter. Drop unscoreable rows here, once, rather than re-validating at
+        # every call site.
+        required_fields = ("kd", "match_win_percent", "headshot_percent", "rounds_played",
+                           "deaths", "clutches", "clutches_lost", "first_bloods", "first_deaths")
+        return [
+            r for r in rows
+            if r.get("rounds_played") not in (None, 0)
+            and all(r.get(f) is not None for f in required_fields)
         ]
 
     if stat_type == "stats":
@@ -182,7 +199,7 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
     raise ValueError(f"Unknown stat_type: {stat_type}")
 
 
-def get_live_stats(username: str, platform: str, stat_type: str, force_refresh: bool = False) -> dict:
+def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
     """
     Returns {"rows": [...], "cache_hit": bool, "stale": bool, "fetched_at": str|None, "error": str|None}.
     Never raises -- all failure modes are folded into "error".
@@ -191,9 +208,14 @@ def get_live_stats(username: str, platform: str, stat_type: str, force_refresh: 
         return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None,
                 "error": f"Unknown stat_type: {stat_type}"}
 
-    cached = _get_cached(username, platform, stat_type)
+    try:
+        cached = _get_cached(username, platform, stat_type)
+    except psycopg2.Error:
+        logger.exception("get_live_stats: cache read failed for username=%s platform=%s "
+                          "stat_type=%s -- treating as cache miss", username, platform, stat_type)
+        cached = None
 
-    if cached and not force_refresh and not _is_stale(cached["fetched_at"]):
+    if cached and not _is_stale(cached["fetched_at"]):
         return {
             "rows": normalize_live_rows(stat_type, cached["raw_json"]),
             "cache_hit": True, "stale": False,
@@ -237,7 +259,11 @@ def get_live_stats(username: str, platform: str, stat_type: str, force_refresh: 
         return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None, "error": str(e)}
 
     live_budget.record_calls(1)
-    _upsert_cache(username, platform, stat_type, raw_json)
+    try:
+        _upsert_cache(username, platform, stat_type, raw_json)
+    except psycopg2.Error:
+        logger.exception("get_live_stats: cache write failed for username=%s platform=%s "
+                          "stat_type=%s -- returning fresh data uncached", username, platform, stat_type)
     return {
         "rows": normalize_live_rows(stat_type, raw_json),
         "cache_hit": False, "stale": False,

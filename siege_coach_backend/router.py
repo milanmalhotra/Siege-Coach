@@ -132,12 +132,14 @@ def classify_intent(question: str) -> dict:
     Falls back to "historical" if the model's response can't be parsed, so a classification
     glitch degrades to the existing, well-tested SQL path rather than crashing.
     """
-    raw = ask_model(question, system=CLASSIFY_SYSTEM_PROMPT)
     try:
+        raw = ask_model(question, system=CLASSIFY_SYSTEM_PROMPT)
         result = _extract_json(raw)
-    except (json.JSONDecodeError, ValueError):
-        logger.warning("classify_intent: model response failed to parse as JSON, "
-                        "falling back to historical intent. raw=%r", raw)
+        if not isinstance(result, dict):
+            raise ValueError(f"expected a JSON object, got {type(result).__name__}")
+    except Exception as e:
+        logger.warning("classify_intent: model call/response failed (%s), "
+                        "falling back to historical intent", e)
         return {"intent": "historical", "usernames": [], "platform": None, "stat_type": None,
                 "operator": None, "playlist": None, "match_count": None, "mode": None}
 

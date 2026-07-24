@@ -12,6 +12,8 @@ logger = logging.getLogger(__name__)
 NARRATION_MAX_ROWS = 30
 NARRATION_MAX_CHARS = 600
 
+_FORBIDDEN_EXPLANATION_TERMS = ("kost", "trade rate", "utility efficiency", "objective contribution")
+
 NARRATION_SYSTEM_PROMPT = """You are a Rainbow Six Siege coach answering a player's question
 from a list of data rows (JSON). Answer the question directly in 1-3 plain sentences, in a
 friendly coach voice.
@@ -54,6 +56,27 @@ def narrate_rows(question: str, rows: List[Dict]) -> Optional[str]:
     except Exception:
         logger.exception("narrate_rows failed")
         return None
+
+
+def run_explanation_model(prompt: str, system: str) -> Optional[str]:
+    """
+    Shared free-form LLM explanation step for agents that need prose beyond narrate_rows()'s
+    row-phrasing role -- currently evaluation_flow.py (Impact Score explanations) and
+    match_detail.py (match summaries). Never raises, and filters out any explanation that
+    leaks one of the metric names this project's scoring model explicitly excludes (KOST,
+    Trade Rate, Utility Efficiency, Objective Contribution).
+    """
+    try:
+        explanation = ask_model(prompt, system=system, temperature=1.0).strip()
+    except Exception:
+        logger.exception("run_explanation_model failed")
+        return None
+
+    lowered = explanation.lower()
+    if any(term in lowered for term in _FORBIDDEN_EXPLANATION_TERMS):
+        return None
+
+    return explanation
 
 
 def _attach_narration(question: str, result: dict) -> dict:
