@@ -28,9 +28,10 @@ export default function CenteredPrompt({ gamertag, onSubmit }) {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder="Ask about your performance, operators, maps…"
+          aria-label="Ask the coach"
           autoFocus
         />
-        <button className="send-btn" type="submit">→</button>
+        <button className="send-btn" type="submit" aria-label="Send">→</button>
       </form>
       <div className="chips">
         {CHIPS.map((c) => (

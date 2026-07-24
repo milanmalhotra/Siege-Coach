@@ -4,7 +4,7 @@
 const GROUP_COLORS = { Kills: 'good', Deaths: 'bad' }
 
 function axisText(palette) {
-  return { color: palette.textDim, fontFamily: 'JetBrains Mono, monospace', fontSize: 11 }
+  return { color: palette.textDim, fontFamily: palette.fontMono, fontSize: 11 }
 }
 
 function baseGrid(palette) {
@@ -21,7 +21,7 @@ function radarOption(card, palette) {
       text: String(card.total),
       right: 8,
       top: 0,
-      textStyle: { color: palette.accent, fontSize: 22, fontWeight: 700, fontFamily: 'Rajdhani, sans-serif' },
+      textStyle: { color: palette.accent, fontSize: 22, fontWeight: 700, fontFamily: palette.fontHeading },
     },
     tooltip: { backgroundColor: palette.panel, borderColor: palette.border,
       textStyle: { color: palette.text } },
@@ -104,10 +104,13 @@ function lineOption(card, palette) {
 }
 
 export function buildOption(card, palette) {
-  if (card.kind === 'radar') return radarOption(card, palette)
-  if (card.kind === 'line') return lineOption(card, palette)
-  if (card.kind === 'bars') {
-    return card.rows ? barsRowsOption(card, palette) : barsGroupedOption(card, palette)
-  }
-  throw new Error(`No ECharts option builder for card kind: ${card.kind}`)
+  let option
+  if (card.kind === 'radar') option = radarOption(card, palette)
+  else if (card.kind === 'line') option = lineOption(card, palette)
+  else if (card.kind === 'bars') option = card.rows ? barsRowsOption(card, palette) : barsGroupedOption(card, palette)
+  else throw new Error(`No ECharts option builder for card kind: ${card.kind}`)
+
+  // Lets ECharts auto-generate a text description of the chart for screen readers --
+  // chart-only answers otherwise convey zero information to assistive tech.
+  return { ...option, aria: { enabled: true } }
 }

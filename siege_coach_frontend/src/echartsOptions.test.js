@@ -5,6 +5,7 @@ import { buildOption } from './echartsOptions.js'
 const palette = {
   text: '#e8eaed', textDim: '#9aa3ad', border: '#2a3038', accent: '#f2a33c',
   chart2: '#5b8db8', good: '#46a758', bad: '#e5484d', panel: '#1b1f24',
+  fontHeading: "'Rajdhani', sans-serif", fontMono: "'JetBrains Mono', monospace",
 }
 
 describe('buildOption', () => {

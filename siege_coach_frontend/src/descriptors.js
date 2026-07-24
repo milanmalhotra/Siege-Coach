@@ -23,14 +23,16 @@ function statsCards(question, result) {
   }
   const cards = []
   for (const [board, r] of byBoard) {
-    const title = String(board).toUpperCase()
+    // Uppercase display is a CSS concern (.rajdhani on the title, text-transform on .rank-sub),
+    // not something baked into the data here -- both classes uppercase visually either way.
+    const title = String(board)
     const maxTier = r.max_rank_points != null ? tierFromRankPoints(r.max_rank_points) : null
     cards.push({
       kind: 'rank',
       title,
       tier: tierFromRankPoints(r.rank_points),
       points: `${fmtNumber(r.rank_points)} RP`,
-      sub: maxTier ? `MAX: ${maxTier.toUpperCase()} · ${fmtNumber(r.max_rank_points)} RP` : undefined,
+      sub: maxTier ? `MAX: ${maxTier} · ${fmtNumber(r.max_rank_points)} RP` : undefined,
     })
     cards.push(tilesCard(title, [
       r.kills != null && r.deaths != null ? tile('K/D', kdRatio(r.kills, r.deaths).toFixed(2)) : null,
@@ -188,7 +190,7 @@ function matchDetailCards(question, result) {
   const accuracy = fired > 0 ? Math.round((hit / fired) * 1000) / 10 : 0
 
   const cards = [
-    tilesCard(`${String(d.map ?? '').toUpperCase()} · ${String(d.mode ?? '').toUpperCase()}`, [
+    tilesCard(`${String(d.map ?? '')} · ${String(d.mode ?? '')}`, [
       tile('FINAL', `${d.blue_score ?? '—'}–${d.orange_score ?? '—'}`),
       tile('K/D', `${kills}/${deaths}`),
       tile('ACCURACY', `${accuracy}%`),
@@ -257,5 +259,3 @@ export function structuredCards(question, result) {
   const cards = builder(question, result).filter(Boolean)
   return cards.length ? cards : null
 }
-
-export { DESCRIPTORS }

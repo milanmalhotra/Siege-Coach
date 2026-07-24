@@ -1,4 +1,17 @@
-const BASE = 'http://localhost:8000'
+const BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000'
+
+export class ApiError extends Error {
+  constructor(status) {
+    super(`Server error (${status})`)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+async function parseJsonResponse(res) {
+  if (!res.ok) throw new ApiError(res.status)
+  return res.json()
+}
 
 export async function postSetup(gamertag, replayDir) {
   const res = await fetch(`${BASE}/api/setup`, {
@@ -6,12 +19,12 @@ export async function postSetup(gamertag, replayDir) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ gamertag, replay_dir: replayDir }),
   })
-  return res.json() // {ok, errors: {gamertag, replay_dir}}
+  return parseJsonResponse(res) // {ok, errors: {gamertag, replay_dir}}
 }
 
 export async function getIngestStatus() {
   const res = await fetch(`${BASE}/api/ingest-status`)
-  return res.json() // {state, matches_done, matches_total, rounds_ingested}
+  return parseJsonResponse(res) // {state, matches_done, matches_total, rounds_ingested}
 }
 
 export async function postAsk(question, history, gamertag) {
@@ -20,5 +33,5 @@ export async function postAsk(question, history, gamertag) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ question, history, gamertag }),
   })
-  return res.json() // the full answer() result dict
+  return parseJsonResponse(res) // the full answer() result dict
 }
