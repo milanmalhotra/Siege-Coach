@@ -1,0 +1,314 @@
+# Siege Coach — Backend ↔ Frontend API Contract
+
+Source of truth: `siege_coach_backend/server.py` (endpoints), `dispatch.answer()` and the
+agents' docstrings (payload shapes), `siege_coach_frontend/src/api.js` + `chatLogic.js` +
+`vizspec.js`/`descriptors.js` (what the frontend actually consumes). This doc is
+documentation, not generated — if you change an endpoint or an answer field, update this
+file in the same commit.
+
+The server is personal/local only: no auth, CORS locked to the Vite dev origins
+(`http://localhost:5173`, `http://127.0.0.1:5173`), base URL `http://localhost:8000`
+(overridable via `VITE_API_BASE`).
+
+**Error convention, project-wide:** domain failures travel *inside* a `200` body as
+`{"error": "..."}` — the never-raise contract. A non-2xx status only happens when
+something escapes that contract (or FastAPI itself rejects the request, e.g. `422` on a
+malformed body); the frontend turns those into a thrown `ApiError` and shows
+`Request failed: ...` in the chat.
+
+---
+
+## 1. Endpoints
+
+### POST `/api/ask` — ask the coach a question
+
+Request (`AskRequest`):
+
+```jsonc
+{
+  "question": "how did I do in my last 3 matches?",
+  "history": [                       // prior turns, oldest first; [] on the first turn
+    { "question": "...", "answer": "..." }
+  ],
+  "gamertag": "GreasyJam"            // the signed-in gamertag; may be null
+}
+```
+
+- `history` feeds `resolve_followup()`, which rewrites the question to stand alone —
+  see [§3](#3-conversation-state-contract).
+- `gamertag` is only consulted when a live-player question names nobody; it's injected
+  as the username deterministically (no prompt changes).
+
+Response: `200` with one of the answer-payload variants in [§2](#2-the-answer-payload-variant-by-variant).
+If `answer()` itself throws (contract breach), the handler returns `200` with a bare
+`{"error": "..."}` and no other fields.
+
+### POST `/api/setup` — validate the welcome screen and kick off ingestion
+
+Request (`SetupRequest`):
+
+```jsonc
+{
+  "gamertag": "GreasyJam",
+  "replay_dir": "C:\\Users\\me\\Documents\\My Games\\Rainbow Six - Siege\\...\\MatchReplay",
+  "platform": "uplay"                // optional, defaults to "uplay"
+}
+```
+
+Response — both fields are validated independently so the UI can show both errors at once:
+
+```jsonc
+{
+  "ok": false,
+  "errors": {
+    "gamertag": "Gamertag not found on Ubisoft servers",   // or null
+    "replay_dir": "Folder not found or contains no .rec files"  // or null
+  }
+}
+```
+
+On `ok: true` the server starts **one** background daemon thread running replay
+ingestion (a second `/api/setup` while one is running does not start another) and the
+UI transitions to polling `/api/ingest-status`. Known simplification: a transient
+r6data outage also renders as "not found" — the user just retries.
+
+### GET `/api/ingest-status` — poll ingestion progress
+
+Response (the server's single piece of cross-request state, a lock-guarded in-memory dict):
+
+```jsonc
+{
+  "state": "running",        // "idle" | "running" | "done" | "error"
+  "matches_done": 4,
+  "matches_total": 12,
+  "rounds_ingested": 31
+}
+```
+
+---
+
+## 2. The answer payload, variant by variant
+
+Every `/api/ask` response shares a common envelope; which extra fields appear depends on
+which agent answered. The discriminator is `source` — **except** for Impact Score
+evaluations, which reuse `source: "live"` and are recognized by the presence of a
+`scores` key instead.
+
+| Always present | Meaning |
+|---|---|
+| `source` | `"sql"` \| `"live"` \| `"replay_match_history"` \| `"replay_match_detail"` \| `"replay_coaching_signal"` \| `"out_of_scope"` |
+| `error` | `null` on success, a human-readable string on failure |
+| `retries` | SQL self-correction attempts used (always `0` for non-SQL sources) |
+| `rows` / `sql` | present on rows-shaped variants; `sql` is non-null only for `source: "sql"` |
+
+How the frontend consumes any variant (`chatLogic.js` → the chat bubble,
+`vizspec.js`/`descriptors.js` → the viz panel):
+
+- **Chat bubble** (`renderAnswer()`, first match wins): `error` → the error text;
+  `scores` present → `explanation`; `match_detail` present → `explanation`;
+  `narration` present → narration; else a pointer to the viz panel (or "No data
+  returned." when `rows` is empty).
+- **Viz panel** (`answerToVizSpec()`): errored and out-of-scope results produce nothing;
+  `scores` → radar card(s); otherwise a descriptor keyed by
+  `live:{live_meta.stat_type}` or by `source`; any rows-shaped result with no
+  descriptor falls back to generic auto-generated cards (`fallback.js`).
+- The panel always shows the **most recent** viz-worthy answer, scanning newest-first.
+
+### 2a. `source: "sql"` — historical dataset
+
+```jsonc
+{
+  "sql": "SELECT o.name, ... FROM round_performance rp JOIN operators o ...",
+  "rows": [ { "name": "Tachanka", "win_rate": 0.54 } ],   // column names come from the generated SQL
+  "error": null,
+  "retries": 0,                     // >0 = the retry loop had to fix the SQL
+  "source": "sql",
+  "narration": "Tachanka tops the table at a 54% round win rate." // or null when narration failed
+}
+```
+
+Consumers: narration → chat bubble; rows → viz panel via the generic fallback cards
+(there is no `sql` descriptor). The `sql` and `retries` fields are **ignored by the UI**
+— only the CLI's verbose mode surfaces them.
+
+### 2b. `source: "live"` — live player stats (generic)
+
+```jsonc
+{
+  "sql": null,
+  "rows": [ { "username": "GreasyJam", "board": "ranked", "season_id": 38,
+              "rank_points": 3120, "max_rank_points": 3305,
+              "kills": 812, "deaths": 790, "wins": 41, "losses": 38, "playlist": "ranked" } ],
+  "error": null,
+  "retries": 0,
+  "source": "live",
+  "live_meta": {
+    "usernames": ["GreasyJam"], "platform": "uplay", "stat_type": "stats",
+    "cache_hit": true, "stale": false, "fetched_at": "2026-07-24T18:03:11Z",
+    "platform_assumed": true          // no platform named in the question; default applied
+  },
+  "narration": "..."                  // or null
+}
+```
+
+Row fields vary by `stat_type` (they're normalized r6data responses — see
+`data/live_stats.py`). `live_meta.stat_type` picks the viz descriptor: `stats` →
+rank card + K/D tiles, `operator_stats` → bar charts + table, `account_info` /
+`playtime` / `ban_status` → tile rows, `season_history` → trend cards. Two-player
+comparison questions return both players' rows in the one `rows` list, each row tagged
+with its `username`.
+
+### 2c. `source: "live"` **with `scores`** — Impact Score evaluation
+
+```jsonc
+{
+  "scores": {                          // one of THREE shapes, see below
+    "operator": "Ash", "side": "attacker", "total": 71, "low_sample": false,
+    "components": { "gunfight_efficiency": { "value": 78, "weight": 0.35 } /* , ... */ }
+  },
+  "explanation": "Your Ash impact is carried by strong entry duels...", // LLM prose, or null
+  "error": null,
+  "retries": 0,
+  "source": "live",
+  "live_meta": { "stat_type": "evaluation" /* , same fields as 2b */ }
+}
+```
+
+`scores` shapes: a single operator breakdown (named-operator question), a single
+best/weakest pick from the roster (roster-wide question), or
+`{"attacker": {...}, "defender": {...}}` (side-split question, either side possibly
+absent). No `rows`, no `narration` — the chat bubble shows `explanation`, the viz panel
+renders one radar card per operator breakdown. Scoring itself is 100% deterministic
+(`domain/impact_score.py`); the LLM only writes `explanation`.
+
+### 2d. `source: "replay_match_history"` — recent matches from ingested replays
+
+```jsonc
+{
+  "sql": null,
+  "rows": [ { "map": "Chalet", "mode": "ranked", "blue_score": 4, "orange_score": 2,
+              "kills": 9, "deaths": 5, "shot_accuracy_pct": 34.2 } ],
+  "error": null, "retries": 0,
+  "source": "replay_match_history",
+  "narration": "..."                   // or null
+}
+```
+
+Viz: summary tiles (matches/kills/deaths/K/D) + a per-match table. 100% local Postgres —
+never touches the r6data API.
+
+### 2e. `source: "replay_match_detail"` — one match, round by round
+
+Returned when a match-history question is about exactly one match ("how did I do in my
+last game?").
+
+```jsonc
+{
+  "sql": null,
+  "rows": [],                          // always empty on this variant
+  "match_detail": {
+    "match_id": "...", "played_at": "2026-07-23T21:40:00Z",
+    "map": "Clubhouse", "mode": "ranked", "blue_score": 4, "orange_score": 3,
+    "rounds": [ { "round_number": 0, "side": "Attacker", "operator": "Ash",
+                  "primary_weapon": "R4-C", "kills": 2, "deaths": 1,
+                  "headshot_pct": 50.0, "shot_accuracy_pct": 28.4,
+                  "shots_fired": 74, "shots_hit": 21, "is_clutch": false } ],
+    "engagements": [ { "round_number": 0, "player_a": "...", "player_b": "...",
+                       "first_shooter": "...", "winner": "...", "outcome": "...",
+                       "is_trade": false } ],   // per-kill detail; UI currently ignores these
+    "play_by_play": [ "GreasyJam killed Foe1", "..." ]   // strings; empty for pre-feature ingests
+  },
+  "explanation": "...",                // LLM match summary, or null
+  "error": null, "retries": 0,
+  "source": "replay_match_detail"
+}
+```
+
+Chat bubble shows `explanation`; viz renders match tiles, a per-round table, and (when
+present) a play-by-play feed.
+
+### 2f. `source: "replay_coaching_signal"` — weakest map / gunfight / positioning
+
+One row, whose keys depend on `stat_type`:
+
+```jsonc
+// weakest_map
+{ "rows": [ { "map": "Kafe Dostoyevsky", "accuracy": 21.4, "rounds": 18 } ], ... }
+// first_shooter_win_rate
+{ "rows": [ { "shot_first_win_rate": 0.71, "shot_first_engagements": 84,
+              "not_shot_first_win_rate": 0.38, "not_shot_first_engagements": 66 } ], ... }
+// positioning_approach
+{ "rows": [ { "holding_win_rate": 0.55, "holding_engagements": 40,
+              "swinging_win_rate": 0.44, "swinging_engagements": 71 } ], ... }
+```
+
+Envelope is otherwise identical to 2d (`sql: null`, `retries: 0`, plus `narration`).
+No dedicated viz descriptor — rows render via the generic fallback cards. 100% local
+Postgres (added v3.36 — these questions previously misrouted to evaluation).
+
+### 2g. `source: "out_of_scope"`
+
+```jsonc
+{ "sql": null, "rows": [], "retries": 0, "source": "out_of_scope",
+  "error": "That's outside what I can help with — I only answer questions about Rainbow Six Siege stats, operators, weapons, maps, and players." }
+```
+
+The refusal is delivered *as the `error` string* — the chat bubble shows it, the viz
+panel skips it.
+
+### 2h. Bare error (contract breach)
+
+`{"error": "..."}` with no other fields — only when `answer()` itself raised, which the
+never-raise contract is supposed to prevent. `renderAnswer()` handles it via the same
+`error`-first branch.
+
+---
+
+## 3. Conversation state contract
+
+The server keeps **no** conversation state. Each `/api/ask` request carries the full
+history, rebuilt by the frontend on every turn:
+
+- The frontend stores, per turn: the question, the **rendered answer string** (the exact
+  text shown in the chat bubble — narration/explanation/error, *not* the raw result
+  dict), and the raw result (kept only client-side, for the viz panel).
+- `buildHistory()` sends `{question, answer}` pairs for every completed turn — the
+  in-flight turn (answer still `null`) is excluded.
+- Server-side, `resolve_followup()` uses that transcript to rewrite the new question
+  into a standalone one ("what about on defense?" → "What is GreasyJam's K/D on
+  defense?"), so nothing downstream ever needs history. First turn (`history: []`)
+  skips the LLM call entirely.
+
+Implication worth knowing: since history contains the *prose* answers rather than raw
+rows, follow-up resolution can only carry forward facts that made it into a chat bubble.
+
+## 4. The welcome / ingestion polling flow
+
+```mermaid
+sequenceDiagram
+    participant W as WelcomeCard
+    participant S as server.py
+    participant T as ingest thread
+
+    W->>S: POST /api/setup {gamertag, replay_dir}
+    Note over S: validates both fields independently<br/>(gamertag against r6data, folder for .rec files)
+    alt any field invalid
+        S-->>W: {ok: false, errors: {gamertag, replay_dir}}
+        Note over W: shows field-level errors, user fixes and resubmits
+    else both valid
+        S->>T: start daemon thread (if none running)
+        S-->>W: {ok: true, errors: {gamertag: null, replay_dir: null}}
+        loop poll every tick until a terminal state (5 consecutive fetch failures = bail)
+            W->>S: GET /api/ingest-status
+            S-->>W: {state: "running", matches_done, matches_total, rounds_ingested}
+        end
+        W->>S: GET /api/ingest-status
+        S-->>W: {state: "done", ...}
+        Note over W: on "done" OR "error" it hands off to the chat view<br/>(a failed ingest doesn't block chatting) and App saves<br/>{gamertag, replayDir} to localStorage as the profile
+    end
+```
+
+The poll loop's failure tolerance lives in `pollState.js` (`nextPollState()`): a
+successful poll resets the failure counter; `MAX_CONSECUTIVE_POLL_FAILURES` (5)
+consecutive failed fetches abort into an error state. `state: "error"` from the server
+(ingestion itself blew up) also ends the loop.

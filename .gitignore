@@ -26,7 +26,8 @@ siege-coach-plan.md
 
 .superpowers/
 
-docs/
+# Architecture/API/ADR docs are tracked (portfolio signal); POC scratch stays local
+docs/poc/
 
 eval/results/
 
