@@ -78,7 +78,7 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
     question names nobody -- deterministic backfill, no prompt changes.
 
     Logs one INFO "answer ..." summary line per call (intent, source, retries, per-phase
-    timing) right before returning -- see docs/superpowers/specs/2026-07-11-logging-design.md.
+    timing) right before returning.
     """
     start = time.monotonic()
     classification = classify_intent(question)

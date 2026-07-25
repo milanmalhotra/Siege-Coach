@@ -1,5 +1,60 @@
 # Changelog
 
+## v3.37 — Architecture Documentation Sweep (Issue #105)
+**Docs-only; no behavior change. Eval suites not run (nothing to regress); all Mermaid
+diagrams render-checked via mermaid-cli before commit.**
+
+### What shipped
+Four new documentation deliverables under `docs/`, all written from the actual code (not from
+CLAUDE.md/CHANGELOG paraphrases) and all carrying `docs/schema.md`'s "update in the same
+commit" header convention:
+
+- **`docs/architecture.md`** — system-context diagram, the four data planes
+  (historical/live/replay/delivery), the full request-flow diagram including the
+  `stat_type` fan-out and the `answer_match_detail()` handoff, a worked sequence diagram for
+  a historical question (with the SQL retry loop), and a table of all six LLM call sites
+  with each one's validation guard.
+- **`docs/api-contract.md`** — the three FastAPI endpoints with real request/response
+  shapes; the `/api/ask` answer payload documented variant-by-variant (all eight: `sql`,
+  generic `live`, evaluation-with-`scores`, `replay_match_history`, `replay_match_detail`,
+  `replay_coaching_signal`, `out_of_scope`, bare error) each with an annotated JSON example
+  and its frontend consumer (chat-bubble branch + viz descriptor); the stateless-server /
+  history-resend contract, including the limitation that follow-up resolution only sees
+  prose answers; and the welcome/ingest polling flow as a sequence diagram. Notable facts
+  documented: evaluation answers are discriminated by the presence of `scores` (they reuse
+  `source: "live"`), the UI ignores `sql`/`retries`/`match_detail.engagements`, and
+  WelcomeCard proceeds to chat on ingest `error` as well as `done`.
+- **`docs/modules.md`** — backend import-layering diagram (every edge verified against real
+  import statements), per-module responsibility tables for all 20 backend modules and the
+  logic-bearing frontend modules, and brief notes on `db/`/`eval/`/`scripts/`/`tests/`.
+- **`docs/adr/0001`–`0010` + index** — retroactive ADRs (Nygard format, each with the
+  accepted trade-offs stated, version claims cross-checked against this changelog):
+  Postgres-for-everything, eval-first, `ask_model()` single door, LLM-for-language-only,
+  never-raise contract, RAG schema retrieval, three-intent router, idempotent `schema.sql`,
+  stateless backend, local `.rec` parsing.
+
+### Housekeeping
+- **`.gitignore`: `docs/` was ignored wholesale** — meaning `docs/schema.md` (and the old
+  architecture review) had never actually been tracked; only the force-added knowledge-base
+  file was on GitHub. Narrowed the rule to `docs/poc/` so documentation is tracked as
+  portfolio signal; `docs/schema.md` enters git for the first time as a side effect.
+- Moved the stale point-in-time review `docs/architecture-review-2026-07-10.md` to Obsidian
+  (`Research/siege-coach-architecture-review-2026-07-10.md`) per the docs-hygiene policy —
+  the new docs supersede it as the living description; its four-data-planes framing was
+  salvaged into `architecture.md`.
+- Fixed `dispatch.py`'s `answer()` docstring pointing at a `docs/superpowers/specs/` path
+  deleted in the v3.35 hygiene sweep.
+- README.md: added a "Deeper documentation" link block; CLAUDE.md file map: added the
+  `docs/` tree.
+
+### Process notes
+Mermaid-only diagrams (per the standing draw.io decision), verified with
+`@mermaid-js/mermaid-cli` against the installed Chrome — the render check caught real
+syntax errors (`;` and `{}` are illegal inside sequence-diagram notes). Real logo images
+inside diagrams were investigated and rejected: GitHub's Mermaid renderer sanitizes
+HTML/images in labels and can't load icon packs, so emoji were tried, then dropped by
+preference — plain text labels throughout.
+
 ## v3.36 — Domain/Eval Review Fixes (Issues #97–#101, #103–#104)
 **Historical eval 51/51 (100%), live smoke 39/39 (100%), 327/327 pytest — no regressions.**
 
