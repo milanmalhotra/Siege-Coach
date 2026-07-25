@@ -72,6 +72,14 @@ an empty result or an `{"error": ...}` dict.
 `ingested_replays`, `replay_matches`, `replay_operator_round_stats`, `replay_engagements`
 (local replay ingestion). Full schema: `db/schema.sql`.
 
+**Deeper documentation** (Mermaid diagrams throughout):
+
+- [`docs/architecture.md`](docs/architecture.md) — system context, the four data planes, the full request flow, and every LLM call site with its validation guard
+- [`docs/api-contract.md`](docs/api-contract.md) — each endpoint and every answer-payload variant the frontend switches on
+- [`docs/modules.md`](docs/modules.md) — backend layering diagram and per-module responsibilities
+- [`docs/schema.md`](docs/schema.md) — database ER diagrams
+- [`docs/adr/`](docs/adr/README.md) — architecture decision records for the ten decisions that shaped the codebase
+
 ---
 
 ## Tech stack
