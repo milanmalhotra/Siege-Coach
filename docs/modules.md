@@ -1,0 +1,170 @@
+# Siege Coach — Module Guide
+
+Source of truth: the code. Descriptions here stay at the "one job + key functions"
+altitude on purpose — module *responsibilities* change far more rarely than their code.
+If you change what a module is *for* (not just how it works), update this file in the
+same commit.
+
+See [`architecture.md`](architecture.md) for how these modules compose into the request
+flow, and [`api-contract.md`](api-contract.md) for the wire shapes between backend and
+frontend.
+
+---
+
+## 1. Backend layering
+
+`siege_coach_backend/` is layered; imports only ever point downward. Agents never import
+each other (they share code by both importing `agents/narration.py`'s helpers), and
+nothing above the clients layer talks to an external system directly.
+
+```mermaid
+flowchart TD
+    subgraph L1 ["Entry points"]
+        CLI["cli.py"]
+        SRV["server.py"]
+    end
+    subgraph L2 ["Orchestration"]
+        DISP["dispatch.py"]
+        ROUT["router.py"]
+    end
+    subgraph L3 ["Agents (one per answer type)"]
+        SQL["agents/sql.py"]
+        LIVE["agents/live.py"]
+        EVAL["agents/evaluation_flow.py"]
+        MDET["agents/match_detail.py"]
+        CSIG["agents/coaching_signal.py"]
+        NARR["agents/narration.py"]
+    end
+    subgraph L4 ["Data access"]
+        CONN["data/connection.py"]
+        SCTX["data/schema_context.py"]
+        LSTAT["data/live_stats.py"]
+        LBUD["data/live_budget.py"]
+        RING["data/replay_ingest.py"]
+    end
+    subgraph L5 ["External clients (single doors)"]
+        ANTH["clients/anthropic_client.py"]
+        R6D["clients/r6data_client.py"]
+        RECP["clients/rec_parser_client.py"]
+    end
+    subgraph L6 ["Pure logic / config"]
+        IMP["domain/impact_score.py"]
+        LOGC["config/logging_config.py"]
+    end
+
+    CLI --> DISP
+    SRV --> DISP
+    CLI --> LOGC
+    SRV --> LOGC
+    SRV --> RING
+    DISP --> ROUT
+    DISP --> SQL
+    DISP --> LIVE
+    DISP --> EVAL
+    DISP --> MDET
+    DISP --> CSIG
+    DISP --> NARR
+    DISP --> SCTX
+    ROUT --> ANTH
+    SQL --> CONN
+    LIVE --> LSTAT
+    LIVE --> ANTH
+    EVAL --> IMP
+    EVAL --> LSTAT
+    EVAL --> RING
+    EVAL --> NARR
+    EVAL --> CONN
+    MDET --> RING
+    MDET --> NARR
+    CSIG --> RING
+    NARR --> ANTH
+    SCTX --> CONN
+    LSTAT --> R6D
+    LSTAT --> LBUD
+    LSTAT --> CONN
+    LBUD --> CONN
+    RING --> RECP
+    RING --> CONN
+```
+
+## 2. Backend modules
+
+### Top level
+
+| Module | One job | Key functions | Called by |
+|---|---|---|---|
+| `dispatch.py` | The orchestrator: classify, pick an agent, time it, log one summary line | `answer()`, `resolve_followup()` | `server.py`, `cli.py`, eval runners |
+| `router.py` | The three-intent classifier (one LLM call → intent + 7 extracted fields), with deterministic playlist backfill | `classify_intent()` | `dispatch.py` |
+| `server.py` | FastAPI delivery: wraps `answer()` behind `/api/ask`, runs the welcome-flow validation + background ingest thread | route handlers `ask()`, `setup()`, `ingest_status()` | uvicorn (the React UI's backend) |
+| `cli.py` | Terminal delivery: one question per invocation, prints per-variant output, verbose mode shows SQL/retries | `main()` | `python -m siege_coach_backend.cli` |
+
+### `agents/` — one module per answer type
+
+All five answering agents share the same contract: **never raise**; fold every failure
+into `{"error": ...}` or empty rows (see ADR-0005).
+
+| Module | One job | Key functions | Called by |
+|---|---|---|---|
+| `sql.py` | Generate/validate/execute LLM SQL against the historical dataset — the only LLM-SQL path in the project | `extract_sql()`, `validate_generated_sql()` (single SELECT/WITH only), `run_query()` (fresh read-only connection per statement), `build_retry_prompt()` | `dispatch.py` |
+| `live.py` | Live player stats: fetch via `data/live_stats`, then LLM-select the relevant rows | `answer_live()`, `shape_live_rows()` (output validated row-by-row against input) | `dispatch.py` |
+| `evaluation_flow.py` | Impact Score answers: deterministic scoring + LLM explanation prose | `answer_evaluation()` | `dispatch.py` |
+| `match_detail.py` | Ingested-replay match questions: "last N matches" lists and single-match round-by-round detail | `answer_match_history()`, `answer_match_detail()` | `dispatch.py` (history), history hands off to detail |
+| `coaching_signal.py` | Weakest map / first-shooter win rate / positioning — 100% local Postgres | `answer_coaching_signal()` | `dispatch.py` |
+| `narration.py` | All coach-voice prose: row narration (additive, best-effort) and the richer explanation step | `narrate_rows()`, `run_explanation_model()`, `_attach_narration()` | `dispatch.py`, `evaluation_flow.py`, `match_detail.py` |
+
+### `clients/` — single doors to external systems
+
+| Module | One job | Key functions | Called by |
+|---|---|---|---|
+| `anthropic_client.py` | The only module that talks to the Anthropic API; SDK retry/backoff config lives here | `ask_model()` | every LLM call site (see architecture.md §5) |
+| `r6data_client.py` | Raw HTTP transport to r6data — no caching, no budget knowledge; every call here spends real quota | fetch functions per stat endpoint | `data/live_stats.py` only |
+| `rec_parser_client.py` | The only module that imports the sibling r6-rec-parser; lazily imported so the app runs without it installed | `parse_match_local()` | `data/replay_ingest.py` only |
+
+### `data/` — Postgres access and external-data orchestration
+
+| Module | One job | Key functions | Called by |
+|---|---|---|---|
+| `connection.py` | Single source of truth for DB connections; `get_agent_conn()` is the locked-down one for LLM SQL (SELECT-only role, 15s timeout, read-only transaction) | `get_conn()`, `get_agent_conn()` | everything that touches Postgres |
+| `schema_context.py` | RAG retrieval of schema chunks for the SQL prompt (Voyage embeddings + pgvector) | `get_schema_context()` | `dispatch.py` |
+| `live_stats.py` | Orchestrates a live lookup: cache → budget → API call → cache update → normalize into flat rows. The only module that decides whether a real API call happens | `get_live_stats()` | `agents/live.py`, `agents/evaluation_flow.py`, `server.py` (gamertag validation) |
+| `live_budget.py` | r6data rate-limit ledger (40/min, 400/hr, 2500/day — confirmed from response headers); refuses calls near a cap | budget check/record functions | `data/live_stats.py` |
+| `replay_ingest.py` | Everything replay: folder scanning, ingestion (via rec_parser_client), and the deterministic read APIs over ingested data | `sync_replays()`, `sync_replays_with_progress()`, `get_match_history()`, `get_match_detail()`, `get_coaching_signals()` | `server.py`, `cli.py`, the three replay-reading agents |
+
+### `domain/` and `config/`
+
+| Module | One job | Key functions | Called by |
+|---|---|---|---|
+| `domain/impact_score.py` | Impact Score computation — pure functions, no DB/API/LLM, unit-testable in isolation | `score_operator()` and friends | `agents/evaluation_flow.py` |
+| `config/logging_config.py` | One-time stderr logging setup honoring `LOG_LEVEL` | `configure_logging()` | `cli.py`, `server.py` |
+
+## 3. Frontend key modules (`siege_coach_frontend/src/`)
+
+Only the logic-bearing modules are listed — presentational components (TopBar,
+CenteredPrompt, the chart primitives under `components/charts/`) do what their names say.
+
+| Module | One job | Notes |
+|---|---|---|
+| `api.js` | The only fetch layer — three functions mirroring the three endpoints | non-2xx → thrown `ApiError` |
+| `App.jsx` | Owns all app state: profile (localStorage `sc-profile`), theme, the messages list | patches answers by message id, not position |
+| `chatLogic.js` | Pure turn logic: what text goes in the chat bubble (`renderAnswer()`), what history gets resent (`buildHistory()`) | the precedence order is documented in api-contract.md §2 |
+| `pollState.js` | Pure state machine for the ingest poll loop (continue/finish/error + failure counting) | extracted so the StrictMode-sensitive loop is unit-testable |
+| `vizspec.js` | Turns an answer dict into a viz spec: evaluation → radar cards, else descriptors, else fallback | scans messages newest-first for the latest viz-worthy answer |
+| `descriptors.js` | Per-answer-type card builders, keyed `live:{stat_type}` or `source` | the backend→frontend mapping table lives here |
+| `fallback.js` | Generic cards for rows no descriptor claims (e.g. SQL results, coaching signals) | |
+| `vizFormat.js`, `rankTiers.js`, `echartsOptions.js` | Formatting helpers, rank-points → tier mapping, card spec → ECharts options | all pure, all unit-tested |
+| `WelcomeCard.jsx` | The setup flow: field validation display, ingest polling (via `pollState.js`), handoff to chat | proceeds to chat on ingest `done` *or* `error` |
+| `VizPanel.jsx` / `ChatColumn.jsx` | Render the viz spec / the message list + input | |
+
+## 4. Supporting directories
+
+- **`db/`** — `schema.sql` (idempotent, re-runnable in full — the project's "migration
+  framework", see ADR-0008) and `load.py` (CSV → Postgres loader for the encyclopedia +
+  ranked dump).
+- **`eval/`** — the two scored suites: `cases.json`/`run_eval.py` (historical) and
+  `live_cases.json`/`run_live_smoke.py` (live, frozen fixtures + `--live` canaries), plus
+  fixture capture tooling. Every version ends with a score recorded in CHANGELOG.md.
+- **`scripts/`** — dev-server launchers and one-time utilities (`embed_schema.py`
+  populates `schema_embeddings`).
+- **`tests/`** — pytest; mirrors `siege_coach_backend/`'s package structure
+  (`tests/agents/`, `tests/clients/`, `tests/data/`, ...). Frontend logic tests are
+  vitest, colocated as `*.test.js` next to their modules.

@@ -1,0 +1,236 @@
+# Siege Coach — Database Schema
+
+Source of truth: `db/schema.sql`. This diagram is documentation, not generated from the DDL —
+if you change the schema, update this file in the same commit.
+
+Split into three diagrams matching `schema.sql`'s own sections (encyclopedia + historical
+dataset, live API integration, replay ingestion) rather than one combined diagram — a single
+12-entity diagram is what produced the unreadable, overlapping draw.io attempt this file
+replaces.
+
+## 1. Encyclopedia + historical dataset (Phase 0–1)
+
+`operators`/`weapons`/`maps`/`ranks`/`seasons` are small reference tables loaded from Kaggle
+CSVs. `round_performance` is the Season 5 ranked dump — one row per player per round, ~20 GB
+across 22 files (only 1 loaded by default).
+
+```mermaid
+erDiagram
+    operators ||--o{ operator_weapons : has
+    weapons ||--o{ operator_weapons : has
+    operators ||--o{ round_performance : "played as"
+    maps ||--o{ round_performance : "played on"
+
+    operators {
+        int id PK
+        text name
+        text safename UK
+        text realname
+        text birthplace
+        int age
+        text date_of_birth
+        text season_introduced
+        int health "1 low - 3 high"
+        int speed "1 slow - 3 fast"
+        text unit
+        text country_code
+        text_array roles
+        text side "attacker or defender"
+    }
+
+    weapons {
+        int id PK
+        text name UK
+        text type
+        int damage
+        int fire_rate
+        int ammo
+        int max_ammo
+        int difficulty
+        text scopes
+        text barrels
+        text grips
+    }
+
+    operator_weapons {
+        int operator_id PK "composite PK with weapon_id, also FK to operators"
+        int weapon_id PK "composite PK with operator_id, also FK to weapons"
+    }
+
+    maps {
+        int id PK
+        text name
+        text safename UK
+        text location
+        text release_date
+        text playlists
+        text map_reworked
+    }
+
+    ranks {
+        int id PK
+        text name
+        int min_mmr
+        int max_mmr
+        text version
+    }
+
+    seasons {
+        int id PK
+        text name
+        text map
+        text description
+        text code UK
+        date start_date
+    }
+
+    round_performance {
+        bigint id PK
+        int dateid
+        text platform
+        text gamemode
+        text mapname_raw "e.g. CLUB_HOUSE"
+        int map_id FK
+        bigint matchid
+        int roundnumber
+        text objectivelocation
+        text winrole "Attacker or Defender"
+        text endroundreason
+        int roundduration "seconds"
+        int clearancelevel
+        text skillrank "e.g. Gold, Platinum"
+        text role "Attacker or Defender"
+        int team
+        boolean haswon
+        text operator_raw "e.g. SWAT-CASTLE"
+        int operator_id FK
+        int nbkills
+        boolean isdead
+        text primaryweapon
+        text primaryweapontype
+        text primarysight
+        text primarygrip
+        text primaryunderbarrel
+        text primarybarrel
+        text secondaryweapon
+        text secondaryweapontype
+        text secondarysight
+        text secondarygrip
+        text secondaryunderbarrel
+        text secondarybarrel
+        text secondarygadget
+    }
+```
+
+**Not shown as relationships (no FK constraint exists):** `ranks` and `seasons` are standalone
+lookup tables — `round_performance.skillrank` and any season reference are plain text columns
+matched by string, not enforced foreign keys.
+
+## 2. Live API integration (Phase 3.3)
+
+Caches r6data API responses and tracks call budget against the free tier's rate limits
+(40/minute, 400/hour, 2500/day). Both tables are independent — no FK relationship between them.
+
+```mermaid
+erDiagram
+    live_stats_cache {
+        int id PK
+        text username "lowercased"
+        text platform "uplay, psn, xbl, steam"
+        text stat_type "account_info, stats, operator_stats, etc."
+        jsonb raw_json
+        timestamptz fetched_at
+    }
+
+    live_api_usage {
+        text bucket_key PK "e.g. minute:2026-07-02T01:16"
+        int calls_used
+        timestamptz updated_at
+    }
+```
+
+`live_stats_cache` has a `UNIQUE (username, platform, stat_type)` constraint (not expressible as
+a Mermaid PK marker, since the surrogate `id` is the real primary key).
+
+## 3. Replay ingestion (Phase 3.5.5, extended in v3.18)
+
+One row per ingested `.rec` match, per round, and per kill, plus a view aggregating the two
+round-level tables into a per-match-per-player summary.
+
+```mermaid
+erDiagram
+    replay_matches ||--o{ replay_operator_round_stats : "has rounds"
+    replay_matches ||--o{ replay_engagements : "has kills"
+    replay_matches ||--o{ replay_match_player_summary : derives
+    replay_operator_round_stats ||--o{ replay_match_player_summary : derives
+
+    ingested_replays {
+        text folder_name PK
+        text status "success, failed, skipped_backlog"
+        text match_id "not a real FK -- plain text"
+        timestamptz processed_at
+    }
+
+    replay_matches {
+        text match_id PK
+        timestamptz played_at
+        text map
+        text mode
+        int rounds_count
+        timestamptz ingested_at
+        int blue_score "added v3.18, future ingestions only"
+        int orange_score "added v3.18, future ingestions only"
+    }
+
+    replay_operator_round_stats {
+        bigint id PK
+        text match_id FK
+        int round_number
+        text username
+        text operator
+        text side "Attacker or Defender"
+        int shots_fired
+        int shots_hit
+        numeric shot_accuracy_pct "NULL if 0 shots fired, never 0"
+        int kills
+        int deaths
+    }
+
+    replay_engagements {
+        bigint id PK
+        text match_id FK
+        int round_number
+        text player_a "the shooter who got the kill"
+        text player_b "the victim"
+        text first_shooter "derived heuristic, not from r6data"
+        text winner "derived heuristic, not from r6data"
+        text outcome
+    }
+
+    replay_match_player_summary {
+        text match_id
+        timestamptz played_at
+        text map
+        text mode
+        int blue_score
+        int orange_score
+        text username
+        bigint rounds_played
+        bigint kills
+        bigint deaths
+        bigint shots_fired
+        bigint shots_hit
+        numeric shot_accuracy_pct
+    }
+```
+
+**Not a real FK:** `ingested_replays.match_id` is a plain `TEXT` column populated after a
+successful upload, not a foreign-key constraint — the row exists (with `match_id = NULL`) even
+when ingestion fails.
+
+**This project's only view.** `replay_match_player_summary` is `CREATE OR REPLACE VIEW`, the
+only view in the whole schema — everything else is `CREATE TABLE IF NOT EXISTS`, with
+incremental columns added via `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` across many versions
+(not just the `blue_score`/`orange_score` addition — e.g. `parser_version` in v3.31). It backs
+`get_match_history()` in `siege_coach_backend/data/replay_ingest.py` and is never exposed to
+LLM-generated SQL — only queried through that one hand-written, parameterized function.
