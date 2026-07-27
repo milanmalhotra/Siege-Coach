@@ -120,11 +120,20 @@ erDiagram
         text secondarybarrel
         text secondarygadget
     }
+
+    loaded_ranked_files {
+        text filename PK
+        int row_count
+        timestamptz loaded_at
+    }
 ```
 
 **Not shown as relationships (no FK constraint exists):** `ranks` and `seasons` are standalone
 lookup tables — `round_performance.skillrank` and any season reference are plain text columns
-matched by string, not enforced foreign keys.
+matched by string, not enforced foreign keys. `loaded_ranked_files` is also standalone — it
+tracks which ranked CSV filenames have been ingested into `round_performance` (added issue
+#111) so re-running `db/load.py` or bumping `--ranked-files` skips already-loaded files instead
+of re-inserting them; it has no FK relationship to `round_performance`.
 
 ## 2. Live API integration (Phase 3.3)
 
