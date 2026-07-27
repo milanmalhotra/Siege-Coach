@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { fallbackCards, classifyColumn } from './fallback.js'
+import { fallbackCards, classifyColumn } from '../../src/utils/fallback.js'
 
 describe('classifyColumn', () => {
   it('denies id-like names', () => {

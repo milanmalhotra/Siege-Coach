@@ -1,6 +1,6 @@
 // src/echartsOptions.test.js
 import { describe, it, expect } from 'vitest'
-import { buildOption } from './echartsOptions.js'
+import { buildOption } from '../../src/utils/echartsOptions.js'
 
 const palette = {
   text: '#e8eaed', textDim: '#9aa3ad', border: '#2a3038', accent: '#f2a33c',
