@@ -47,6 +47,23 @@ def _safe_int(v):
         return None
 
 
+def _parse_season_start_date(start):
+    """seasons.csv start_date is YYYY-MM-DD except two known upstream-corrupt rows
+    (Y8S2, Y8S3) which are YYYY-DD-MM. Try the correct format first so real dates with
+    day <= 12 aren't misread as swapped (issue #110); only fall back to the swapped
+    format when YYYY-MM-DD is impossible, mirroring load_encyclopedia_from_api.py's
+    validation. Returns the input unchanged if neither format parses."""
+    try:
+        datetime.strptime(start, "%Y-%m-%d")
+        return start
+    except ValueError:
+        pass
+    try:
+        return datetime.strptime(start, "%Y-%d-%m").strftime("%Y-%m-%d")
+    except ValueError:
+        return start
+
+
 def _safe_bool(v):
     if v == "1":
         return True
@@ -221,10 +238,7 @@ def load_seasons(cur):
             if start in ("null", "None", ""):
                 start = None
             if start:
-                try:
-                    start = datetime.strptime(start, "%Y-%d-%m").strftime("%Y-%m-%d")
-                except ValueError:
-                    pass
+                start = _parse_season_start_date(start)
             rows.append((
                 row["name"],
                 row.get("map") or None,
