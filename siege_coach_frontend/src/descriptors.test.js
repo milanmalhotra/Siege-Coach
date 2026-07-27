@@ -52,6 +52,18 @@ describe('live:stats', () => {
     ]
     expect(structuredCards('rank?', live('stats', nullBoardRows))).toBeNull()
   })
+  it('two-player comparison: keeps both players\' ranked rows instead of one overwriting the other', () => {
+    const comparisonRows = [
+      { board: 'ranked', season_id: 42, rank_points: 3041, max_rank_points: 3175, kills: 130, deaths: 124, wins: 19, losses: 23, player: 'GreasyJam' },
+      { board: 'ranked', season_id: 42, rank_points: 2100, max_rank_points: 2200, kills: 60, deaths: 90, wins: 8, losses: 15, player: 'Xquiset' },
+    ]
+    const cards = structuredCards('who is better, GreasyJam or Xquiset?', live('stats', comparisonRows))
+    const ranks = cards.filter((c) => c.kind === 'rank')
+    expect(ranks).toHaveLength(2)
+    expect(ranks.map((c) => c.title)).toEqual(['GreasyJam · ranked', 'Xquiset · ranked'])
+    expect(ranks[0].points).toBe('3,041 RP')
+    expect(ranks[1].points).toBe('2,100 RP')
+  })
 })
 
 describe('live:account_info / playtime / ban_status', () => {
@@ -154,6 +166,17 @@ describe('live:operator_stats', () => {
     }))
     const cards = structuredCards('kd?', { ...result, rows: many })
     expect(cards.find((c) => c.kind === 'bars').rows).toHaveLength(10)
+  })
+  it('two-player comparison: qualifies bar labels and adds a player table column when operators overlap', () => {
+    const comparisonRows = [
+      { operator: 'Kaid', side: 'Defender', kd: 1.5, win_percent: 73.7, headshot_percent: 46.7, kills: 15, deaths: 10, matches_played: 19, player: 'GreasyJam' },
+      { operator: 'Kaid', side: 'Defender', kd: 0.8, win_percent: 40.0, headshot_percent: 20.0, kills: 8, deaths: 10, matches_played: 12, player: 'Xquiset' },
+    ]
+    const cards = structuredCards('kd by operator, GreasyJam vs Xquiset?', { ...result, rows: comparisonRows })
+    const bars = cards.find((c) => c.kind === 'bars')
+    expect(bars.rows.map((r) => r.label)).toEqual(['Kaid (GreasyJam)', 'Kaid (Xquiset)'])
+    const table = cards.find((c) => c.kind === 'table')
+    expect(table.columns).toContain('PLAYER')
   })
 })
 

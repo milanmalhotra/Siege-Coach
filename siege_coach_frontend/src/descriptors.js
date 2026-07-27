@@ -15,17 +15,23 @@ function tilesCard(title, tiles) {
 }
 
 function statsCards(question, result) {
-  const byBoard = new Map()
+  // Keyed by (board, player) rather than board alone -- a bare board key means a two-player
+  // comparison's second player silently overwrites the first whenever both share a board
+  // (e.g. both "ranked"), with no indication anything was dropped (issue #135).
+  const byKey = new Map()
   for (const row of result.rows) {
     if (row.board == null || row.rank_points == null) continue
-    const seen = byBoard.get(row.board)
-    if (!seen || (row.season_id ?? 0) > (seen.season_id ?? 0)) byBoard.set(row.board, row)
+    const key = `${row.board}::${row.player ?? ''}`
+    const seen = byKey.get(key)
+    if (!seen || (row.season_id ?? 0) > (seen.season_id ?? 0)) byKey.set(key, row)
   }
+  const multiPlayer = new Set([...byKey.values()].map((r) => r.player)).size > 1
   const cards = []
-  for (const [board, r] of byBoard) {
+  for (const r of byKey.values()) {
+    const board = r.board
     // Uppercase display is a CSS concern (.rajdhani on the title, text-transform on .rank-sub),
     // not something baked into the data here -- both classes uppercase visually either way.
-    const title = String(board)
+    const title = multiPlayer && r.player ? `${r.player} · ${String(board)}` : String(board)
     const maxTier = r.max_rank_points != null ? tierFromRankPoints(r.max_rank_points) : null
     cards.push({
       kind: 'rank',
@@ -102,6 +108,9 @@ function descriptorTable(rows, columns) {
 function operatorStatsCards(question, result) {
   const rows = result.rows.filter((r) => r.operator !== undefined)
   if (!rows.length) return [null]
+  // A two-player comparison can have both players' rows for the same operator; without
+  // disambiguation the bars/table can't tell them apart (issue #135).
+  const multiPlayer = new Set(rows.map((r) => r.player)).size > 1
   const cards = []
   for (const metric of matchMetrics(question)) {
     const withMetric = rows.filter((r) => typeof r[metric] === 'number')
@@ -111,12 +120,17 @@ function operatorStatsCards(question, result) {
       kind: 'bars',
       title: METRIC_TITLES[metric],
       rows: withMetric
-        .map((r) => ({ label: r.operator, value: r[metric], display: String(r[metric]) }))
+        .map((r) => ({
+          label: multiPlayer && r.player ? `${r.operator} (${r.player})` : r.operator,
+          value: r[metric],
+          display: String(r[metric]),
+        }))
         .sort((a, b) => b.value - a.value)
         .slice(0, MAX_BAR_ROWS),
     })
   }
   cards.push(descriptorTable(rows, [
+    ...(multiPlayer ? ['player'] : []),
     'operator', 'side', 'kd', 'win_percent', 'headshot_percent', 'matches_played',
   ]))
   return cards
