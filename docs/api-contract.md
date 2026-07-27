@@ -98,6 +98,7 @@ evaluations, which reuse `source: "live"` and are recognized by the presence of 
 |---|---|
 | `source` | `"sql"` \| `"live"` \| `"replay_match_history"` \| `"replay_match_detail"` \| `"replay_coaching_signal"` \| `"out_of_scope"` |
 | `error` | `null` on success, a human-readable string on failure |
+| `warning` | present as a string only on `source: "live"` results that still return `rows` despite a recoverable issue (stale-cache serve, one comparison player failing); `null` otherwise. Unlike `error`, `warning` never means the data should be discarded. |
 | `retries` | SQL self-correction attempts used (always `0` for non-SQL sources) |
 | `rows` / `sql` | present on rows-shaped variants; `sql` is non-null only for `source: "sql"` |
 
@@ -107,7 +108,9 @@ How the frontend consumes any variant (`chatLogic.js` → the chat bubble,
 - **Chat bubble** (`renderAnswer()`, first match wins): `error` → the error text;
   `scores` present → `explanation`; `match_detail` present → `explanation`;
   `narration` present → narration; else a pointer to the viz panel (or "No data
-  returned." when `rows` is empty).
+  returned." when `rows` is empty). When `warning` is present, its text is prefixed
+  ahead of whichever branch matches (issue #114) — data is never silently dropped in
+  favor of a bare warning message.
 - **Viz panel** (`answerToVizSpec()`): errored and out-of-scope results produce nothing;
   `scores` → radar card(s); otherwise a descriptor keyed by
   `live:{live_meta.stat_type}` or by `source`; any rows-shaped result with no
@@ -140,6 +143,7 @@ Consumers: narration → chat bubble; rows → viz panel via the generic fallbac
               "rank_points": 3120, "max_rank_points": 3305,
               "kills": 812, "deaths": 790, "wins": 41, "losses": 38, "playlist": "ranked" } ],
   "error": null,
+  "warning": null,                    // set (string) when serving stale/partial data, see below
   "retries": 0,
   "source": "live",
   "live_meta": {
@@ -150,6 +154,14 @@ Consumers: narration → chat bubble; rows → viz panel via the generic fallbac
   "narration": "..."                  // or null
 }
 ```
+
+When the rate-limit budget is exhausted or a live r6data call fails but a cached result exists,
+`get_live_stats()` serves the stale cache with `error: null` and `warning` set to a
+human-readable explanation (e.g. `"Rate-limit budget exhausted; showing last cached result."`)
+— `rows` and `live_meta.stale: true` are still present, so the UI shows real data with a note
+instead of nothing (issue #114). The same applies to a two-player comparison where only one
+player's fetch fails: the surviving player's rows are still returned, with the failure folded
+into `warning`.
 
 Row fields vary by `stat_type` (they're normalized r6data responses — see
 `data/live_stats.py`). `live_meta.stat_type` picks the viz descriptor: `stats` →

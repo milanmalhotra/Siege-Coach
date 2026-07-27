@@ -15,9 +15,9 @@ MANY_RANKED_SEASONS = [
 ]
 
 
-def _fake_fetch(rows):
+def _fake_fetch(rows, warning=None, error=None):
     return {"rows": rows, "cache_hit": True, "stale": False,
-            "fetched_at": "2026-07-04T00:00:00", "error": None}
+            "fetched_at": "2026-07-04T00:00:00", "error": error, "warning": warning}
 
 
 def _classification(stat_type="season_history", playlist=None):
@@ -121,3 +121,42 @@ def test_season_history_caps_per_player_in_a_comparison():
     assert len(greasy_out) == live.SEASON_HISTORY_MAX_SEASONS  # capped from 7
     assert len(xquiset_out) == 2  # unaffected -- fewer than the cap
     assert [r["season"] for r in greasy_out] == [45, 44, 43, 42, 41]
+
+
+def test_stale_cache_warning_surfaces_alongside_rows():
+    classification = _classification(stat_type="stats")
+    rows = [{"rank": "Gold", "kills": 100}]
+    with patch.object(
+        live, "get_live_stats",
+        return_value=_fake_fetch(rows, warning="Rate-limit budget exhausted; showing last cached result."),
+    ), patch.object(live, "shape_live_rows", side_effect=lambda q, r: r):
+        result = live.answer_live("how am I doing", classification)
+
+    assert result["error"] is None
+    # answer_live() tags every row with a "player" field (pre-existing, unrelated to this fix --
+    # see the function's docstring), so compare against the tagged shape rather than the raw fixture.
+    assert result["rows"] == [{**r, "player": "greasyjam"} for r in rows]
+    assert "Rate-limit budget exhausted" in result["warning"]
+
+
+def test_partial_comparison_failure_surfaces_as_warning_with_data():
+    classification = {
+        "intent": "live_player", "usernames": ["greasyjam", "ghost"], "platform": "uplay",
+        "stat_type": "stats", "operator": None, "playlist": None,
+    }
+
+    def fake_get_live_stats(username, platform, stat_type):
+        if username == "greasyjam":
+            return _fake_fetch([{"rank": "Gold", "kills": 100}])
+        return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None,
+                "error": "player not found", "warning": None}
+
+    with patch.object(live, "get_live_stats", side_effect=fake_get_live_stats), \
+         patch.object(live, "shape_live_rows", side_effect=lambda q, r: r):
+        result = live.answer_live("compare us", classification)
+
+    assert result["error"] is None
+    assert len(result["rows"]) == 1
+    assert result["rows"][0]["player"] == "greasyjam"
+    assert "ghost" in result["warning"]
+    assert "player not found" in result["warning"]

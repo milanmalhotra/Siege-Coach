@@ -63,6 +63,16 @@ describe('answerToVizSpec', () => {
   it('returns null for empty rows with no scores', () => {
     expect(answerToVizSpec('q', { rows: [], error: null, source: 'sql' })).toBeNull()
   })
+
+  it('still renders cards when a warning is present alongside data (stale-cache serve, issue #114)', () => {
+    const rows = [{ operator: 'Mute', win_rate: 41 }, { operator: 'Ace', win_rate: 61 }]
+    const spec = answerToVizSpec('win rates?', {
+      rows, error: null, warning: 'Rate-limit budget exhausted; showing last cached result.',
+      source: 'sql',
+    })
+    expect(spec).not.toBeNull()
+    expect(spec.cards.some((c) => c.kind === 'bars')).toBe(true)
+  })
 })
 
 describe('findLatestVizSpec', () => {
