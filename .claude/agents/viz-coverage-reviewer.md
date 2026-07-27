@@ -27,7 +27,8 @@ Read `docs/api-contract.md`'s answer-payload section and `docs/architecture.md`,
 every current visualization "kind" this project can produce — `radar`, `tiles`, `rank`, `table`,
 `bars`, `line`, `feed`, and the generic fallback path — by reading
 `siege_coach_frontend/src/vizspec.js`, `siege_coach_frontend/src/descriptors.js`,
-`siege_coach_frontend/src/fallback.js`, and `siege_coach_frontend/src/echartsOptions.js`. For each
+`siege_coach_frontend/src/fallback.js`, `siege_coach_frontend/src/echartsOptions.js`, and
+`siege_coach_frontend/src/vizRendererCoverage.test.js`. For each
 kind, trace which backend `stat_type`/intent/route produces the answer shape that triggers it —
 read `siege_coach_backend/dispatch.py`, `siege_coach_backend/router.py`, and
 `siege_coach_backend/agents/*.py` as needed. Build a concrete map: question type → backend answer

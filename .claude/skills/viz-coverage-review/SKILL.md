@@ -1,6 +1,6 @@
 ---
 name: viz-coverage-review
-description: Reviews whether Siege Coach's chosen visualizations (charts/cards) genuinely serve the question a player asked, using r6data/tracker.gg and broader dataviz research as creative inspiration — not whether the underlying data is correct. Unlike the other review skills, ends by creating a new GitHub epic and prioritized sub-issues for confirmed findings, after explicit user confirmation.
+description: Use when reviewing whether Siege Coach's chosen visualizations (charts/cards) genuinely serve the question a player asked — researches r6data/tracker.gg and broader dataviz patterns, launches the viz-coverage-reviewer subagent, and (unlike the other review skills) files a GitHub epic and prioritized sub-issues after explicit confirmation.
 ---
 
 # Visualization Coverage Review
@@ -28,8 +28,9 @@ first.
    option `"Open a confirmation screen in every connected Chrome extension and let me select the
    right one there."`, exactly as that tool's own contract requires — then call
    `select_browser`/`switch_browser` per their choice. If exactly one is connected, proceed with
-   it directly. If none are connected, skip straight to step 4 and use the degraded-fallback note
-   below.
+   it directly. If none are connected, skip step 2's browser navigation/screenshotting — instead
+   `WebFetch` each of the three URLs listed in step 2 for text/markup content — then continue with
+   step 3 (the broader `WebSearch`) as written, and apply the degraded-fallback note in step 4.
 
 2. **Screenshot the reference sites.** For each URL below: navigate to it, take a screenshot of
    the main visualization area, scrolling and re-screenshotting to capture chart sections outside
@@ -67,19 +68,25 @@ first.
    every row), with a proposed priority per finding using CLAUDE.md's severity mapping (P0 =
    wrong output/data loss, P1 = breaks under realistic conditions, P2 = maintenance/scaling risk,
    P3 = minor/latent) — most visualization findings will land P2/P3 unless a chart is actively
-   misleading (bump to P1). Ask: "Should I create the epic and these issues now, or would you like
-   changes first?" **Do not create anything in GitHub before this confirmation.**
+   misleading (bump to P1).
+   Ask via `AskUserQuestion`: "Should I create the epic and these issues now, would you like
+   changes first, or should I keep this report-only and not file anything?" **Do not create
+   anything in GitHub before this confirmation.**
 
 8. **On approval, file GitHub issues:**
    - Create the epic: title `Epic: visualization coverage`, body summarizing the review's date and
      scope, labels `epic` + `enhancement`.
    - For each confirmed finding, create an issue: title = the finding's summary, body = the full
-     finding (Category/Location/Why it matters/Recommendation), label `bug` for
-     `missing-viz`/`wrong-viz-type`/`over-visualized` categories or `enhancement` for
-     `new-viz-opportunity`, plus its priority label (`P0`-`P3`); attach it as a native sub-issue of
-     the new epic (`mcp__plugin_github_github__sub_issue_write`); add it to GitHub Project #1 via
+     finding (Category/Location/Why it matters/Recommendation), label `bug` for the
+     `wrong-viz-type` category (an actively misleading chart is a real defect) or `enhancement` for
+     `missing-viz`/`over-visualized`/`new-viz-opportunity` (backlog/design items, not broken
+     behavior), plus its priority label (`P0`-`P3`); attach it as a native sub-issue of the new
+     epic (`mcp__plugin_github_github__sub_issue_write`); add it to GitHub Project #1 via
      `gh project item-add 1 --owner milanmalhotra --url <issue-url>`; set its Priority field via
-     `gh project item-edit` — mirroring CLAUDE.md's existing standing issue-tracking rules exactly.
+     `gh project item-edit` (look up the field and option ids first via
+     `gh project field-list 1 --owner milanmalhotra --format json`) — mirroring CLAUDE.md's
+     existing standing issue-tracking rules exactly.
+   - `duplicate-of-known-issue` findings are never filed as issues — mention them in the epic body as context and in the Obsidian note, nothing more.
    - If the user declines to file, skip this step entirely — proceed to step 9 regardless.
 
 9. **Save the research note to Obsidian.** Use `mcp__obsidian__vault_write` to write
