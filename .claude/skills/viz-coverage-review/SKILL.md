@@ -11,7 +11,8 @@ Runs a visualization-coverage review of Siege Coach: is the chart/card shown for
 actually the one that helps a player, not just whether the numbers are correct (a separate,
 already-established concern). Two phases split by who drives: the invoking session does live
 browser research on reference sites (needs a real rendered page to see actual charts — plain
-`WebFetch` can't do that for JS-heavy sites), then hands the findings to a dedicated
+`WebFetch` can't do that for JS-heavy sites, and is not an acceptable substitute — a connected
+Chrome browser is a hard prerequisite for this skill), then hands the findings to a dedicated
 `viz-coverage-reviewer` subagent (creative `model: fable`) for codebase cross-referencing and
 recommendations. Unlike `domain-eval-review`/`repo-hygiene-review`/`backend-frontend-review`, this
 skill is **not** report-only — it creates a new GitHub epic and prioritized sub-issues for
@@ -28,9 +29,10 @@ first.
    option `"Open a confirmation screen in every connected Chrome extension and let me select the
    right one there."`, exactly as that tool's own contract requires — then call
    `select_browser`/`switch_browser` per their choice. If exactly one is connected, proceed with
-   it directly. If none are connected, skip step 2's browser navigation/screenshotting — instead
-   `WebFetch` each of the three URLs listed in step 2 for text/markup content — then continue with
-   step 3 (the broader `WebSearch`) as written, and apply the degraded-fallback note in step 4.
+   it directly. **If none are connected, this skill cannot run — do not fall back to `WebFetch`.**
+   Stop and tell the user no Chrome browser is connected, ask them to open/connect the Claude in
+   Chrome extension, and wait for them to confirm before retrying
+   `list_connected_browsers`. Do not proceed to step 2 until a browser is connected.
 
 2. **Screenshot the reference sites.** For each URL below: navigate to it, take a screenshot of
    the main visualization area, scrolling and re-screenshotting to capture chart sections outside
@@ -41,6 +43,12 @@ first.
    - `https://r6.tracker.network/r6siege/profile/ubi/GreasyJam/overview`
    - `https://r6data.com/stats?username=GreasyJam&platform=uplay`
 
+   **If a URL fails to load** (404, error page, timeout, or otherwise unreachable): retry
+   navigation once. If it still fails, stop and ask the user via `AskUserQuestion` for a working
+   replacement URL for that site — do not silently skip the site, do not guess at a corrected URL
+   yourself, and do not substitute a different page on the same domain without confirming with the
+   user first. Resume step 2 with the replacement URL once given.
+
 3. **Broaden the research.** Use `WebSearch` to find a handful of other R6S stat/coaching tools
    and general sports-analytics/esports-coaching dataviz patterns (not limited to R6S) for
    creative inspiration beyond the 3 named sites. Text descriptions are sufficient here —
@@ -48,10 +56,8 @@ first.
 
 4. **Write the Reference Visualization Catalog.** A markdown list, one entry per visualization
    pattern found in steps 2–3, each stating: chart type, what data it shows, and what question it
-   answers. **If Chrome wasn't connected in step 1**, build this from `WebFetch` text/markup
-   descriptions only, and prepend this exact line to the catalog: `**Degraded: claude-in-chrome
-   was unavailable, so chart types below are inferred from page text/markup, not visually
-   verified.**` — never present the catalog as if screenshots were taken when they weren't.
+   answers. Every entry must be based on an actual screenshot taken in step 2 — since Chrome is a
+   hard prerequisite (step 1), there is no degraded/text-only path here.
 
 ### Phase 2: Delegate to the subagent
 
@@ -121,8 +127,10 @@ first.
   user.
 - Forgetting the heading-demotion step when assembling the Obsidian note — same mistake documented
   in the other 3 review skills; every nested heading needs to move down one level together.
-- Silently proceeding as if screenshots were taken when `claude-in-chrome` wasn't actually
-  connected — the degraded-research note must appear in both the catalog (step 4) and what gets
-  presented to the user (step 7).
+- Falling back to `WebFetch` (or otherwise proceeding) when no Chrome browser is connected — this
+  skill hard-stops in step 1 instead and asks the user to connect one. Never present a catalog
+  built from text/markup as if it came from real screenshots.
+- Silently skipping a reference site (or guessing a corrected URL) when one of the 3 named URLs in
+  step 2 is dead — retry once, then stop and ask the user for a replacement URL instead.
 - Also launching `backend-reviewer`/`frontend-reviewer`/`domain-eval-reviewer`/
   `repo-hygiene-reviewer` here — this skill is deliberately its own single-subagent flow.
