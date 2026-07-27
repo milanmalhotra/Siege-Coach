@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { postSetup, getIngestStatus } from '../api.js'
-import { nextPollState } from '../pollState.js'
+import { postSetup, getIngestStatus } from '../utils/api.js'
+import { nextPollState } from '../utils/pollState.js'
 
 const POLL_MS = 750
 

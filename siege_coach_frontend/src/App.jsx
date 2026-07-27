@@ -1,14 +1,14 @@
 import { useRef, useState } from 'react'
-import { applyTheme, getInitialTheme } from './theme.js'
-import { postAsk } from './api.js'
-import { renderAnswer, buildHistory } from './chatLogic.js'
+import { applyTheme, getInitialTheme } from './utils/theme.js'
+import { postAsk } from './utils/api.js'
+import { renderAnswer, buildHistory } from './utils/chatLogic.js'
 import WelcomeCard from './components/WelcomeCard.jsx'
 import TopBar from './components/TopBar.jsx'
 import CenteredPrompt from './components/CenteredPrompt.jsx'
 import ChatColumn from './components/ChatColumn.jsx'
 import VizPanel from './components/VizPanel.jsx'
-import { findLatestVizSpec } from './vizspec.js'
-import './app.css'
+import { findLatestVizSpec } from './utils/vizspec.js'
+import './styles/app.css'
 
 function loadProfile() {
   try {
