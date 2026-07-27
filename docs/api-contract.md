@@ -156,7 +156,9 @@ Row fields vary by `stat_type` (they're normalized r6data responses — see
 rank card + K/D tiles, `operator_stats` → bar charts + table, `account_info` /
 `playtime` / `ban_status` → tile rows, `season_history` → trend cards. Two-player
 comparison questions return both players' rows in the one `rows` list, each row tagged
-with its `username`.
+with its `player` field. The `stats`/`operator_stats` descriptors (`descriptors.js`) key
+off `player` to keep both players' rows distinct and label cards/bars per-player instead
+of one silently overwriting the other (issue #135).
 
 ### 2c. `source: "live"` **with `scores`** — Impact Score evaluation
 
