@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { renderAnswer, buildHistory } from './chatLogic.js'
+import { renderAnswer, buildHistory } from '../../src/utils/chatLogic.js'
 
 describe('renderAnswer', () => {
   it('shows the error when the result has one, ahead of any other branch', () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { answerToVizSpec, findLatestVizSpec } from './vizspec.js'
+import { answerToVizSpec, findLatestVizSpec } from '../../src/utils/vizspec.js'
 
 const flatScore = {
   operator: 'Ace', side: 'Attacker', total: 72.5, low_sample: false,

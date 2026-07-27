@@ -1,6 +1,6 @@
 // src/vizFormat.test.js
 import { describe, it, expect } from 'vitest'
-import { prettyLabel, fmtNumber, kdRatio } from './vizFormat.js'
+import { prettyLabel, fmtNumber, kdRatio } from '../../src/utils/vizFormat.js'
 
 describe('vizFormat', () => {
   it('prettyLabel uppercases and de-underscores', () => {

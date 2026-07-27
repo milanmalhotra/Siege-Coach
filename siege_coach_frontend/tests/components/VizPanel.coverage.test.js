@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { RENDERERS } from './components/VizPanel.jsx'
+import { RENDERERS } from '../../src/components/VizPanel.jsx'
 
 // The card kinds descriptors.js, fallback.js, and vizspec.js's builders currently produce
 // (grep-verified against each file's `kind: '...'` literals). Update this list whenever a

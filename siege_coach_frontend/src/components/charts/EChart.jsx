@@ -1,5 +1,5 @@
 import ReactECharts from 'echarts-for-react'
-import { buildOption } from '../../echartsOptions.js'
+import { buildOption } from '../../utils/echartsOptions.js'
 
 const HEIGHTS = { radar: 260, bars: 220, line: 240 }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getInitialTheme } from './theme.js'
+import { getInitialTheme } from '../../src/utils/theme.js'
 
 describe('getInitialTheme', () => {
   it('defaults to dark when nothing is stored', () => {
