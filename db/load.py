@@ -274,6 +274,29 @@ def build_lookup_dicts(cur):
     return op_by_safe, map_by_safe
 
 
+def get_loaded_ranked_files(cur):
+    """Filenames already recorded as ingested into round_performance (issue #111)."""
+    cur.execute("SELECT filename FROM loaded_ranked_files")
+    return {row[0] for row in cur.fetchall()}
+
+
+def mark_ranked_file_loaded(cur, filename, row_count):
+    cur.execute(
+        "INSERT INTO loaded_ranked_files (filename, row_count) VALUES (%s, %s) "
+        "ON CONFLICT (filename) DO NOTHING",
+        (filename, row_count),
+    )
+
+
+def select_pending_ranked_files(ranked_files, loaded_filenames, n_requested, load_all):
+    """Given all discovered ranked CSV paths and the set of filenames already recorded in
+    loaded_ranked_files, returns the paths to load this run -- already-loaded files are
+    skipped, so a re-run or a --ranked-files bump only ever adds new files (issue #111)."""
+    pending = [p for p in ranked_files if p.name not in loaded_filenames]
+    n = len(pending) if load_all else min(n_requested, len(pending))
+    return pending[:n]
+
+
 def resolve_operator(raw, op_by_safe):
     """
     Ranked data uses 'SWAT-CASTLE' format (unit prefix + safename uppercase).
@@ -423,19 +446,27 @@ def main():
                 print(f"No ranked CSV files found in {RANKED_DIR}")
                 sys.exit(1)
 
-            n = len(ranked_files) if args.all else min(args.ranked_files, len(ranked_files))
-            print(f"Loading {n} of {len(ranked_files)} ranked file(s)...")
+            loaded = get_loaded_ranked_files(cur)
+            already_loaded_count = sum(1 for p in ranked_files if p.name in loaded)
+            to_load = select_pending_ranked_files(ranked_files, loaded, args.ranked_files, args.all)
 
-            op_by_safe, map_by_safe = build_lookup_dicts(cur)
-            total = 0
-            for i, path in enumerate(ranked_files[:n], 1):
-                print(f"  [{i}/{n}] {path.name}...", flush=True)
-                count = load_ranked_file(cur, path, op_by_safe, map_by_safe)
-                conn.commit()
-                print(f"    done: {count:,} rows")
-                total += count
+            if already_loaded_count:
+                print(f"Skipping {already_loaded_count} already-loaded file(s).")
+            if not to_load:
+                print("Nothing new to load.")
+            else:
+                print(f"Loading {len(to_load)} new ranked file(s)...")
+                op_by_safe, map_by_safe = build_lookup_dicts(cur)
+                total = 0
+                for i, path in enumerate(to_load, 1):
+                    print(f"  [{i}/{len(to_load)}] {path.name}...", flush=True)
+                    count = load_ranked_file(cur, path, op_by_safe, map_by_safe)
+                    mark_ranked_file_loaded(cur, path.name, count)
+                    conn.commit()
+                    print(f"    done: {count:,} rows")
+                    total += count
 
-            print(f"\nRanked data total: {total:,} rows")
+                print(f"\nRanked data total: {total:,} rows")
 
     except Exception:
         conn.rollback()

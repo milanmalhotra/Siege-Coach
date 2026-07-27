@@ -124,6 +124,15 @@ CREATE INDEX IF NOT EXISTS idx_rp_haswon      ON round_performance(haswon);
 CREATE INDEX IF NOT EXISTS idx_rp_matchid     ON round_performance(matchid);
 CREATE INDEX IF NOT EXISTS idx_rp_gamemode    ON round_performance(gamemode);
 
+-- Tracks which ranked-dump CSV files have been loaded into round_performance, so re-running
+-- db/load.py (or bumping --ranked-files) skips files already ingested instead of re-inserting
+-- them with no natural unique constraint to catch the duplicate (issue #111).
+CREATE TABLE IF NOT EXISTS loaded_ranked_files (
+    filename        TEXT PRIMARY KEY,          -- e.g. datadump_s5-000.csv
+    row_count       INTEGER NOT NULL,
+    loaded_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- v3.5: live r6data API integration (Phase 3.3)
 
 -- Cached responses from the r6data live API, keyed by player + stat type.
