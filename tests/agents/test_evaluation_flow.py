@@ -51,6 +51,11 @@ NO_ELIGIBLE_FETCH_RESULT = {
     "cache_hit": True, "stale": False, "fetched_at": "2026-07-03T00:00:00", "error": None,
 }
 FAKE_ROLES = {"Ace": {"name": "Ace", "roles": ["Front Line"], "side": "attacker"}}
+FAKE_FETCH_RESULT_WITH_WARNING = {
+    "rows": [ACE_ROW, SLEDGE_ROW, MAVERICK_ROW, THORN_ROW, CASTLE_ROW],
+    "cache_hit": True, "stale": True, "fetched_at": "2026-07-03T00:00:00", "error": None,
+    "warning": "Serving a cached result from 2026-07-03 -- the live API budget is exhausted.",
+}
 
 
 def test_answer_evaluation_single_named_operator():
@@ -455,6 +460,38 @@ def test_explain_roster_evaluation_single_side_skips_name_guard():
 
     assert len(calls) == 1
     assert explanation == "Solid performance overall, no real weaknesses yet."
+
+
+def test_answer_evaluation_single_operator_propagates_warning():
+    """Issue #114 follow-up: get_live_stats()'s "warning" (e.g. a stale-cache serve) must
+    reach the final result dict, not just "error" -- a score built on stale data with total
+    confidence and zero indication to the user is the exact bug this guards against."""
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": "Ace"}
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT_WITH_WARNING), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(narration, "ask_model", return_value="You're solid on Ace, mainly from a strong win rate."):
+        result = evaluation_flow.answer_evaluation("What's GreasyJam's Impact Score on Ace?", classification)
+
+    assert result["error"] is None
+    assert result["warning"] == FAKE_FETCH_RESULT_WITH_WARNING["warning"]
+    assert result["scores"]["operator"] == "Ace"
+
+
+def test_answer_evaluation_roster_wide_propagates_warning():
+    """Same as above, but for the roster-wide {"attacker", "defender"} scores shape."""
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": None}
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT_WITH_WARNING), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(narration, "ask_model", return_value="Ace leads on Attack, Thorn leads on Defense."):
+        result = evaluation_flow.answer_evaluation("Which operator is GreasyJam best with?", classification)
+
+    assert result["error"] is None
+    assert result["warning"] == FAKE_FETCH_RESULT_WITH_WARNING["warning"]
+    assert result["scores"]["attacker"]["operator"] == "Ace"
 
 
 def test_answer_evaluation_omits_coaching_signals_section_when_none():

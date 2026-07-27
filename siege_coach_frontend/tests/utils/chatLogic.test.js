@@ -16,6 +16,18 @@ describe('renderAnswer', () => {
       .toBe('No explanation available.')
   })
 
+  it('prefixes a warning ahead of the explanation for a scores-shaped result', () => {
+    expect(renderAnswer({
+      error: null, warning: 'Serving a cached result -- the live API budget is exhausted.',
+      scores: { total: 50 }, explanation: 'Solid work.',
+    })).toBe('Serving a cached result -- the live API budget is exhausted.\n\nSolid work.')
+  })
+
+  it('does not prefix anything for a scores-shaped result when warning is absent', () => {
+    expect(renderAnswer({ error: null, scores: { total: 50 }, explanation: 'Solid work.' }))
+      .toBe('Solid work.')
+  })
+
   it('shows the explanation for a match_detail-shaped result', () => {
     expect(renderAnswer({ error: null, match_detail: { map: 'Chalet' }, explanation: 'Rough round.' }))
       .toBe('Rough round.')

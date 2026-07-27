@@ -217,13 +217,15 @@ def _single_operator_response(
 ) -> dict:
     explanation = _explain_evaluation(question, scores, role_info, coaching_signals)
     return {"scores": scores, "explanation": explanation, "error": fetch["error"],
-            "retries": 0, "source": "live", "live_meta": live_meta}
+            "warning": fetch.get("warning"), "retries": 0, "source": "live", "live_meta": live_meta}
 
 
 def answer_evaluation(question: str, classification: dict) -> dict:
     """
     Returns {"scores": ..., "explanation": str|None, "error": str|None, "retries": 0,
-             "source": "live", "live_meta": {...}}.
+             "source": "live", "live_meta": {...}}. warning (str|None) carries a non-fatal note
+    (e.g. a stale-cache serve) alongside a still-valid score, mirroring get_live_stats()'s
+    contract.
 
     "scores" takes one of three shapes:
     - A named-operator question: a single score_operator() result dict (with "operator"/"side"/
@@ -317,4 +319,4 @@ def answer_evaluation(question: str, classification: dict) -> dict:
     explanation = _explain_roster_evaluation(question, scores, roles_by_operator, coaching_signals)
 
     return {"scores": scores, "explanation": explanation, "error": fetch["error"],
-            "retries": 0, "source": "live", "live_meta": live_meta}
+            "warning": fetch.get("warning"), "retries": 0, "source": "live", "live_meta": live_meta}

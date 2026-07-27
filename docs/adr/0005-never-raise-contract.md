@@ -23,8 +23,13 @@ breach, not a domain error.
 
 ## Consequences
 
-- The orchestrator (`dispatch.answer()`) composes agents without defensive wrapping;
-  the delivery layer needs exactly one catch-all for breaches.
+- The orchestrator (`dispatch.answer()`) composes agents without defensive wrapping
+  around their calls — each agent function is trusted to honor its own never-raise
+  contract. `dispatch.answer()`'s own direct LLM calls (SQL generation and retry
+  regeneration) are the one exception: they're wrapped locally (`_generate_sql()`,
+  added for issue #115) since they aren't delegated to an agent function that already
+  promises never-raise. The delivery layer (`cli.py`/`server.py`) still needs exactly
+  one catch-all for breaches.
 - Best-effort steps degrade gracefully by construction: narration failure yields
   `None` and the UI falls back to rows; a classification glitch falls back to the
   well-tested SQL path.
