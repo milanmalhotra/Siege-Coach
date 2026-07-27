@@ -1,6 +1,8 @@
 import json
 import os
+from datetime import datetime, timezone
 
+import siege_coach_backend.clients.r6data_client as live_client
 import siege_coach_backend.data.live_stats as live_stats
 
 FIXTURE_PATH = os.path.join(
@@ -115,3 +117,52 @@ def test_season_history_real_fixture_no_ranked_row_has_null_rank_points():
     ranked_rows = [r for r in rows if r["playlist"] == "ranked"]
     assert len(ranked_rows) == 17
     assert all(r["rank_points"] is not None for r in ranked_rows)
+
+
+def _cached_row():
+    return {
+        "raw_json": {"level": 50, "xp": 100, "profiles": []},
+        "fetched_at": datetime.now(timezone.utc),
+    }
+
+
+def test_get_live_stats_returns_warning_not_error_when_serving_stale_cache_over_budget(monkeypatch):
+    monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: _cached_row())
+    monkeypatch.setattr(live_stats, "_is_stale", lambda fetched_at: True)
+    monkeypatch.setattr(live_stats.live_budget, "can_make_call", lambda: False)
+
+    result = live_stats.get_live_stats("SomePlayer", "uplay", "account_info")
+
+    assert result["error"] is None
+    assert result["stale"] is True
+    assert result["rows"]
+    assert "Rate-limit budget exhausted" in result["warning"]
+
+
+def test_get_live_stats_returns_warning_not_error_when_serving_stale_cache_on_api_error(monkeypatch):
+    monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: _cached_row())
+    monkeypatch.setattr(live_stats, "_is_stale", lambda fetched_at: True)
+    monkeypatch.setattr(live_stats.live_budget, "can_make_call", lambda: True)
+    monkeypatch.setattr(live_stats.live_budget, "record_calls", lambda n: None)
+
+    def raise_api_error(u, p):
+        raise live_client.R6DataAPIError(500, "server error")
+    monkeypatch.setitem(live_stats.FETCHERS, "account_info", raise_api_error)
+
+    result = live_stats.get_live_stats("SomePlayer", "uplay", "account_info")
+
+    assert result["error"] is None
+    assert result["stale"] is True
+    assert result["rows"]
+    assert "showing last cached result" in result["warning"]
+
+
+def test_get_live_stats_still_errors_with_no_cache_and_budget_exhausted(monkeypatch):
+    monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: None)
+    monkeypatch.setattr(live_stats.live_budget, "can_make_call", lambda: False)
+
+    result = live_stats.get_live_stats("SomePlayer", "uplay", "account_info")
+
+    assert result["rows"] == []
+    assert result["error"] == "Rate-limit budget exhausted and no cached data for this player."
+    assert result.get("warning") is None

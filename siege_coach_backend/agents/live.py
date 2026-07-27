@@ -85,7 +85,7 @@ def answer_live(question: str, classification: dict) -> dict:
 
     if not usernames:
         return {
-            "sql": None, "rows": [], "retries": 0, "source": "live",
+            "sql": None, "rows": [], "retries": 0, "source": "live", "warning": None,
             "error": "Which player? Please give me your gamertag and platform (PC/PSN/Xbox).",
             "live_meta": {"usernames": [], "platform": platform, "stat_type": stat_type,
                           "cache_hit": False, "stale": False, "fetched_at": None,
@@ -94,6 +94,7 @@ def answer_live(question: str, classification: dict) -> dict:
 
     per_user = {u: get_live_stats(u, platform, stat_type) for u in usernames}
     errors = [f"{u}: {r['error']}" for u, r in per_user.items() if r["error"]]
+    warnings = [f"{u}: {r['warning']}" for u, r in per_user.items() if r.get("warning")]
 
     combined_rows = [
         {**row, "player": u}
@@ -106,7 +107,7 @@ def answer_live(question: str, classification: dict) -> dict:
         if platform_assumed:
             error += f" (assumed platform '{platform}' since none was specified — try naming PC/PSN/Xbox explicitly.)"
         return {
-            "sql": None, "rows": [], "retries": 0, "source": "live", "error": error,
+            "sql": None, "rows": [], "retries": 0, "source": "live", "error": error, "warning": None,
             "live_meta": {"usernames": usernames, "platform": platform, "stat_type": stat_type,
                           "cache_hit": False, "stale": False, "fetched_at": None,
                           "platform_assumed": platform_assumed},
@@ -118,7 +119,7 @@ def answer_live(question: str, classification: dict) -> dict:
         if not filtered:
             return {
                 "sql": None, "rows": [], "retries": 0, "source": "live",
-                "error": f"No {playlist} season data for {', '.join(usernames)}.",
+                "error": f"No {playlist} season data for {', '.join(usernames)}.", "warning": None,
                 "live_meta": {
                     "usernames": usernames, "platform": platform, "stat_type": stat_type,
                     "cache_hit": any(r["cache_hit"] for r in per_user.values()),
@@ -145,10 +146,14 @@ def answer_live(question: str, classification: dict) -> dict:
         rows = combined_rows
     else:
         rows = shape_live_rows(question, combined_rows)
-    error = "; ".join(errors) if errors else None
+
+    # We have rows for at least one player -- any per-user failure (a stale-cache serve, or one
+    # player of a comparison not resolving) becomes a warning alongside the data, never a fatal
+    # error that would make chatLogic.js/vizspec.js discard the rows we do have (issue #114).
+    warning = "; ".join(warnings + errors) if (warnings or errors) else None
 
     return {
-        "sql": None, "rows": rows, "error": error, "retries": 0, "source": "live",
+        "sql": None, "rows": rows, "error": None, "warning": warning, "retries": 0, "source": "live",
         "live_meta": {
             "usernames": usernames, "platform": platform, "stat_type": stat_type,
             "cache_hit": any(r["cache_hit"] for r in per_user.values()),

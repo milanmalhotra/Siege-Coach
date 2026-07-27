@@ -43,6 +43,9 @@ def main():
     elif result["retries"]:
         print(f"(self-corrected after {result['retries']} retry attempt(s))")
 
+    if result.get("warning"):
+        print(f"Note: {result['warning']}")
+
     if result["error"]:
         print(f"Error: {result['error']}")
     elif "scores" in result:

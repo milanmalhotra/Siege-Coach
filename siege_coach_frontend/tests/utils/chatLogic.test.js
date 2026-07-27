@@ -39,6 +39,24 @@ describe('renderAnswer', () => {
   it('falls back to a no-data message when rows is empty and there is no narration', () => {
     expect(renderAnswer({ error: null, rows: [] })).toBe('No data returned.')
   })
+
+  it('prefixes a warning ahead of narration when both are present (stale cache serve, issue #114)', () => {
+    expect(renderAnswer({
+      error: null, warning: 'Rate-limit budget exhausted; showing last cached result.',
+      narration: 'Your K/D held steady this season.', rows: [{ a: 1 }],
+    })).toBe('Rate-limit budget exhausted; showing last cached result.\n\nYour K/D held steady this season.')
+  })
+
+  it('prefixes a warning ahead of the visuals-panel pointer when there is no narration', () => {
+    expect(renderAnswer({
+      error: null, warning: 'ghost: player not found', rows: [{ operator: 'Ash' }],
+    })).toBe('ghost: player not found\n\nSee the visuals panel for the full breakdown.')
+  })
+
+  it('does not prefix anything when warning is absent', () => {
+    expect(renderAnswer({ error: null, rows: [{ operator: 'Ash' }] }))
+      .toBe('See the visuals panel for the full breakdown.')
+  })
 })
 
 describe('buildHistory', () => {

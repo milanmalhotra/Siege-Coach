@@ -201,12 +201,17 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
 
 def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
     """
-    Returns {"rows": [...], "cache_hit": bool, "stale": bool, "fetched_at": str|None, "error": str|None}.
-    Never raises -- all failure modes are folded into "error".
+    Returns {"rows": [...], "cache_hit": bool, "stale": bool, "fetched_at": str|None,
+             "error": str|None, "warning": str|None}.
+    "error" is set only when no usable rows exist at all. "warning" is set when rows ARE
+    returned despite a recoverable issue (serving a stale cache because the rate-limit budget
+    is exhausted, or because a live r6data call failed) -- "error" stays None in that case so
+    callers never discard real data just because something else also happened (issue #114).
+    Never raises -- every failure mode folds into "error" or "warning".
     """
     if stat_type not in FETCHERS:
         return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None,
-                "error": f"Unknown stat_type: {stat_type}"}
+                "error": f"Unknown stat_type: {stat_type}", "warning": None}
 
     try:
         cached = _get_cached(username, platform, stat_type)
@@ -219,7 +224,7 @@ def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
         return {
             "rows": normalize_live_rows(stat_type, cached["raw_json"]),
             "cache_hit": True, "stale": False,
-            "fetched_at": cached["fetched_at"].isoformat(), "error": None,
+            "fetched_at": cached["fetched_at"].isoformat(), "error": None, "warning": None,
         }
 
     if not live_budget.can_make_call():
@@ -227,11 +232,12 @@ def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
             return {
                 "rows": normalize_live_rows(stat_type, cached["raw_json"]),
                 "cache_hit": True, "stale": True,
-                "fetched_at": cached["fetched_at"].isoformat(),
-                "error": "Rate-limit budget exhausted; showing last cached result.",
+                "fetched_at": cached["fetched_at"].isoformat(), "error": None,
+                "warning": "Rate-limit budget exhausted; showing last cached result.",
             }
         return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None,
-                "error": "Rate-limit budget exhausted and no cached data for this player."}
+                "error": "Rate-limit budget exhausted and no cached data for this player.",
+                "warning": None}
 
     try:
         raw_json = FETCHERS[stat_type](username, platform)
@@ -239,7 +245,8 @@ def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
         logger.warning("get_live_stats: player not found username=%s platform=%s",
                        username, platform)
         live_budget.record_calls(1)  # confirmed: even not-found responses consume quota
-        return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None, "error": str(e)}
+        return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None,
+                "error": str(e), "warning": None}
     except live_client.R6DataAPIError as e:
         logger.exception("get_live_stats: r6data API error for username=%s platform=%s "
                          "stat_type=%s", username, platform, stat_type)
@@ -249,14 +256,16 @@ def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
             return {
                 "rows": normalize_live_rows(stat_type, cached["raw_json"]),
                 "cache_hit": True, "stale": True,
-                "fetched_at": cached["fetched_at"].isoformat(),
-                "error": f"r6data API error, showing last cached result: {e}",
+                "fetched_at": cached["fetched_at"].isoformat(), "error": None,
+                "warning": f"r6data API error, showing last cached result: {e}",
             }
-        return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None, "error": str(e)}
+        return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None,
+                "error": str(e), "warning": None}
     except live_client.R6DataAuthError as e:
         logger.exception("get_live_stats: r6data auth error for username=%s platform=%s",
                          username, platform)
-        return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None, "error": str(e)}
+        return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None,
+                "error": str(e), "warning": None}
 
     live_budget.record_calls(1)
     try:
@@ -267,5 +276,5 @@ def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
     return {
         "rows": normalize_live_rows(stat_type, raw_json),
         "cache_hit": False, "stale": False,
-        "fetched_at": datetime.now(timezone.utc).isoformat(), "error": None,
+        "fetched_at": datetime.now(timezone.utc).isoformat(), "error": None, "warning": None,
     }
