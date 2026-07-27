@@ -59,6 +59,19 @@ def _log_answer_summary(question: str, classification: dict, result: dict, *,
     logger.info("answer " + " ".join(parts))
 
 
+def _generate_sql(prompt: str) -> tuple:
+    """Wraps ask_model()+extract_sql() so an LLM outage can't escape answer() as a raised
+    exception -- every other LLM call site in this module already follows the never-raise
+    contract answer()'s docstring promises (issue #115). Returns (sql, None) on success or
+    (None, error_string) on failure.
+    """
+    try:
+        return extract_sql(ask_model(prompt, system=SYSTEM_PROMPT)), None
+    except Exception as e:
+        logger.exception("answer(): SQL generation from ask_model() failed")
+        return None, str(e)
+
+
 def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: bool = True,
            default_username: Optional[str] = None) -> dict:
     """
@@ -152,9 +165,15 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
 
     schema = get_schema_context(question)
     prompt = f"{schema}\n\nQuestion: {question}"
-    generated_sql = extract_sql(ask_model(prompt, system=SYSTEM_PROMPT))
-
     fetch_start = time.monotonic()
+    generated_sql, gen_error = _generate_sql(prompt)
+    if gen_error is not None:
+        fetch_ms = round((time.monotonic() - fetch_start) * 1000)
+        error_result = {"sql": None, "rows": [], "error": gen_error, "retries": 0, "source": "sql"}
+        _log_answer_summary(question, classification, error_result, classify_ms=classify_ms,
+                             fetch_ms=fetch_ms, total_ms=round((time.monotonic() - start) * 1000))
+        return error_result
+
     for attempt in range(max_retries + 1):
         if verbose:
             print(f"\n[SQL attempt {attempt}]\n{generated_sql}\n")
@@ -185,7 +204,15 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
                 return error_result
             logger.warning("answer(): SQL attempt %d failed, retrying: %s", attempt, error)
             retry_prompt = build_retry_prompt(question, schema, generated_sql, error)
-            generated_sql = extract_sql(ask_model(retry_prompt, system=SYSTEM_PROMPT))
+            generated_sql, gen_error = _generate_sql(retry_prompt)
+            if gen_error is not None:
+                fetch_ms = round((time.monotonic() - fetch_start) * 1000)
+                error_result = {"sql": None, "rows": [], "error": gen_error,
+                                "retries": attempt, "source": "sql"}
+                _log_answer_summary(question, classification, error_result,
+                                     classify_ms=classify_ms, fetch_ms=fetch_ms,
+                                     total_ms=round((time.monotonic() - start) * 1000))
+                return error_result
 
 
 def resolve_followup(history: List[Dict[str, str]], question: str) -> str:

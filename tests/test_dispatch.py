@@ -101,3 +101,47 @@ def test_default_username_does_not_touch_historical_intent(monkeypatch):
     result = dispatch.answer("which map has the most rounds?", narrate=False,
                              default_username="greasyjam")
     assert result["source"] == "sql"
+
+
+def test_answer_never_raises_when_initial_sql_generation_fails(monkeypatch):
+    monkeypatch.setattr(dispatch, "classify_intent", lambda q: {
+        "intent": "historical", "usernames": [], "platform": None, "stat_type": None})
+    monkeypatch.setattr(dispatch, "get_schema_context", lambda q: "schema")
+
+    def boom(*a, **k):
+        raise RuntimeError("api down")
+    monkeypatch.setattr(dispatch, "ask_model", boom)
+
+    result = dispatch.answer("which operator has the highest win rate?", narrate=False)
+
+    assert result["error"] == "api down"
+    assert result["source"] == "sql"
+    assert result["rows"] == []
+    assert result["sql"] is None
+    assert result["retries"] == 0
+
+
+def test_answer_never_raises_when_sql_regeneration_fails_mid_retry(monkeypatch):
+    monkeypatch.setattr(dispatch, "classify_intent", lambda q: {
+        "intent": "historical", "usernames": [], "platform": None, "stat_type": None})
+    monkeypatch.setattr(dispatch, "get_schema_context", lambda q: "schema")
+
+    calls = {"n": 0}
+
+    def ask_model_side_effect(*a, **k):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return "SELECT bad_column FROM round_performance"
+        raise RuntimeError("api down mid-retry")
+    monkeypatch.setattr(dispatch, "ask_model", ask_model_side_effect)
+
+    def run_query_raises(sql):
+        raise ValueError("column bad_column does not exist")
+    monkeypatch.setattr(dispatch, "run_query", run_query_raises)
+
+    result = dispatch.answer("which operator has the highest win rate?", narrate=False, max_retries=2)
+
+    assert result["error"] == "api down mid-retry"
+    assert result["source"] == "sql"
+    assert result["rows"] == []
+    assert result["retries"] == 0
