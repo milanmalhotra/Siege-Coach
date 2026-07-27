@@ -98,9 +98,12 @@ evaluations, which reuse `source: "live"` and are recognized by the presence of 
 |---|---|
 | `source` | `"sql"` \| `"live"` \| `"replay_match_history"` \| `"replay_match_detail"` \| `"replay_coaching_signal"` \| `"out_of_scope"` |
 | `error` | `null` on success, a human-readable string on failure |
-| `warning` | present as a string only on `source: "live"` results that still return `rows` despite a recoverable issue (stale-cache serve, one comparison player failing); `null` otherwise. Unlike `error`, `warning` never means the data should be discarded. |
 | `retries` | SQL self-correction attempts used (always `0` for non-SQL sources) |
 | `rows` / `sql` | present on rows-shaped variants; `sql` is non-null only for `source: "sql"` |
+
+`warning` is present (string or `null`) only on `source: "live"` results (including the
+`scores`-shaped evaluation variant) — absent entirely on every other source. Unlike `error`,
+`warning` never means the data should be discarded.
 
 How the frontend consumes any variant (`chatLogic.js` → the chat bubble,
 `vizspec.js`/`descriptors.js` → the viz panel):
@@ -108,9 +111,10 @@ How the frontend consumes any variant (`chatLogic.js` → the chat bubble,
 - **Chat bubble** (`renderAnswer()`, first match wins): `error` → the error text;
   `scores` present → `explanation`; `match_detail` present → `explanation`;
   `narration` present → narration; else a pointer to the viz panel (or "No data
-  returned." when `rows` is empty). When `warning` is present, its text is prefixed
-  ahead of whichever branch matches (issue #114) — data is never silently dropped in
-  favor of a bare warning message.
+  returned." when `rows` is empty). The `warning` text is prefixed ahead of the
+  branch's own text for the narration/visuals-pointer/no-data branch AND the `scores`
+  branch (issue #114); `error` and `match_detail` results never carry a `warning` —
+  data is never silently dropped in favor of a bare warning message.
 - **Viz panel** (`answerToVizSpec()`): errored and out-of-scope results produce nothing;
   `scores` → radar card(s); otherwise a descriptor keyed by
   `live:{live_meta.stat_type}` or by `source`; any rows-shaped result with no

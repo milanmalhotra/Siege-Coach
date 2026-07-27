@@ -4,7 +4,10 @@
 
 export function renderAnswer(result) {
   if (result.error) return result.error
-  if ('scores' in result) return result.explanation || 'No explanation available.'
+  if ('scores' in result) {
+    const explanation = result.explanation || 'No explanation available.'
+    return result.warning ? `${result.warning}\n\n${explanation}` : explanation
+  }
   if ('match_detail' in result) return result.explanation || 'No match details available.'
   // Narration is best-effort and can fail -- point at the viz panel (which already renders
   // these same rows as a table/tiles) instead of dumping raw JSON into the chat bubble.

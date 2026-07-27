@@ -3,7 +3,7 @@ Load encyclopedia CSVs and the Season 5 ranked dump into Postgres.
 
 Usage:
     python db/load.py                    # encyclopedia + 1 ranked file (~940 MB)
-    python db/load.py --ranked-files 3   # encyclopedia + 3 ranked files
+    python db/load.py --ranked-files 3   # encyclopedia + up to 3 not-yet-loaded ranked files
     python db/load.py --all              # all 22 ranked files (~20 GB, takes a while)
     python db/load.py --enc-only         # encyclopedia tables only, skip ranked data
     python db/load.py --skip-enc         # skip encyclopedia, ranked data only
@@ -416,7 +416,7 @@ def load_ranked_file(cur, path, op_by_safe, map_by_safe):
 def main():
     parser = argparse.ArgumentParser(description="Load R6 data into Postgres")
     parser.add_argument("--ranked-files", type=int, default=1, metavar="N",
-                        help="Number of ranked CSV files to load (default: 1)")
+                        help="Number of not-yet-loaded ranked CSV files to load (default: 1)")
     parser.add_argument("--all", action="store_true",
                         help="Load all ranked files (~20 GB total)")
     parser.add_argument("--enc-only", action="store_true",
