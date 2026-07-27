@@ -34,19 +34,25 @@ re-runs of a fixed script.
 2. **Verify dev servers are up.** Check whether `http://localhost:8000` and `http://localhost:5173`
    are already serving (e.g. `curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/docs`
    and similarly for `http://localhost:5173`). If either isn't responding, start them via
-   `powershell -File scripts\dev.ps1` (run from the repo root — this also clears any stale process
-   holding `:8000` before starting) and poll every few seconds (up to ~60 seconds total) until both
-   respond before proceeding — a single immediate check isn't enough, since `uvicorn --reload` and
-   Vite's dev server both take a few seconds to come up. **If either still isn't responding after
-   ~60 seconds, stop here and report the failure to the user instead of dispatching the subagent
-   against a non-functional app.**
+   `powershell -File scripts/dev.ps1` **in the background** (e.g. launch it as a background process
+   rather than waiting on it synchronously — `dev.ps1` ends in a foreground `npm run dev` that never
+   returns control to an invoking shell, so a synchronous launch will hang instead of reaching the
+   poll below) — run from the repo root, this also clears any stale process holding `:8000` before
+   starting — then poll every few seconds (up to ~60 seconds total) until both respond before
+   proceeding — a single immediate check isn't enough, since `uvicorn --reload` and Vite's dev
+   server both take a few seconds to come up. **If either still isn't responding after ~60 seconds,
+   stop here and report the failure to the user instead of dispatching the subagent against a
+   non-functional app.**
 
 ### Phase 2: Dispatch the subagent
 
 3. **Launch `bug-bash-tester`:** `subagent_type: "bug-bash-tester"`, prompt: "Run your full bug
    bash against the running Siege Coach app and report your findings." If the user gave you a
    specific area to focus on this run (e.g. "focus on the replay coaching signals"), append that as
-   an extra sentence — otherwise leave the category balance entirely up to the subagent.
+   an extra sentence — otherwise leave the category balance entirely up to the subagent. Also
+   include in the prompt which browser you connected to in Phase 1 step 1 (its name/identifier from
+   `list_connected_browsers`), so the subagent selects that same browser instead of an ambiguous
+   default.
 
 4. **Handle failure.** If the agent errors out, or its response doesn't contain a `## Findings`
    section, stop here and report the failure directly to the user — do not proceed to Phase 3.
