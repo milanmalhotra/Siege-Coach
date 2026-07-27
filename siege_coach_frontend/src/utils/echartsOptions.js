@@ -86,19 +86,18 @@ function lineOption(card, palette) {
     ...baseGrid(palette),
     legend: { textStyle: axisText(palette), top: 0 },
     xAxis: { type: 'category', data: card.x, axisLabel: axisText(palette) },
-    yAxis: card.series.map((s, i) => ({
-      type: 'value', axisLabel: axisText(palette), scale: true,
-      splitLine: i === 0 ? { lineStyle: { color: palette.border } } : { show: false },
-    })),
+    // A single shared axis, regardless of series count -- independently auto-scaled axes per
+    // series is the dual-axis trap that can visually fabricate correlation (issue #136).
+    yAxis: { type: 'value', axisLabel: axisText(palette), scale: true,
+      splitLine: { lineStyle: { color: palette.border } } },
     series: card.series.map((s, i) => ({
       type: 'line',
       name: s.name,
-      yAxisIndex: i,
       data: s.values,
       symbol: 'circle',
       symbolSize: 6,
-      lineStyle: { color: colors[i] },
-      itemStyle: { color: colors[i] },
+      lineStyle: { color: colors[i % colors.length] },
+      itemStyle: { color: colors[i % colors.length] },
     })),
   }
 }

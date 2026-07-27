@@ -142,18 +142,16 @@ function seasonHistoryCards(question, result) {
     .sort((a, b) => a.season - b.season)
   if (!rows.length) return [null]
   const cards = []
-  const kd = rows.map((r) => r.kd_ratio ?? null)
+  const x = rows.map((r) => r.season_name ?? `S${r.season}`)
   const rp = rows.map((r) => r.rank_points ?? null)
-  if (rows.length >= 2 && (kd.some((v) => v !== null) || rp.some((v) => v !== null))) {
-    const series = []
-    if (kd.some((v) => v !== null)) series.push({ name: 'K/D', values: kd })
-    if (rp.some((v) => v !== null)) series.push({ name: 'RP', values: rp })
-    cards.push({
-      kind: 'line',
-      title: 'SEASON TREND',
-      x: rows.map((r) => r.season_name ?? `S${r.season}`),
-      series,
-    })
+  const kd = rows.map((r) => r.kd_ratio ?? null)
+  // Two single-series cards, not one dual-axis card -- independently auto-scaled axes on one
+  // chart can visually fabricate correlation between series on very different scales (issue #136).
+  if (rows.length >= 2 && rp.some((v) => v !== null)) {
+    cards.push({ kind: 'line', title: 'RANK POINTS', x, series: [{ name: 'RP', values: rp }] })
+  }
+  if (rows.length >= 2 && kd.some((v) => v !== null)) {
+    cards.push({ kind: 'line', title: 'K/D RATIO', x, series: [{ name: 'K/D', values: kd }] })
   }
   const tableRows = rows.map((r) => ({
     ...r,
