@@ -1,5 +1,62 @@
 # Changelog
 
+## v3.39 — P1 Bug Sweep (Issues #136, #115, #111, #114)
+**Historical eval 51/51 (100%), live smoke 39/39 (100%), 348 pytest, 91 vitest — no
+regressions.**
+
+### What shipped
+Four independent P1 (high-severity, non-epic) bugs from the open backlog, executed via
+subagent-driven-development (fresh implementer + task review per fix, one whole-branch review
+before merge):
+
+- **#136 — season-trend chart's dual y-axes could visually fabricate correlation.** K/D and
+  rank-points were plotted as two series sharing one chart with independently auto-scaled axes
+  — a classic charting trap that can make two unrelated series look correlated (or divergent)
+  when they aren't, in the one chart meant to answer "am I improving?" Split into two single-
+  axis line cards (RP, K/D) and made `lineOption()` itself always render one shared axis
+  regardless of series count, closing the trap at the source, not just at this call site.
+- **#115 — `dispatch.py`'s SQL-path `ask_model()` calls could raise instead of returning an
+  error dict.** Both call sites (initial generation and retry-loop regeneration) sat outside
+  the function's only try/except, breaking the never-raise contract every other LLM call site
+  in the codebase honors (ADR-0005) — a transient Anthropic outage mid-eval-run crashed the
+  whole suite and lost the results file. Wrapped both in a new `_generate_sql()` helper.
+- **#111 — `db/load.py` had no idempotence guard.** `round_performance` has no natural unique
+  constraint, so re-running the loader (plausible, since `schema.sql` is documented as
+  always-safe-to-re-run) or bumping `--ranked-files` after a partial load both silently
+  double-inserted rows. Added a `loaded_ranked_files` tracking table + a pure
+  `select_pending_ranked_files()` selector, and ran a one-time backfill
+  (`db/backfill_loaded_ranked_files.py`, guarded to refuse on an unexpected row count) against
+  the real local dev DB to seed the one file already loaded (`datadump_s5-000.csv`, verified:
+  exactly 4,000,000 rows).
+- **#114 — frontend/CLI discarded rows whenever `error` was set, defeating the stale-cache
+  fallback.** `get_live_stats()` deliberately serves a stale cached result (with an
+  explanatory error string) when the rate-limit budget is exhausted or a live call fails, and
+  `answer_live()` returns partial rows + a combined error when one player of a two-player
+  comparison fails — but every consumer (`chatLogic.js`, `vizspec.js`, `cli.py`) treated any
+  non-null `error` as fatal and threw the rows away, so the exact scenario the fallback exists
+  for showed the user an error message and nothing else. Split the overloaded field: `error`
+  now means "no usable data exists," `warning` means "data present despite a recoverable
+  issue" — mutually exclusive whenever `rows` is non-empty. New ADR-0011 documents the
+  contract. A final-review pass caught that `evaluation_flow.py` (the Impact Score path, also
+  `source: "live"`) needed the same treatment even though issue #114 didn't name it explicitly
+  — an Impact Score built on stale data was rendering with zero indication of that to the
+  user; fixed in the same branch before merge.
+
+### Also closed without a code change
+**#59** (missing `Pillow` in `requirements.txt`, breaking fresh installs) — found already fixed
+in commit `d98dde8` (2026-07-21), just never closed on GitHub.
+
+### Process notes
+Full implementation plan written to Obsidian (`Plans/2026-07-27-p1-bug-sweep.md`) before
+execution, per this project's docs-hygiene policy. Fix order was easiest/lowest-blast-radius
+first, per explicit request, rather than the highest-severity-first or lowest-severity-first
+orders used in prior sweeps — all three orderings have now been used across different sweeps,
+by explicit choice each time. The whole-branch review (dispatched on the most capable available
+model, independent of the per-task reviews) caught one real cross-task gap a task-scoped view
+structurally couldn't see: issue #114's `warning` field never reached `evaluation_flow.py`. That
+and three documentation-accuracy findings were fixed in a single follow-up commit with one
+scoped re-review, rather than four separate fix dispatches.
+
 ## v3.38 — Season Start-Date Parser Fix (Issue #110)
 **Historical eval 51/51 (100%), 331/331 pytest — no regressions.**
 
