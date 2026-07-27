@@ -1,5 +1,33 @@
 # Changelog
 
+## v3.38 — Season Start-Date Parser Fix (Issue #110)
+**Historical eval 51/51 (100%), 331/331 pytest — no regressions.**
+
+### What shipped
+Fixed a P0 correctness bug flagged by the 2026-07-24 audit: `db/load.py`'s `load_seasons()`
+parsed every `seasons.csv` `start_date` as `%Y-%d-%m`. That format was written for two
+genuinely upstream-corrupt rows (Y8S2 `2023-30-05`, Y8S3 `2023-28-09`), but it ran on every
+row — so real `YYYY-MM-DD` dates with day ≤ 12 silently got their month and day swapped (e.g.
+Y1S2's real release date `2016-05-10` was stored as `2016-10-05`). Dates with day > 12 raised
+`ValueError` and fell through an `except: pass` unchanged — correct by accident, which is what
+hid the bug. The live DB was never actually corrupted, since `load_encyclopedia_from_api.py`
+(which validates `%Y-%m-%d` properly) overwrote the values on a later upsert, but any fresh
+clone following the README's `python db/load.py` step would hit it.
+
+Extracted the parsing into `_parse_season_start_date()` (mirroring the `_safe_int`/
+`resolve_map` helper style already in the file): try `%Y-%m-%d` first, and only fall back to
+the swapped format when the month field makes `%Y-%m-%d` impossible — matching the validation
+`load_encyclopedia_from_api.py` already does. Verified against the real `seasons.csv`: only
+Y8S2/Y8S3 get swapped now; every other season (including the previously-mangled Y1S2) passes
+through unchanged. Added 4 unit tests (`tests/db/test_load.py`) covering the ambiguous
+day-≤-12 case, the unambiguous day->12 case, the two real corrupt rows, and an unparseable
+fallback.
+
+### Process notes
+Shipped standalone rather than folded into the audit's #106 epic sweep (the CHANGELOG.md
+"one thing at a time" pattern for a single well-scoped P0) — the remaining #106-#109 audit
+findings (#111, #114, #115, #59, etc.) are queued for a later bundled sweep.
+
 ## v3.37 — Architecture Documentation Sweep (Issue #105)
 **Docs-only; no behavior change. Eval suites not run (nothing to regress); all Mermaid
 diagrams render-checked via mermaid-cli before commit.**
