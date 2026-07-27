@@ -191,22 +191,24 @@ describe('live:season_history', () => {
   ]
   const result = { source: 'live', rows, error: null, live_meta: { stat_type: 'season_history' } }
 
-  it('emits a line card sorted by season ascending, plus table', () => {
+  it('emits separate RP and K/D line cards (no shared dual axis), sorted by season ascending, plus table', () => {
     const cards = structuredCards('am I improving?', result)
-    const line = cards.find((c) => c.kind === 'line')
-    expect(line.x).toEqual(['Prep Phase', 'Daybreak'])
-    expect(line.series).toEqual([
-      { name: 'K/D', values: [1.02, DAYBREAK_KD] },
-      { name: 'RP', values: [1500, 3600] },
-    ])
+    const lines = cards.filter((c) => c.kind === 'line')
+    expect(lines).toHaveLength(2)
+    const rp = lines.find((c) => c.title === 'RANK POINTS')
+    const kd = lines.find((c) => c.title === 'K/D RATIO')
+    expect(rp.x).toEqual(['Prep Phase', 'Daybreak'])
+    expect(rp.series).toEqual([{ name: 'RP', values: [1500, 3600] }])
+    expect(kd.x).toEqual(['Prep Phase', 'Daybreak'])
+    expect(kd.series).toEqual([{ name: 'K/D', values: [1.02, DAYBREAK_KD] }])
     const table = cards.find((c) => c.kind === 'table')
     expect(table.columns).toEqual(['SEASON NAME', 'PLAYLIST', 'KD RATIO', 'RANK POINTS', 'MATCHES WON', 'MATCHES LOST'])
   })
 
-  it('rounds kd_ratio to 2 decimals in the table without touching the line series', () => {
+  it('rounds kd_ratio to 2 decimals in the table without touching the K/D line series', () => {
     const cards = structuredCards('am I improving?', result)
-    const line = cards.find((c) => c.kind === 'line')
-    expect(line.series[0].values).toEqual([1.02, DAYBREAK_KD])
+    const kd = cards.find((c) => c.kind === 'line' && c.title === 'K/D RATIO')
+    expect(kd.series[0].values).toEqual([1.02, DAYBREAK_KD])
     const table = cards.find((c) => c.kind === 'table')
     // rows are in the same (sorted-ascending-by-season) order as the line's x axis:
     // index 0 = Prep Phase (kd_ratio 1.02), index 1 = Daybreak (kd_ratio DAYBREAK_KD -> '1.21')

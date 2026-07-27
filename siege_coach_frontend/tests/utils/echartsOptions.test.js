@@ -72,16 +72,16 @@ describe('buildOption', () => {
     expect(opt.grid.right).toBe(8)
   })
 
-  it('line: one y-axis per series (dual-axis for K/D vs RP scales)', () => {
+  it('line: single shared y-axis regardless of series count (no independently-scaled dual axis)', () => {
     const opt = buildOption({
       kind: 'line', title: 'SEASON TREND',
       x: ['S1', 'S2'], series: [
         { name: 'K/D', values: [1.0, 1.2] }, { name: 'RP', values: [1500, 3600] },
       ],
     }, palette)
-    expect(opt.yAxis).toHaveLength(2)
-    expect(opt.series[0].yAxisIndex).toBe(0)
-    expect(opt.series[1].yAxisIndex).toBe(1)
+    expect(opt.yAxis.type).toBe('value')
+    expect(Array.isArray(opt.yAxis)).toBe(false)
+    expect(opt.series.every((s) => s.yAxisIndex === undefined)).toBe(true)
     expect(opt.series.every((s) => s.type === 'line')).toBe(true)
   })
 })
