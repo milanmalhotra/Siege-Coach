@@ -1,6 +1,6 @@
 // src/descriptors.test.js
 import { describe, it, expect } from 'vitest'
-import { structuredCards, matchMetrics } from './descriptors.js'
+import { structuredCards, matchMetrics } from '../../src/utils/descriptors.js'
 
 const live = (statType, rows) => ({
   source: 'live', rows, error: null, live_meta: { stat_type: statType },

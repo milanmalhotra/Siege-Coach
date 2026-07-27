@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { nextPollState, MAX_CONSECUTIVE_POLL_FAILURES } from './pollState.js'
+import { nextPollState, MAX_CONSECUTIVE_POLL_FAILURES } from '../../src/utils/pollState.js'
 
 describe('nextPollState', () => {
   it('continues and resets the failure count on an in-progress success', () => {

@@ -1,6 +1,6 @@
 // src/rankTiers.test.js
 import { describe, it, expect } from 'vitest'
-import { tierFromRankPoints } from './rankTiers.js'
+import { tierFromRankPoints } from '../../src/utils/rankTiers.js'
 
 describe('tierFromRankPoints', () => {
   it('maps observed live values like r6data does', () => {
