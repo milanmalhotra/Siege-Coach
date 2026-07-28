@@ -1,6 +1,7 @@
 import json
 import os
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 import siege_coach_backend.clients.r6data_client as live_client
 import siege_coach_backend.data.live_stats as live_stats
@@ -166,3 +167,50 @@ def test_get_live_stats_still_errors_with_no_cache_and_budget_exhausted(monkeypa
     assert result["rows"] == []
     assert result["error"] == "Rate-limit budget exhausted and no cached data for this player."
     assert result.get("warning") is None
+
+
+from unittest.mock import MagicMock
+
+
+def _seasons_rows():
+    # A slice of the real local `seasons` table's shape (name, code) -- includes the two
+    # NULL-start_date rows' codes (Y8S2/Y8S3) to exercise the code-based sort, and enough
+    # surrounding seasons to pin an exact chronological index.
+    return [
+        ("Default", "Y0S0"), ("Black Ice", "Y1S1"), ("Velvet Shell", "Y2S1"),
+        ("Health", "Y2S2"), ("Chimera", "Y3S1"), ("Para Bellum", "Y3S2"),
+        ("Silent Hunt", "Y11S1"),
+    ]
+
+
+def test_resolve_season_name_matches_the_verified_chronological_mapping():
+    cur = MagicMock()
+    cur.fetchall.return_value = _seasons_rows()
+    with patch.object(live_stats, "get_conn", return_value=MagicMock(cursor=lambda: cur, close=lambda: None)):
+        assert live_stats.resolve_season_name(0) == "Default"
+        assert live_stats.resolve_season_name(1) == "Black Ice"
+
+
+def test_resolve_season_name_returns_none_for_unknown_season_id():
+    cur = MagicMock()
+    cur.fetchall.return_value = _seasons_rows()
+    with patch.object(live_stats, "get_conn", return_value=MagicMock(cursor=lambda: cur, close=lambda: None)):
+        assert live_stats.resolve_season_name(9999) is None
+
+
+def test_resolve_season_name_returns_none_for_none_season_id():
+    assert live_stats.resolve_season_name(None) is None
+
+
+def test_normalize_and_enrich_attaches_season_name_only_for_stats(monkeypatch):
+    monkeypatch.setattr(live_stats, "resolve_season_name", lambda sid: "Silent Hunt" if sid == 42 else None)
+    raw = {"platform_families_full_profiles": [{"board_ids_full_profiles": [{"board_id": "ranked",
+        "full_profiles": [{"profile": {"rank": 1, "rank_points": 100}, "season_id": 42}]}]}]}
+    rows = live_stats._normalize_and_enrich("stats", raw)
+    assert rows[0]["season_name"] == "Silent Hunt"
+
+
+def test_normalize_and_enrich_does_not_touch_other_stat_types():
+    raw = {"level": 50, "xp": 100, "profiles": []}
+    rows = live_stats._normalize_and_enrich("account_info", raw)
+    assert "season_name" not in rows[0]
