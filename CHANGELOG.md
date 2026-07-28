@@ -1,5 +1,67 @@
 # Changelog
 
+## v3.40 — P2 Bug Batch (Issues #126, #150, #153, #127)
+**Historical eval 51/51 (100%), live smoke 39/39 (100%), 377 pytest, 91 vitest — no
+regressions.**
+
+### What shipped
+Four independent P2 bugs, executed via subagent-driven-development (fresh implementer + task
+review per fix, one whole-branch review before merge):
+
+- **#126 — `run_query` had no result-size bound.** `agents/sql.py`'s `fetchall()` could pull all
+  4,000,000 `round_performance` rows into memory as `RealDictRow`s if the model generated a
+  `SELECT` without a `LIMIT`. Capped via `fetchmany(MAX_RESULT_ROWS + 1)`, raising `ValueError`
+  on overflow — deliberately reuses `dispatch.py`'s existing SQL retry loop (unmodified) instead
+  of adding a new payload field, so the model just gets told to add a `LIMIT` and retries,
+  identically to how a real Postgres error is already handled.
+- **#150 — replay narration incorrectly opened with "In Season 5..."** for 100%-local-Postgres
+  replay data with zero season concept — conversation-history bleed from an earlier
+  historical-dataset question in the same chat. Fixed with a prompt guard (a new `context_note`
+  parameter on `narrate_rows()`) plus a deterministic backstop that drops narration mentioning
+  "season" for the two affected sources. A residual gap survived the fix (the backstop's
+  word-boundary regex still false-triggers on compound words like "off-season") — filed as #156
+  rather than expanding this branch, since it's Minor/non-load-bearing (a false-positive drop
+  just falls back to the raw-rows table, same as any other narration failure).
+- **#153 — rank card's "MAX:" label was ambiguous** (implies a lifetime peak; is actually that
+  season's peak) and showed no season name at all. Relabeled to "SEASON MAX" and resolved the
+  season name locally: empirically confirmed that r6data's numeric `season_id` is the 0-indexed
+  chronological rank of every real Siege season ever released, verified against 22 real
+  `season_id`s from a live fixture against the local `seasons` table — no new live-API call, no
+  hardcoded id→name table.
+- **#127 — `live_budget`'s rate tracking had two related weaknesses:** calendar-minute buckets
+  allowed up to ~2x the real per-minute cap in a burst spanning a minute boundary, and the
+  check-then-act pattern (`can_make_call()` then, after a real HTTP call to r6data,
+  `record_calls()`) had an unlocked race across the FastAPI threadpool. Replaced both functions
+  entirely with an atomic `try_reserve_call()` (weighted-minute-window check + all-three-tier
+  increment in one `LOCK TABLE ... IN SHARE ROW EXCLUSIVE MODE`-guarded transaction, never held
+  across the network call to r6data) and a companion `release_call()` for reservations that turn
+  out not to consume real quota. A final-review pass caught that `release_call()` was decrementing
+  whatever minute bucket was current *at release time* rather than the one incremented at
+  *reservation* time — a slow network failure spanning a minute boundary could silently free a
+  concurrent caller's legitimate reservation — fixed by threading one captured timestamp through
+  both calls, in the same branch before merge.
+
+### Excluded from this batch
+**#149** (weakest-map query returning only one map) was investigated and found to be a
+cross-source map-naming mismatch between the r6data live API and the local r6-rec-parser, not
+the query-design bug its issue text assumed — confirmed empirically against the real dev DB
+(e.g. "Border (Y10)" from r6data vs. "BorderY10" from rec-parser, same physical map, fragmenting
+its round count). The repo owner is considering dropping r6data as a replay-match data source
+entirely, which changes #149's correct fix shape significantly; parked with full findings on
+the issue rather than folded into this batch.
+
+### Process notes
+Full implementation plan written to Obsidian (`Plans/2026-07-27-p2-bug-batch.md`) before
+execution. Several implementers found and fixed real bugs in the plan's own literal code/test
+snippets during implementation (a test-assertion collision in the locking-mechanism test, a
+mismatched exception constructor, a wrong worked example in a docstring) — each verified
+correct by its task reviewer before being accepted, rather than taken on faith. The
+whole-branch review (dispatched on the most capable available model, independent of the
+per-task reviews) caught a real cross-task correctness issue neither task-scoped review could
+see (the `release_call()` timing bug above) and confirmed neither eval suite had actually been
+run against this branch yet before flagging it — both were then run for real (by the controller
+directly, not just an agent's claim) before merge.
+
 ## v3.39 — P1 Bug Sweep (Issues #136, #115, #111, #114)
 **Historical eval 51/51 (100%), live smoke 39/39 (100%), 348 pytest, 91 vitest — no
 regressions.**
