@@ -116,10 +116,7 @@ def test_derive_local_round_stats_passes_weapon_names_through_unnormalized():
 
 # Clutch scenario: alice's team (0) starts with 2 players (alice, ally). ally dies first,
 # leaving alice the sole survivor on team 0 while enemies are still alive. alice then wins
-# the round (team 0's "won": True) -- a real clutch. Named LOCAL_CLUTCH_ROUND (not the
-# brief's CLUTCH_ROUND) because a module-level CLUTCH_ROUND already exists further down for
-# the r6data-shaped derive_clutches() tests -- reusing the name would rebind it for whichever
-# tests run against the later definition.
+# the round (team 0's "won": True) -- a real clutch.
 LOCAL_CLUTCH_ROUND = {
     "players": [
         {"username": "alice", "teamIndex": 0, "operator": {"name": "Ash", "id": 1}},
@@ -1579,7 +1576,7 @@ def test_get_match_detail_empty_play_by_play_when_raw_response_null(db_conn):
         db_conn.commit()
 
 
-def test_get_match_detail_skips_kill_events_missing_text(db_conn):
+def test_get_match_detail_skips_kill_events_missing_username_or_target(db_conn):
     # Regression guard: a malformed matchFeedback Kill event (missing "username"/"target") must
     # not crash the whole match_detail response -- it should just be skipped, not raise and
     # fold the entire match to None (which would misleadingly report "no match history found"
@@ -1622,7 +1619,7 @@ def test_get_match_detail_skips_kill_events_missing_text(db_conn):
 
         detail = replay_ingest.get_match_detail("BadEventUser", match_id)
 
-        assert detail is not None, "a malformed gameEvents entry must not discard the whole match_detail response"
+        assert detail is not None, "a malformed matchFeedback kill event must not discard the whole match_detail response"
         assert detail["play_by_play"] == ["GoodUser killed Bot1"]
     finally:
         cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
