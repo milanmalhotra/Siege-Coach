@@ -19,25 +19,23 @@ describe('structuredCards — dispatch', () => {
 describe('live:stats', () => {
   const rows = [
     { board: 'ranked', season_id: 41, rank: 20, rank_points: 2900, max_rank_points: 3000, kills: 90, deaths: 100, wins: 10, losses: 12 },
-    { board: 'ranked', season_id: 42, rank: 22, rank_points: 3041, max_rank_points: 3175, kills: 130, deaths: 124, wins: 19, losses: 23 },
-    { board: 'casual', season_id: 42, rank: 0, rank_points: 1200, max_rank_points: 1300, kills: 50, deaths: 40, wins: 6, losses: 4 },
+    { board: 'ranked', season_id: 42, season_name: 'Silent Hunt', rank: 22, rank_points: 3041, max_rank_points: 3175, kills: 130, deaths: 124, wins: 19, losses: 23 },
+    { board: 'casual', season_id: 42, season_name: 'Silent Hunt', rank: 0, rank_points: 1200, max_rank_points: 1300, kills: 50, deaths: 40, wins: 6, losses: 4 },
   ]
   it('emits one rank card per board using the latest season', () => {
     const cards = structuredCards('what is my rank?', live('stats', rows))
     const ranks = cards.filter((c) => c.kind === 'rank')
     expect(ranks).toHaveLength(2)
     expect(ranks[0]).toMatchObject({
-      // Uppercase display is applied by CSS (.rajdhani / .rank-sub's text-transform), not baked
-      // into the data -- these fields keep their natural case.
-      kind: 'rank', title: 'ranked', tier: 'Platinum 5', points: '3,041 RP',
-      sub: 'MAX: Platinum 4 · 3,175 RP',
+      kind: 'rank', title: 'ranked · Silent Hunt', tier: 'Platinum 5', points: '3,041 RP',
+      sub: 'SEASON MAX: Platinum 4 · 3,175 RP',
     })
     expect(ranks[1].tier).toBe('Copper 3')
   })
   it('emits a tiles row per board with K/D and W/L tones', () => {
     const cards = structuredCards('rank?', live('stats', rows))
     const tiles = cards.filter((c) => c.kind === 'tiles')
-    expect(tiles[0].title).toBe('ranked')
+    expect(tiles[0].title).toBe('ranked · Silent Hunt')
     expect(tiles[0].tiles).toEqual([
       { label: 'K/D', value: '1.05', tone: undefined },
       { label: 'KILLS', value: '130', tone: undefined },

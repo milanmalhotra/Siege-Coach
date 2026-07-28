@@ -168,7 +168,11 @@ player's fetch fails: the surviving player's rows are still returned, with the f
 into `warning`.
 
 Row fields vary by `stat_type` (they're normalized r6data responses — see
-`data/live_stats.py`). `live_meta.stat_type` picks the viz descriptor: `stats` →
+`data/live_stats.py`). The `"stats"` stat_type's rows additionally carry a `season_name`
+field (`str | None`), resolved locally from the numeric `season_id` via the `seasons`
+table -- no extra live-API call (issue #153).
+
+`live_meta.stat_type` picks the viz descriptor: `stats` →
 rank card + K/D tiles, `operator_stats` → bar charts + table, `account_info` /
 `playtime` / `ban_status` → tile rows, `season_history` → trend cards. Two-player
 comparison questions return both players' rows in the one `rows` list, each row tagged

@@ -9,6 +9,7 @@ just makes the call, live_budget.py just tracks usage, this module wires them to
 
 import logging
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from typing import List, Dict, Optional
 import psycopg2
@@ -199,6 +200,51 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
     raise ValueError(f"Unknown stat_type: {stat_type}")
 
 
+def _season_chronological_lookup(cur) -> Dict[int, str]:
+    """Maps r6data's numeric season_id to a human season name (e.g. 42 -> "Silent Hunt").
+    r6data's season_id is the 0-indexed chronological rank of the season among every real
+    Siege season ever released (Y0S0=0, Y1S1=1, ...) -- verified against 22 real season_ids
+    from eval/live_fixtures/greasyjam_uplay_season_history.json against the local `seasons`
+    table, all exact matches (issue #153). Two seasons (Y8S2/Y8S3) have a NULL start_date, so
+    ordering must use `code` (e.g. "Y8S2"), not start_date, to land them in the right slot.
+    """
+    cur.execute("SELECT name, code FROM seasons")
+
+    def sort_key(row):
+        match = re.match(r"Y(\d+)S(\d+)", row[1] or "")
+        return (int(match.group(1)), int(match.group(2))) if match else (9999, 9999)
+
+    ordered = sorted(cur.fetchall(), key=sort_key)
+    return {i: name for i, (name, _code) in enumerate(ordered)}
+
+
+def resolve_season_name(season_id: Optional[int]) -> Optional[str]:
+    """Resolves a "stats" row's numeric season_id to a human season name via the local
+    seasons table (issue #153) -- the raw r6data "stats" payload only ever includes the
+    numeric id, unlike season_history's response which carries a name directly. Never
+    raises: any DB error folds into None, matching this module's other DB helpers."""
+    if season_id is None:
+        return None
+    try:
+        conn = get_conn()
+        try:
+            cur = conn.cursor()
+            return _season_chronological_lookup(cur).get(season_id)
+        finally:
+            conn.close()
+    except psycopg2.Error:
+        logger.exception("resolve_season_name failed for season_id=%s", season_id)
+        return None
+
+
+def _normalize_and_enrich(stat_type: str, raw_json: dict) -> List[Dict]:
+    rows = normalize_live_rows(stat_type, raw_json)
+    if stat_type == "stats":
+        for row in rows:
+            row["season_name"] = resolve_season_name(row.get("season_id"))
+    return rows
+
+
 def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
     """
     Returns {"rows": [...], "cache_hit": bool, "stale": bool, "fetched_at": str|None,
@@ -222,7 +268,7 @@ def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
 
     if cached and not _is_stale(cached["fetched_at"]):
         return {
-            "rows": normalize_live_rows(stat_type, cached["raw_json"]),
+            "rows": _normalize_and_enrich(stat_type, cached["raw_json"]),
             "cache_hit": True, "stale": False,
             "fetched_at": cached["fetched_at"].isoformat(), "error": None, "warning": None,
         }
@@ -230,7 +276,7 @@ def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
     if not live_budget.can_make_call():
         if cached:
             return {
-                "rows": normalize_live_rows(stat_type, cached["raw_json"]),
+                "rows": _normalize_and_enrich(stat_type, cached["raw_json"]),
                 "cache_hit": True, "stale": True,
                 "fetched_at": cached["fetched_at"].isoformat(), "error": None,
                 "warning": "Rate-limit budget exhausted; showing last cached result.",
@@ -254,7 +300,7 @@ def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
             live_budget.record_calls(1)  # got a real response from their gateway, so it counted
         if cached:
             return {
-                "rows": normalize_live_rows(stat_type, cached["raw_json"]),
+                "rows": _normalize_and_enrich(stat_type, cached["raw_json"]),
                 "cache_hit": True, "stale": True,
                 "fetched_at": cached["fetched_at"].isoformat(), "error": None,
                 "warning": f"r6data API error, showing last cached result: {e}",
@@ -274,7 +320,7 @@ def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
         logger.exception("get_live_stats: cache write failed for username=%s platform=%s "
                           "stat_type=%s -- returning fresh data uncached", username, platform, stat_type)
     return {
-        "rows": normalize_live_rows(stat_type, raw_json),
+        "rows": _normalize_and_enrich(stat_type, raw_json),
         "cache_hit": False, "stale": False,
         "fetched_at": datetime.now(timezone.utc).isoformat(), "error": None, "warning": None,
     }

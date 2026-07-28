@@ -31,14 +31,19 @@ function statsCards(question, result) {
     const board = r.board
     // Uppercase display is a CSS concern (.rajdhani on the title, text-transform on .rank-sub),
     // not something baked into the data here -- both classes uppercase visually either way.
-    const title = multiPlayer && r.player ? `${r.player} · ${String(board)}` : String(board)
+    const seasonSuffix = r.season_name ? ` · ${r.season_name}` : ''
+    const title = multiPlayer && r.player
+      ? `${r.player} · ${String(board)}${seasonSuffix}`
+      : `${String(board)}${seasonSuffix}`
     const maxTier = r.max_rank_points != null ? tierFromRankPoints(r.max_rank_points) : null
     cards.push({
       kind: 'rank',
       title,
       tier: tierFromRankPoints(r.rank_points),
       points: `${fmtNumber(r.rank_points)} RP`,
-      sub: maxTier ? `MAX: ${maxTier} · ${fmtNumber(r.max_rank_points)} RP` : undefined,
+      // "SEASON MAX", not "MAX" -- max_rank_points is this season's peak, not a lifetime best
+      // (issue #153).
+      sub: maxTier ? `SEASON MAX: ${maxTier} · ${fmtNumber(r.max_rank_points)} RP` : undefined,
     })
     cards.push(tilesCard(title, [
       r.kills != null && r.deaths != null ? tile('K/D', kdRatio(r.kills, r.deaths).toFixed(2)) : null,
