@@ -130,7 +130,7 @@ def _cached_row():
 def test_get_live_stats_returns_warning_not_error_when_serving_stale_cache_over_budget(monkeypatch):
     monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: _cached_row())
     monkeypatch.setattr(live_stats, "_is_stale", lambda fetched_at: True)
-    monkeypatch.setattr(live_stats.live_budget, "can_make_call", lambda: False)
+    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda: False)
 
     result = live_stats.get_live_stats("SomePlayer", "uplay", "account_info")
 
@@ -143,8 +143,7 @@ def test_get_live_stats_returns_warning_not_error_when_serving_stale_cache_over_
 def test_get_live_stats_returns_warning_not_error_when_serving_stale_cache_on_api_error(monkeypatch):
     monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: _cached_row())
     monkeypatch.setattr(live_stats, "_is_stale", lambda fetched_at: True)
-    monkeypatch.setattr(live_stats.live_budget, "can_make_call", lambda: True)
-    monkeypatch.setattr(live_stats.live_budget, "record_calls", lambda n: None)
+    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda: True)
 
     def raise_api_error(u, p):
         raise live_client.R6DataAPIError(500, "server error")
@@ -160,13 +159,77 @@ def test_get_live_stats_returns_warning_not_error_when_serving_stale_cache_on_ap
 
 def test_get_live_stats_still_errors_with_no_cache_and_budget_exhausted(monkeypatch):
     monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: None)
-    monkeypatch.setattr(live_stats.live_budget, "can_make_call", lambda: False)
+    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda: False)
 
     result = live_stats.get_live_stats("SomePlayer", "uplay", "account_info")
 
     assert result["rows"] == []
     assert result["error"] == "Rate-limit budget exhausted and no cached data for this player."
     assert result.get("warning") is None
+
+
+def test_get_live_stats_releases_the_reservation_on_a_network_level_api_error(monkeypatch):
+    # status_code == 0 means the request never reached r6data's gateway -- the reservation
+    # must be released, mirroring the original record_calls()-skip semantics (issue #127).
+    monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: None)
+    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda: True)
+    released = {"called": False}
+    monkeypatch.setattr(live_stats.live_budget, "release_call", lambda: released.update(called=True))
+
+    def raise_network_error(u, p):
+        raise live_client.R6DataAPIError(0, "connection refused")
+    monkeypatch.setitem(live_stats.FETCHERS, "account_info", raise_network_error)
+
+    live_stats.get_live_stats("SomePlayer", "uplay", "account_info")
+
+    assert released["called"] is True
+
+
+def test_get_live_stats_releases_the_reservation_on_an_auth_error(monkeypatch):
+    monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: None)
+    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda: True)
+    released = {"called": False}
+    monkeypatch.setattr(live_stats.live_budget, "release_call", lambda: released.update(called=True))
+
+    def raise_auth_error(u, p):
+        raise live_client.R6DataAuthError("bad key")
+    monkeypatch.setitem(live_stats.FETCHERS, "account_info", raise_auth_error)
+
+    live_stats.get_live_stats("SomePlayer", "uplay", "account_info")
+
+    assert released["called"] is True
+
+
+def test_get_live_stats_does_not_release_the_reservation_on_a_real_api_error_response(monkeypatch):
+    # status_code != 0 means r6data's gateway actually received and processed the request --
+    # it counted against quota, so the reservation must stay (issue #127).
+    monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: None)
+    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda: True)
+    released = {"called": False}
+    monkeypatch.setattr(live_stats.live_budget, "release_call", lambda: released.update(called=True))
+
+    def raise_api_error(u, p):
+        raise live_client.R6DataAPIError(500, "server error")
+    monkeypatch.setitem(live_stats.FETCHERS, "account_info", raise_api_error)
+
+    live_stats.get_live_stats("SomePlayer", "uplay", "account_info")
+
+    assert released["called"] is False
+
+
+def test_get_live_stats_does_not_release_the_reservation_on_player_not_found(monkeypatch):
+    monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: None)
+    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda: True)
+    released = {"called": False}
+    monkeypatch.setattr(live_stats.live_budget, "release_call", lambda: released.update(called=True))
+
+    def raise_not_found(u, p):
+        raise live_client.PlayerNotFoundError("SomePlayer", "uplay")
+    monkeypatch.setitem(live_stats.FETCHERS, "account_info", raise_not_found)
+
+    live_stats.get_live_stats("SomePlayer", "uplay", "account_info")
+
+    assert released["called"] is False
 
 
 from unittest.mock import MagicMock

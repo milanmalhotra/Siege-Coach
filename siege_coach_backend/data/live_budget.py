@@ -8,7 +8,7 @@ Caps confirmed from the API's own X-RateLimit-*-Limit response headers (not assu
 """
 
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 
 from siege_coach_backend.data.connection import get_conn
@@ -51,36 +51,90 @@ def get_usage(now=None) -> dict:
         conn.close()
 
 
-def can_make_call(n: int = 1, now=None) -> bool:
-    usage = get_usage(now)
-    for tier, cap in CAPS.items():
-        effective_cap = int(cap * SAFETY_FRACTION)
-        if usage[tier] + n > effective_cap:
-            return False
-    return True
+def _weighted_minute_usage(cur, now, current_bucket_used: int) -> float:
+    """Approximates a rolling 60s window using the current and previous minute buckets,
+    without storing per-call timestamps (issue #127). Calendar-minute buckets alone allow up
+    to ~2x the real per-minute cap in a burst spanning a minute boundary (e.g. 38 calls at :59
+    + 38 at :01 both look like separate under-cap minutes). Weight the previous bucket by the
+    fraction of it still inside the last 60 seconds.
+    """
+    prev_now = now - timedelta(minutes=1)
+    prev_key = f"minute:{prev_now.strftime('%Y-%m-%dT%H:%M')}"
+    cur.execute("SELECT calls_used FROM live_api_usage WHERE bucket_key = %s", (prev_key,))
+    row = cur.fetchone()
+    prev_used = row[0] if row else 0
+    seconds_into_minute = now.second + now.microsecond / 1_000_000
+    prev_weight = max(0.0, 1 - seconds_into_minute / 60)
+    return current_bucket_used + prev_used * prev_weight
 
 
-def record_calls(n: int = 1, now=None) -> dict:
-    """Atomically increments all three tier buckets. Returns the new {tier: calls_used}."""
+def try_reserve_call(n: int = 1, now=None) -> bool:
+    """Atomically checks all three tier caps (the minute tier via _weighted_minute_usage's
+    rolling-window estimate) and, if the call is allowed, increments all three buckets in the
+    same transaction -- combining the check and the increment closes the read-then-write race
+    across the FastAPI threadpool that separate can_make_call() + record_calls() calls left
+    open (issue #127). Returns False (no buckets touched, transaction rolled back) when any
+    tier would exceed its cap.
+    """
+    now = now or datetime.now(timezone.utc)
     keys = _bucket_keys(now)
     conn = get_conn()
     try:
         cur = conn.cursor()
-        result = {}
-        for tier, key in keys.items():
+        # Table-level lock (not a per-row `SELECT ... FOR UPDATE`) serializes every
+        # try_reserve_call() transaction against every other one -- given this app's low
+        # request volume, a brief full-table lock is a fine trade for not having to reason
+        # about per-row lock ordering across three bucket keys. Auto-released at commit/rollback.
+        cur.execute("LOCK TABLE live_api_usage IN SHARE ROW EXCLUSIVE MODE")
+        for key in keys.values():
             cur.execute(
-                """
-                INSERT INTO live_api_usage (bucket_key, calls_used, updated_at)
-                VALUES (%s, %s, now())
-                ON CONFLICT (bucket_key) DO UPDATE
-                    SET calls_used = live_api_usage.calls_used + EXCLUDED.calls_used,
-                        updated_at = now()
-                RETURNING calls_used
-                """,
-                (key, n),
+                "INSERT INTO live_api_usage (bucket_key, calls_used) VALUES (%s, 0) "
+                "ON CONFLICT (bucket_key) DO NOTHING",
+                (key,),
             )
-            result[tier] = cur.fetchone()[0]
+        cur.execute(
+            "SELECT bucket_key, calls_used FROM live_api_usage WHERE bucket_key = ANY(%s)",
+            (list(keys.values()),),
+        )
+        used_by_key = dict(cur.fetchall())
+
+        usage = {
+            "minute": _weighted_minute_usage(cur, now, used_by_key.get(keys["minute"], 0)),
+            "hour": used_by_key.get(keys["hour"], 0),
+            "day": used_by_key.get(keys["day"], 0),
+        }
+        for tier, cap in CAPS.items():
+            effective_cap = int(cap * SAFETY_FRACTION)
+            if usage[tier] + n > effective_cap:
+                conn.rollback()
+                return False
+
+        for key in keys.values():
+            cur.execute(
+                "UPDATE live_api_usage SET calls_used = calls_used + %s, updated_at = now() "
+                "WHERE bucket_key = %s",
+                (n, key),
+            )
         conn.commit()
-        return result
+        return True
+    finally:
+        conn.close()
+
+
+def release_call(n: int = 1, now=None) -> None:
+    """Undoes a reservation that turned out not to consume real r6data quota (a network-level
+    failure that never reached their gateway, or an auth error) -- decrements the same three
+    buckets try_reserve_call() incremented, floored at zero (issue #127)."""
+    keys = _bucket_keys(now)
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        for key in keys.values():
+            cur.execute(
+                "UPDATE live_api_usage SET calls_used = GREATEST(calls_used - %s, 0), "
+                "updated_at = now() WHERE bucket_key = %s",
+                (n, key),
+            )
+        conn.commit()
     finally:
         conn.close()
