@@ -18,9 +18,9 @@ describe('structuredCards — dispatch', () => {
 
 describe('live:stats', () => {
   const rows = [
-    { board: 'ranked', season_id: 41, rank: 20, rank_points: 2900, max_rank_points: 3000, kills: 90, deaths: 100, wins: 10, losses: 12 },
-    { board: 'ranked', season_id: 42, season_name: 'Silent Hunt', rank: 22, rank_points: 3041, max_rank_points: 3175, kills: 130, deaths: 124, wins: 19, losses: 23 },
-    { board: 'casual', season_id: 42, season_name: 'Silent Hunt', rank: 0, rank_points: 1200, max_rank_points: 1300, kills: 50, deaths: 40, wins: 6, losses: 4 },
+    { board: 'ranked', season_id: 40, rank: 20, rank_points: 2900, max_rank_points: 3000, kills: 90, deaths: 100, wins: 10, losses: 12 },
+    { board: 'ranked', season_id: 41, season_name: 'Silent Hunt', rank: 22, rank_points: 3041, max_rank_points: 3175, kills: 130, deaths: 124, wins: 19, losses: 23 },
+    { board: 'casual', season_id: 41, season_name: 'Silent Hunt', rank: 0, rank_points: 1200, max_rank_points: 1300, kills: 50, deaths: 40, wins: 6, losses: 4 },
   ]
   it('emits one rank card per board using the latest season', () => {
     const cards = structuredCards('what is my rank?', live('stats', rows))

@@ -1,6 +1,8 @@
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
+import psycopg2
+
 import siege_coach_backend.data.live_budget as live_budget
 
 
@@ -80,3 +82,16 @@ def test_release_call_decrements_all_three_buckets_with_a_floor_of_zero():
     for call in cur.execute.call_args_list:
         assert "GREATEST" in call.args[0]
     conn.commit.assert_called_once()
+
+
+def test_release_call_swallows_a_psycopg2_error_instead_of_raising():
+    # release_call() is invoked from inside exception handlers in get_live_stats() (documented
+    # "never raises") -- a DB hiccup at that exact moment must not propagate out (issue #150-ish
+    # follow-up from the final-review sweep).
+    conn = MagicMock()
+    cur = conn.cursor.return_value
+    cur.execute.side_effect = psycopg2.Error("connection reset")
+    with patch.object(live_budget, "get_conn", return_value=conn):
+        live_budget.release_call(now=_now())  # must not raise
+
+    conn.commit.assert_not_called()

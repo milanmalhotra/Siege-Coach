@@ -7,13 +7,17 @@ Caps confirmed from the API's own X-RateLimit-*-Limit response headers (not assu
 40/minute, 400/hour, 2500/day.
 """
 
+import logging
 import os
 from datetime import datetime, timedelta, timezone
+import psycopg2
 from dotenv import load_dotenv
 
 from siege_coach_backend.data.connection import get_conn
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 CAPS = {
     "minute": int(os.getenv("LIVE_API_MINUTE_CAP", "40")),
@@ -124,17 +128,22 @@ def try_reserve_call(n: int = 1, now=None) -> bool:
 def release_call(n: int = 1, now=None) -> None:
     """Undoes a reservation that turned out not to consume real r6data quota (a network-level
     failure that never reached their gateway, or an auth error) -- decrements the same three
-    buckets try_reserve_call() incremented, floored at zero (issue #127)."""
+    buckets try_reserve_call() incremented, floored at zero (issue #127). Never raises: this is
+    called from inside exception handlers in get_live_stats() (documented "never raises"), so a
+    DB error here folds into a logged no-op rather than propagating out."""
     keys = _bucket_keys(now)
-    conn = get_conn()
     try:
-        cur = conn.cursor()
-        for key in keys.values():
-            cur.execute(
-                "UPDATE live_api_usage SET calls_used = GREATEST(calls_used - %s, 0), "
-                "updated_at = now() WHERE bucket_key = %s",
-                (n, key),
-            )
-        conn.commit()
-    finally:
-        conn.close()
+        conn = get_conn()
+        try:
+            cur = conn.cursor()
+            for key in keys.values():
+                cur.execute(
+                    "UPDATE live_api_usage SET calls_used = GREATEST(calls_used - %s, 0), "
+                    "updated_at = now() WHERE bucket_key = %s",
+                    (n, key),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+    except psycopg2.Error:
+        logger.exception("release_call: DB error while releasing a reservation -- treating as a no-op")

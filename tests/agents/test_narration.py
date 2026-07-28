@@ -1,3 +1,4 @@
+import logging
 from unittest.mock import patch
 
 import siege_coach_backend.dispatch as dispatch
@@ -214,3 +215,35 @@ def test_attach_narration_keeps_output_that_correctly_avoids_season_for_replay_s
     out = narration._attach_narration("what's my weakest map?", result)
 
     assert out["narration"] == "Kafe is your weakest map."
+
+
+def test_attach_narration_does_not_drop_output_containing_seasoned_for_replay_sources(monkeypatch):
+    # Word-boundary regression check: "seasoned" must not false-positive the season backstop
+    # (issue #150 follow-up from the final-review sweep).
+    monkeypatch.setattr(narration, "ask_model",
+                         lambda *a, **k: "You look like a seasoned Bandit player.")
+
+    result = {"source": "replay_coaching_signal", "rows": [{"map": "Kafe"}], "error": None}
+    out = narration._attach_narration("how am I doing on Bandit?", result)
+
+    assert out["narration"] == "You look like a seasoned Bandit player."
+
+
+def test_attach_narration_still_drops_output_mentioning_seasons_plural_for_replay_sources(monkeypatch):
+    monkeypatch.setattr(narration, "ask_model", lambda *a, **k: "Across recent seasons, you improved.")
+
+    result = {"source": "replay_match_history", "rows": [{"map": "Chalet"}], "error": None}
+    out = narration._attach_narration("how have I improved?", result)
+
+    assert out["narration"] is None
+
+
+def test_attach_narration_logs_when_it_drops_a_season_mention(caplog):
+    with patch.object(narration, "ask_model", return_value="In Season 5, you did well."):
+        result = {"source": "replay_coaching_signal", "rows": [{"map": "Kafe"}], "error": None}
+        with caplog.at_level(logging.INFO):
+            out = narration._attach_narration("how am I doing?", result)
+
+    assert out["narration"] is None
+    assert any("_attach_narration" in r.message for r in caplog.records)
+    assert any(r.levelno == logging.INFO for r in caplog.records)
