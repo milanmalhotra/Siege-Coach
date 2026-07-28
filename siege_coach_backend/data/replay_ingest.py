@@ -1,7 +1,7 @@
 """
-Match replay ingestion (Phase 3.5.5). derive_operator_round_stats()/derive_engagements() are
+Match replay ingestion (Phase 3.5.5). derive_local_round_stats()/derive_local_engagements() are
 pure functions (no DB/API/LLM calls, mirrors evaluation.py's pattern) that turn one round's raw
-r6data replay analysis into the specific metrics Siege Coach tracks over time (shot accuracy,
+r6-rec-parser output into the specific metrics Siege Coach tracks over time (shot accuracy,
 engagement first-shooter/winner). scan_match_folders()/plan_ingestion() are also pure. Everything
 else in this file (_ingest_one_folder, sync_replays, get_coaching_signals)
 does real DB/filesystem/API work.
@@ -42,151 +42,6 @@ TREND_STABLE_THRESHOLD_PCT = 3.0
 MIN_ENGAGEMENTS_FOR_POSITIONING = 5
 POSITIONING_HOLD_MAX_SCORE = 3.0
 POSITIONING_SWING_MIN_SCORE = 15.0
-
-
-def derive_clutches(round_data: dict) -> Dict[str, bool]:
-    """
-    Given one round's raw dict, returns {username: is_clutch} for every player who was ever
-    the sole living member of their team during the round -- True only if they were also alive
-    at the round's end AND their team won; False if they became the sole survivor but then died,
-    or their team lost. A player who never became a lone survivor is absent from the returned
-    dict entirely -- callers must treat absence as False.
-    """
-    analysis = round_data["analysis"]
-    players = analysis["players"]
-    team_of = {p["username"]: p["teamIndex"] for p in players}
-    team_size = Counter(team_of.values())
-    winning_team = analysis["outcome"]["winningTeam"]
-
-    deaths_in_order = sorted(analysis["deathTimings"], key=lambda d: d["timeSecs"])
-    all_who_die = {d["username"] for d in deaths_in_order}
-    dead_so_far: Dict[int, set] = {}
-    result: Dict[str, bool] = {}
-
-    for death in deaths_in_order:
-        team = team_of[death["username"]]
-        dead_so_far.setdefault(team, set()).add(death["username"])
-        alive_count = team_size[team] - len(dead_so_far[team])
-        if alive_count == 1:
-            survivor = next(
-                u for u, t in team_of.items() if t == team and u not in dead_so_far[team]
-            )
-            enemies_alive = any(
-                t != team and u not in dead_so_far.get(t, set())
-                for u, t in team_of.items()
-            )
-            if enemies_alive:
-                result[survivor] = (survivor not in all_who_die) and (team == winning_team)
-
-    return result
-
-
-def _parse_kill_events(analysis: dict) -> List[dict]:
-    """
-    Parses analysis.gameEvents kill entries into structured rows:
-    [{"killer", "victim", "time_secs", "headshot"}, ...]. gameEvents is the COMPLETE kill
-    record in stored replay responses -- analysis.hits is not (issue #58: hits found only 10
-    of 22 kills in the verified fixture, while gameEvents kill counts match deathTimings
-    exactly in every round). killer/victim come from the event's "X killed Y" text, validated
-    against the round's known usernames; an event that doesn't parse to two known usernames
-    is logged and skipped -- never raise, never guess.
-    """
-    known = {p["username"] for p in analysis["players"]}
-    events = []
-    for event in analysis.get("gameEvents", []):
-        if event.get("type") != "kill":
-            continue
-        text = event.get("text") or ""
-        if " killed " not in text:
-            logger.warning("skipping unparseable kill event text=%r", text)
-            continue
-        killer, victim = text.split(" killed ", 1)
-        if killer not in known or victim not in known:
-            logger.warning("skipping kill event with unknown players text=%r", text)
-            continue
-        events.append({
-            "killer": killer,
-            "victim": victim,
-            "time_secs": event.get("timeSecs"),
-            "headshot": bool(event.get("headshot", False)),
-        })
-    return events
-
-
-def derive_operator_round_stats(round_data: dict) -> List[dict]:
-    """
-    Given one round's raw dict (round_data["analysis"] must contain "players", "shots",
-    "hits", "gameEvents", "deathTimings"; round_data["header"]["players"] must contain
-    "username"/"loadout"), returns one row per player: {"username", "operator", "side",
-    "shots_fired", "shots_hit", "shot_accuracy_pct", "kills", "deaths", "headshots",
-    "headshot_pct", "primary_weapon", "secondary_weapon", "is_clutch"}.
-
-    Kills count from gameEvents kill events and deaths from deathTimings -- the two COMPLETE
-    arrays in stored responses. analysis.hits/analysis.shots are incomplete telemetry (issue
-    #58): they miss whole kills and sometimes a player's entire shot record. Shots/accuracy
-    stats stay hits/shots-based (best available data), with a telemetry guard: a player with
-    >=1 kill but zero shots rows provably has missing telemetry, so their whole accuracy
-    family (shots_fired, shots_hit, shot_accuracy_pct, headshots, headshot_pct) is None
-    ("unknown") rather than a false zero. 0 keeps meaning "genuinely fired nothing".
-    primary_weapon/secondary_weapon come from header.players[].loadout joined by username;
-    is_clutch comes from derive_clutches() (see that docstring).
-    A single bullet can appear twice in "hits" (DBNO + kill-confirmation, identical
-    shooterIndex/victimIndex/shotTimeSecs) -- deduplicated before counting shots_hit.
-    """
-    analysis = round_data["analysis"]
-    players = analysis["players"]
-    shots_fired = Counter(s["playerIndex"] for s in analysis["shots"])
-    header_loadouts = {p["username"]: p.get("loadout", {}) for p in round_data["header"]["players"]}
-    clutches = derive_clutches(round_data)
-
-    kills_by_name = Counter(e["killer"] for e in _parse_kill_events(analysis))
-    deaths_by_name = Counter(d["username"] for d in analysis.get("deathTimings", []))
-
-    distinct_hits = {
-        (h["shooterIndex"], h["victimIndex"], h["shotTimeSecs"]) for h in analysis["hits"]
-    }
-    shots_hit = Counter(shooter for shooter, _, _ in distinct_hits)
-
-    # A shot's DBNO and kill-confirmation duplicate entries always agree on "headshot"
-    # (confirmed against the real fixture), so keying on the deduped shot identity is safe.
-    headshot_by_hit = {
-        (h["shooterIndex"], h["victimIndex"], h["shotTimeSecs"]): h["headshot"]
-        for h in analysis["hits"]
-    }
-    headshots = Counter(
-        shooter for (shooter, _, _), is_hs in headshot_by_hit.items() if is_hs
-    )
-
-    rows = []
-    for p in players:
-        idx = p["playerIndex"]
-        name = p["username"]
-        fired = shots_fired.get(idx, 0)
-        hit = shots_hit.get(idx, 0)
-        hs = headshots.get(idx, 0)
-        kills = kills_by_name.get(name, 0)
-        loadout = header_loadouts.get(name, {})
-        # >=1 kill but zero shots rows: this player's shot telemetry is provably missing
-        # (issue #58) -- the whole accuracy family is unknown, not zero.
-        telemetry_missing = kills > 0 and fired == 0
-        rows.append({
-            "username": name,
-            "operator": p["operator"],
-            "side": "Attacker" if p["isAttacker"] else "Defender",
-            "shots_fired": None if telemetry_missing else fired,
-            "shots_hit": None if telemetry_missing else hit,
-            "shot_accuracy_pct": (None if telemetry_missing or fired == 0
-                                   else round(hit / fired * 100, 2)),
-            "kills": kills,
-            "deaths": deaths_by_name.get(name, 0),
-            "headshots": None if telemetry_missing else hs,
-            "headshot_pct": (None if telemetry_missing or hit == 0
-                              else round(hs / hit * 100, 2)),
-            "primary_weapon": loadout.get("primaryWeapon"),
-            "secondary_weapon": loadout.get("secondaryWeapon"),
-            "is_clutch": clutches.get(name, False),
-        })
-    return rows
 
 
 SIDE_BY_TEAM_ROLE = {"Attack": "Attacker", "Defense": "Defender"}
@@ -402,70 +257,6 @@ def derive_local_engagements(
     return engagements
 
 
-def derive_engagements(round_data: dict, window_secs: float = ENGAGEMENT_WINDOW_SECS) -> List[dict]:
-    """
-    Given one round's raw dict, returns one row per kill: {"player_a" (shooter), "player_b"
-    (victim), "first_shooter", "winner", "outcome", "headshot", "is_trade"}. Kills enumerate
-    from analysis.gameEvents -- the complete kill record (issue #58) -- not analysis.hits.
-    "headshot" comes straight off the kill event's flag. "is_trade" is always False this
-    pass -- see GitHub issue #23.
-    "first_shooter" is a DERIVED HEURISTIC, not a value r6data provides directly: it compares
-    both players' shot timestamps in the window_secs before the kill event's timeSecs and
-    picks whichever fired first. Honesty guard: a shooter with a kill but ZERO shots rows in
-    the round provably has missing shot telemetry (issue #58) -- the heuristic would emit a
-    false "shooter_won_no_return_fire", so first_shooter and outcome are None for those kills
-    instead. (A victim's missing telemetry is not detectable the same way; the heuristic
-    stays approximate, as it always was.)
-    "outcome" always describes the winner's (player_a's) side of the engagement, and is one of:
-    "shooter_won_no_return_fire" (victim never fired), "shooter_won_after_return_fire" (shooter
-    fired first, victim got a shot back before dying), or "shooter_won_despite_taking_first_shot"
-    (victim fired first / got the drop, shooter still won the trade).
-    """
-    analysis = round_data["analysis"]
-    idx_to_name = {p["playerIndex"]: p["username"] for p in analysis["players"]}
-
-    shots_by_name = {}
-    for s in analysis["shots"]:
-        shots_by_name.setdefault(idx_to_name[s["playerIndex"]], []).append(s["timeInSeconds"])
-
-    engagements = []
-    for event in _parse_kill_events(analysis):
-        killer, victim, kill_time = event["killer"], event["victim"], event["time_secs"]
-
-        if not shots_by_name.get(killer):
-            first_shooter = None
-            outcome = None
-        else:
-            window_start = kill_time - window_secs
-            killer_shots = [t for t in shots_by_name[killer] if window_start <= t <= kill_time]
-            victim_shots = [t for t in shots_by_name.get(victim, []) if window_start <= t <= kill_time]
-
-            killer_first_shot = min(killer_shots) if killer_shots else kill_time
-            victim_first_shot = min(victim_shots) if victim_shots else None
-
-            if victim_first_shot is not None:
-                if victim_first_shot < killer_first_shot:
-                    first_shooter = victim
-                    outcome = "shooter_won_despite_taking_first_shot"
-                else:
-                    first_shooter = killer
-                    outcome = "shooter_won_after_return_fire"
-            else:
-                first_shooter = killer
-                outcome = "shooter_won_no_return_fire"
-
-        engagements.append({
-            "player_a": killer,
-            "player_b": victim,
-            "first_shooter": first_shooter,
-            "winner": killer,
-            "outcome": outcome,
-            "headshot": event["headshot"],
-            "is_trade": False,
-        })
-    return engagements
-
-
 def scan_match_folders(replay_dir: Path) -> List[Path]:
     """Returns all match subfolders under replay_dir, sorted by name -- which sorts
     chronologically given the real "Match-<timestamp>-<session-id>" naming convention."""
@@ -482,11 +273,10 @@ def plan_ingestion(
     map of {folder_name: stored r6-rec-parser parser_version or None}, returns one
     {"folder": Path, "action": "ingest"} entry per folder that needs (re-)ingestion -- any
     folder whose stored version doesn't exactly match current_version. This single rule covers
-    never-ingested folders, r6data-sourced/legacy rows (stored_versions maps them to None),
-    and future r6-rec-parser version bumps automatically -- a permanent fix for staleness, not
-    a one-time backfill. Replaces the old is_first_run/skip_backlog model entirely: since
-    ingestion no longer spends any quota (full replacement of r6data's replay-upload), there's
-    no reason to skip anything on a first run.
+    never-ingested folders and future r6-rec-parser version bumps automatically -- a permanent
+    fix for staleness, not a one-time backfill. Replaces the old is_first_run/skip_backlog model
+    entirely: since ingestion no longer spends any quota, there's no reason to skip anything on
+    a first run.
     """
     plan = []
     for folder in folders:
@@ -495,61 +285,12 @@ def plan_ingestion(
     return plan
 
 
-def _extract_parser_version(response: dict) -> Optional[str]:
-    """Each round in a replay response carries a top-level "parserVersion" (e.g.
-    "r6-parser-1.0.0"). Returns the first non-empty one, logging a warning if rounds within
-    one match ever disagree (never seen in practice, but worth knowing if it starts)."""
-    versions = [r.get("parserVersion") for r in response.get("rounds", [])]
-    distinct = {v for v in versions if v}
-    if len(distinct) > 1:
-        logger.warning("mixed parserVersions within one match: %s", sorted(distinct))
-    return next((v for v in versions if v), None)
-
-
-def _insert_derived_rows(cur, match_id: str, response: dict) -> int:
-    """Derives and inserts round stats + engagements for every round in response. Returns the
-    number of replay_operator_round_stats rows inserted. Runs inside the caller's transaction
-    and raises on failure -- callers own commit/rollback. Used by rederive_stored_matches() for
-    legacy r6data-sourced matches (source == 'r6data'); current ingestion via
-    _ingest_one_folder() uses _insert_derived_rows_local() instead."""
-    inserted = 0
-    for round_number, round_data in enumerate(response["rounds"]):
-        for row in derive_operator_round_stats(round_data):
-            cur.execute(
-                """
-                INSERT INTO replay_operator_round_stats
-                    (match_id, round_number, username, operator, side, shots_fired,
-                     shots_hit, shot_accuracy_pct, kills, deaths, headshots, headshot_pct,
-                     primary_weapon, secondary_weapon, is_clutch)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """,
-                (match_id, round_number, row["username"], row["operator"], row["side"],
-                 row["shots_fired"], row["shots_hit"], row["shot_accuracy_pct"],
-                 row["kills"], row["deaths"], row["headshots"], row["headshot_pct"],
-                 row["primary_weapon"], row["secondary_weapon"], row["is_clutch"]),
-            )
-            inserted += 1
-        for eng in derive_engagements(round_data):
-            cur.execute(
-                """
-                INSERT INTO replay_engagements
-                    (match_id, round_number, player_a, player_b, first_shooter, winner,
-                     outcome, headshot, is_trade)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """,
-                (match_id, round_number, eng["player_a"], eng["player_b"],
-                 eng["first_shooter"], eng["winner"], eng["outcome"], eng["headshot"],
-                 eng["is_trade"]),
-            )
-    return inserted
-
-
 def _insert_derived_rows_local(cur, match_id: str, match_json: dict) -> int:
-    """r6-rec-parser equivalent of _insert_derived_rows(): derives and inserts round stats +
-    engagements for every round in match_json (r6-rec-parser's parse_match_local() output),
-    using derive_local_round_stats()/derive_local_engagements() instead of the r6data-sourced
-    functions. Same transaction/return contract -- runs inside the caller's transaction,
-    raises on failure, returns the number of replay_operator_round_stats rows inserted."""
+    """Derives and inserts round stats + engagements for every round in match_json
+    (r6-rec-parser's parse_match_local() output), using derive_local_round_stats()/
+    derive_local_engagements(). Runs inside the caller's transaction and raises on failure --
+    callers own commit/rollback. Returns the number of replay_operator_round_stats rows
+    inserted."""
     inserted = 0
     for round_number, round_data in enumerate(match_json["rounds"]):
         for row in derive_local_round_stats(round_data):
@@ -733,11 +474,6 @@ def rederive_stored_matches(match_ids: Optional[List[str]] = None) -> dict:
     logged, and never blocks the rest. Matches with NULL raw_response (pre-v3.18 ingestions)
     cannot be re-derived locally and are only counted.
 
-    Issue #66: raw_response's shape depends on source ('r6data' or 'rec-parser') -- dispatches
-    to _insert_derived_rows/_extract_parser_version (r6data) or _insert_derived_rows_local /
-    raw_response["parserVersion"] (rec-parser, whose top-level parserVersion has no per-round
-    equivalent) accordingly, mirroring _ingest_one_folder()'s own source dispatch.
-
     Returns {"rederived": int, "skipped_no_raw": int, "failed": int}. Never raises past a
     connection failure; per-match errors are folded into the "failed" count.
     """
@@ -754,13 +490,13 @@ def rederive_stored_matches(match_ids: Optional[List[str]] = None) -> dict:
         summary["skipped_no_raw"] = cur.fetchone()[0]
 
         cur.execute(
-            "SELECT match_id, source FROM replay_matches WHERE raw_response IS NOT NULL"
+            "SELECT match_id FROM replay_matches WHERE raw_response IS NOT NULL"
             + id_filter + " ORDER BY match_id",
             params,
         )
-        todo = [(r[0], r[1]) for r in cur.fetchall()]
+        todo = [r[0] for r in cur.fetchall()]
 
-        for match_id, source in todo:
+        for match_id in todo:
             try:
                 cur.execute(
                     "SELECT raw_response FROM replay_matches WHERE match_id = %s", (match_id,)
@@ -770,12 +506,8 @@ def rederive_stored_matches(match_ids: Optional[List[str]] = None) -> dict:
                     "DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,)
                 )
                 cur.execute("DELETE FROM replay_engagements WHERE match_id = %s", (match_id,))
-                if source == "rec-parser":
-                    _insert_derived_rows_local(cur, match_id, raw_response)
-                    parser_version = raw_response.get("parserVersion")
-                else:
-                    _insert_derived_rows(cur, match_id, raw_response)
-                    parser_version = _extract_parser_version(raw_response)
+                _insert_derived_rows_local(cur, match_id, raw_response)
+                parser_version = raw_response.get("parserVersion")
                 cur.execute(
                     "UPDATE replay_matches SET parser_version = %s WHERE match_id = %s",
                     (parser_version, match_id),
@@ -1218,8 +950,7 @@ def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[
 
             cur.execute(
                 """
-                SELECT match_id, played_at, map, mode, blue_score, orange_score, raw_response,
-                       source
+                SELECT match_id, played_at, map, mode, blue_score, orange_score, raw_response
                 FROM replay_matches WHERE match_id = %s
                 """,
                 (match_id,),
@@ -1227,8 +958,7 @@ def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[
             match_row = cur.fetchone()
             if not match_row:
                 return None
-            (m_id, played_at, map_name, mode, blue_score, orange_score, raw_response,
-             source) = match_row
+            (m_id, played_at, map_name, mode, blue_score, orange_score, raw_response) = match_row
 
             cur.execute(
                 """
@@ -1267,12 +997,11 @@ def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[
             engagements = [dict(zip(eng_columns, r)) for r in cur.fetchall()]
 
             play_by_play = []
-            if raw_response and source == "rec-parser":
-                # rec-parser's raw_response has a different shape than r6data's: no "analysis"
-                # key at all, kill events live in each round's "matchFeedback" list instead of
-                # "analysis.gameEvents", and there's no pre-composed "text" field to read --
-                # build "shooter killed victim" text ourselves, matching the r6data branch's
-                # spirit below.
+            if raw_response:
+                # rec-parser's raw_response has no "analysis" key at all -- kill events live in
+                # each round's "matchFeedback" list instead of "analysis.gameEvents", and
+                # there's no pre-composed "text" field to read, so build "shooter killed victim"
+                # text ourselves.
                 for round_data in raw_response.get("rounds", []):
                     for event in round_data.get("matchFeedback", []):
                         if event.get("type", {}).get("name") != "Kill":
@@ -1281,11 +1010,6 @@ def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[
                         target = event.get("target")
                         if killer and target:
                             play_by_play.append(f"{killer} killed {target}")
-            elif raw_response:
-                for round_data in raw_response.get("rounds", []):
-                    for event in round_data.get("analysis", {}).get("gameEvents", []):
-                        if event.get("type") == "kill" and event.get("text"):
-                            play_by_play.append(event["text"])
 
             return {
                 "match_id": m_id, "played_at": played_at, "map": map_name, "mode": mode,

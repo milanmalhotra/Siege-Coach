@@ -7,203 +7,6 @@ import pytest
 
 import siege_coach_backend.data.replay_ingest as replay_ingest
 
-FIXTURE_PATH = os.path.join(os.path.dirname(__file__), "..", "fixtures", "_replay_response.json")
-
-
-def _load_round0():
-    raw = json.loads(open(FIXTURE_PATH).read())
-    return raw["rounds"][0]
-
-
-def test_derive_operator_round_stats_computes_accuracy_and_kills():
-    round0 = _load_round0()
-    rows = replay_ingest.derive_operator_round_stats(round0)
-    by_username = {r["username"]: r for r in rows}
-
-    greasyjam = by_username["GreasyJam"]
-    assert greasyjam["operator"] == "Osa"
-    assert greasyjam["side"] == "Attacker"
-    assert greasyjam["shots_fired"] == 109
-    assert greasyjam["shots_hit"] == 3
-    assert greasyjam["shot_accuracy_pct"] == 2.75
-    assert greasyjam["kills"] == 3
-    assert greasyjam["deaths"] == 0
-
-
-def test_derive_operator_round_stats_counts_all_gameevents_kills():
-    # Issue #58: analysis.hits misses kills entirely (only 3 of round 0's 5 kills have isKill
-    # hit rows). gameEvents is the complete record, corroborated by deathTimings (5 == 5).
-    round0 = _load_round0()
-    rows = replay_ingest.derive_operator_round_stats(round0)
-    by_username = {r["username"]: r for r in rows}
-    assert sum(r["kills"] for r in rows) == 5
-    assert sum(r["deaths"] for r in rows) == 5
-    assert by_username["Alpha11719"]["kills"] == 1  # invisible to hits-based counting
-    assert by_username["Xquiset"]["kills"] == 1     # invisible to hits-based counting
-
-
-def test_derive_operator_round_stats_nulls_accuracy_family_when_telemetry_missing():
-    # Alpha11719 has a confirmed kill (gameEvents) but ZERO rows in analysis.shots -- shot
-    # telemetry is provably missing for him, so the whole accuracy family must be None
-    # ("unknown"), never a false "0 shots fired" sitting next to a real kill.
-    round0 = _load_round0()
-    rows = replay_ingest.derive_operator_round_stats(round0)
-    alpha = {r["username"]: r for r in rows}["Alpha11719"]
-    assert alpha["kills"] == 1
-    assert alpha["shots_fired"] is None
-    assert alpha["shots_hit"] is None
-    assert alpha["shot_accuracy_pct"] is None
-    assert alpha["headshots"] is None
-    assert alpha["headshot_pct"] is None
-
-
-# Hand-built round: one player genuinely fires nothing and gets no kill. The telemetry guard
-# must NOT fire -- 0 keeps meaning "fired nothing", None keeps meaning "telemetry missing".
-ZERO_SHOTS_ROUND = {
-    "header": {"players": [
-        {"username": "Quiet", "loadout": {}},
-        {"username": "Busy", "loadout": {}},
-    ]},
-    "analysis": {
-        "players": [
-            {"playerIndex": 0, "username": "Quiet", "operator": "Rook", "isAttacker": False, "teamIndex": 0},
-            {"playerIndex": 1, "username": "Busy", "operator": "Ash", "isAttacker": True, "teamIndex": 1},
-        ],
-        "shots": [{"playerIndex": 1, "timeInSeconds": 1.0}],
-        "hits": [],
-        "gameEvents": [],
-        "deathTimings": [],
-        "outcome": {"winningTeam": 1},
-    },
-}
-
-
-def test_derive_operator_round_stats_zero_shots_without_kills_stays_zero():
-    rows = replay_ingest.derive_operator_round_stats(ZERO_SHOTS_ROUND)
-    quiet = {r["username"]: r for r in rows}["Quiet"]
-    assert quiet["shots_fired"] == 0
-    assert quiet["shots_hit"] == 0
-    assert quiet["shot_accuracy_pct"] is None
-    assert quiet["headshots"] == 0
-    assert quiet["headshot_pct"] is None
-
-
-# Hand-built round: a death with no kill event (bleed-out/suicide). deathTimings must count
-# it; nobody gets kill credit.
-KILLERLESS_DEATH_ROUND = {
-    "header": {"players": [
-        {"username": "Faller", "loadout": {}},
-        {"username": "Other", "loadout": {}},
-    ]},
-    "analysis": {
-        "players": [
-            {"playerIndex": 0, "username": "Faller", "operator": "Ash", "isAttacker": True, "teamIndex": 0},
-            {"playerIndex": 1, "username": "Other", "operator": "Rook", "isAttacker": False, "teamIndex": 1},
-        ],
-        "shots": [],
-        "hits": [],
-        "gameEvents": [],
-        "deathTimings": [{"username": "Faller", "timeSecs": 30.0}],
-        "outcome": {"winningTeam": 1},
-    },
-}
-
-
-def test_derive_operator_round_stats_counts_killerless_death():
-    rows = replay_ingest.derive_operator_round_stats(KILLERLESS_DEATH_ROUND)
-    by_username = {r["username"]: r for r in rows}
-    assert by_username["Faller"]["deaths"] == 1
-    assert sum(r["kills"] for r in rows) == 0
-
-
-# Hand-built round: kill events that don't parse to two known usernames must be skipped and
-# logged -- never raise, never guess (spec rule). The structured death still counts.
-MALFORMED_KILL_EVENTS_ROUND = {
-    "header": {"players": [
-        {"username": "A", "loadout": {}},
-        {"username": "B", "loadout": {}},
-    ]},
-    "analysis": {
-        "players": [
-            {"playerIndex": 0, "username": "A", "operator": "Ash", "isAttacker": True, "teamIndex": 0},
-            {"playerIndex": 1, "username": "B", "operator": "Rook", "isAttacker": False, "teamIndex": 1},
-        ],
-        "shots": [],
-        "hits": [],
-        "gameEvents": [
-            {"type": "kill", "timeSecs": 5.0, "text": "A eliminated B", "headshot": False},
-            {"type": "kill", "timeSecs": 6.0, "text": "Stranger killed B", "headshot": False},
-            {"type": "kill", "timeSecs": 7.0},
-        ],
-        "deathTimings": [{"username": "B", "timeSecs": 6.0}],
-        "outcome": {"winningTeam": 0},
-    },
-}
-
-
-def test_derive_operator_round_stats_skips_unparseable_kill_events():
-    rows = replay_ingest.derive_operator_round_stats(MALFORMED_KILL_EVENTS_ROUND)
-    by_username = {r["username"]: r for r in rows}
-    assert sum(r["kills"] for r in rows) == 0
-    assert by_username["B"]["deaths"] == 1
-
-
-def test_derive_operator_round_stats_deduplicates_dbno_and_kill_hit_entries():
-    # chibbing.npc died exactly once. Deaths now count from deathTimings (one entry per death,
-    # can't double-count); this stays as a regression guard on the old hits-based bug where a
-    # single bullet's DBNO + kill-confirmation duplicate entries could count twice.
-    round0 = _load_round0()
-    rows = replay_ingest.derive_operator_round_stats(round0)
-    by_username = {r["username"]: r for r in rows}
-    assert by_username["chibbing.npc"]["deaths"] == 1
-
-
-def test_derive_operator_round_stats_counts_headshots():
-    # Verified directly against the fixture: all 3 of GreasyJam's distinct hits in round 0 are
-    # headshots (confirmed via raw hit inspection during planning), so headshot_pct is 100.0.
-    round0 = _load_round0()
-    rows = replay_ingest.derive_operator_round_stats(round0)
-    by_username = {r["username"]: r for r in rows}
-
-    greasyjam = by_username["GreasyJam"]
-    assert greasyjam["headshots"] == 3
-    assert greasyjam["headshot_pct"] == 100.0
-
-
-def test_derive_operator_round_stats_headshot_pct_none_when_no_hits():
-    # Alpha11719 is the telemetry-guard case (has a gameEvents kill, zero analysis.shots rows)
-    # -- headshots is None ("unknown"), not 0, under the guard established for issue #58.
-    round0 = _load_round0()
-    rows = replay_ingest.derive_operator_round_stats(round0)
-    by_username = {r["username"]: r for r in rows}
-
-    alpha = by_username["Alpha11719"]
-    assert alpha["headshots"] is None
-    assert alpha["headshot_pct"] is None
-
-
-def test_derive_operator_round_stats_headshot_dedup_does_not_corrupt_kills():
-    # Regression guard: headshot counting is keyed on deduped hit identity (a shot's
-    # DBNO/kill-confirmation duplicate entries disagree on isKill by design but agree on
-    # headshot), while kills/deaths are derived independently from gameEvents. This guards
-    # against headshot dedup logic ever bleeding into and corrupting the kill/death counts.
-    round0 = _load_round0()
-    rows = replay_ingest.derive_operator_round_stats(round0)
-    by_username = {r["username"]: r for r in rows}
-    assert by_username["GreasyJam"]["kills"] == 3
-    assert by_username["chibbing.npc"]["deaths"] == 1
-
-
-def test_derive_operator_round_stats_extracts_weapons_from_header():
-    round0 = _load_round0()
-    rows = replay_ingest.derive_operator_round_stats(round0)
-    by_username = {r["username"]: r for r in rows}
-
-    greasyjam = by_username["GreasyJam"]
-    assert greasyjam["primary_weapon"] == "PDW9"
-    assert greasyjam["secondary_weapon"] == "PMM"
-
-
 # --- derive_local_round_stats (issue #66: r6-rec-parser ingestion) ---------------------------
 
 def _kill_event(username, target, time_in_seconds, headshot=False):
@@ -596,113 +399,6 @@ def test_insert_derived_rows_local_writes_round_stats_and_engagements(db_conn):
         assert eng_rows == [("alice", "bob", 0)]
     finally:
         db_conn.rollback()
-
-
-def test_derive_engagements_no_return_fire():
-    round0 = _load_round0()
-    engagements = replay_ingest.derive_engagements(round0)
-    match = next(e for e in engagements if e["player_b"] == "chibbing.npc")
-    assert match["player_a"] == "GreasyJam"
-    assert match["first_shooter"] == "GreasyJam"
-    assert match["winner"] == "GreasyJam"
-    assert match["outcome"] == "shooter_won_no_return_fire"
-
-
-def test_derive_engagements_outcome_when_victim_shoots_first():
-    # mona.lyssa fires within the window before GreasyJam's kill shot but still dies --
-    # first_shooter is the loser here, which is a distinct outcome from a clean kill or from
-    # the winner taking return fire after shooting first (GitHub issue reported by user).
-    round0 = _load_round0()
-    engagements = replay_ingest.derive_engagements(round0)
-    match = next(e for e in engagements if e["player_b"] == "mona.lyssa")
-    assert match["player_a"] == "GreasyJam"
-    assert match["first_shooter"] == "mona.lyssa"
-    assert match["winner"] == "GreasyJam"
-    assert match["outcome"] == "shooter_won_despite_taking_first_shot"
-
-
-# Hand-built round data for the one outcome branch the real fixture doesn't contain: the
-# eventual winner fires first, the victim gets a shot back before dying, and the winner still
-# wins. Same hand-built pattern as CLUTCH_ROUND below.
-RETURN_FIRE_ROUND = {
-    "analysis": {
-        "players": [
-            {"playerIndex": 0, "username": "Shooter"},
-            {"playerIndex": 1, "username": "Victim"},
-        ],
-        "shots": [
-            {"playerIndex": 0, "timeInSeconds": 1.0},
-            {"playerIndex": 1, "timeInSeconds": 2.0},
-            {"playerIndex": 0, "timeInSeconds": 3.0},
-        ],
-        "gameEvents": [
-            {"type": "kill", "timeSecs": 3.0, "text": "Shooter killed Victim", "headshot": False},
-        ],
-    }
-}
-
-
-def test_derive_engagements_outcome_when_shooter_shoots_first_and_takes_return_fire():
-    engagements = replay_ingest.derive_engagements(RETURN_FIRE_ROUND)
-    assert len(engagements) == 1
-    match = engagements[0]
-    assert match["first_shooter"] == "Shooter"
-    assert match["winner"] == "Shooter"
-    assert match["outcome"] == "shooter_won_after_return_fire"
-
-
-def test_derive_engagements_returns_one_row_per_kill():
-    round0 = _load_round0()
-    engagements = replay_ingest.derive_engagements(round0)
-    # 5 kills in round 0 per gameEvents/deathTimings; hits-based counting only ever saw 3 (#58).
-    assert len(engagements) == 5
-
-
-def test_derive_engagements_is_trade_always_false_this_pass():
-    # analysis.trades[]'s shape is undocumented by r6data and unverified (GitHub issue #23) --
-    # every engagement gets is_trade=False until that's resolved with a real example.
-    round0 = _load_round0()
-    engagements = replay_ingest.derive_engagements(round0)
-    assert all(e["is_trade"] is False for e in engagements)
-    assert len(engagements) == 5
-
-
-def test_derive_engagements_covers_kills_invisible_to_hits():
-    # Xquiset's kill has no isKill hits row at all -- it exists only in gameEvents (#58).
-    round0 = _load_round0()
-    engagements = replay_ingest.derive_engagements(round0)
-    match = next(e for e in engagements if e["player_a"] == "Xquiset")
-    assert match["player_b"] == "Maximusbman1"
-    assert match["winner"] == "Xquiset"
-    assert match["first_shooter"] == "Xquiset"
-    assert match["outcome"] == "shooter_won_no_return_fire"
-    assert match["headshot"] is True
-
-
-def test_derive_engagements_nulls_heuristic_when_shooter_telemetry_missing():
-    # Alpha11719 got a kill but has zero shots rows: the first-shooter heuristic would emit a
-    # false "shooter_won_no_return_fire", so both heuristic fields are None instead. The kill
-    # itself is still fully credited.
-    round0 = _load_round0()
-    engagements = replay_ingest.derive_engagements(round0)
-    match = next(e for e in engagements if e["player_a"] == "Alpha11719")
-    assert match["player_b"] == "Brother_Clutch"
-    assert match["winner"] == "Alpha11719"
-    assert match["first_shooter"] is None
-    assert match["outcome"] is None
-    assert match["headshot"] is False
-
-
-def test_derive_engagements_headshot_flag_from_game_events():
-    round0 = _load_round0()
-    engagements = replay_ingest.derive_engagements(round0)
-    match = next(e for e in engagements if e["player_b"] == "chibbing.npc")
-    assert match["headshot"] is True
-
-
-def test_derive_engagements_skips_unparseable_kill_events():
-    # Reuses MALFORMED_KILL_EVENTS_ROUND from the round-stats tests above.
-    assert replay_ingest.derive_engagements(MALFORMED_KILL_EVENTS_ROUND) == []
 
 
 def test_scan_match_folders_finds_match_directories_only(tmp_path):
@@ -1756,62 +1452,6 @@ def test_reingest_local_matches_ingests_stale_and_new_folders(tmp_path, monkeypa
         _cleanup_reingest_rows(db_conn, folder.name)
 
 
-# Hand-built round data for clutch testing -- the one real fixture available has no clutch
-# situation (round 0 is a clean 5-0 elimination where the eventual sole survivor on the losing
-# team also dies before the round ends; verified during planning). Same pattern as this
-# codebase's other pure-function unit tests using fixed input dicts (e.g. tests/test_evaluation.py).
-CLUTCH_ROUND = {
-    "analysis": {
-        "players": [
-            {"username": "Alice", "teamIndex": 0},
-            {"username": "Bob", "teamIndex": 0},
-            {"username": "Carol", "teamIndex": 1},
-            {"username": "Dave", "teamIndex": 1},
-        ],
-        "deathTimings": [
-            {"username": "Bob", "timeSecs": 10.0},
-            {"username": "Carol", "timeSecs": 20.0},
-            {"username": "Dave", "timeSecs": 30.0},
-        ],
-        "outcome": {"winningTeam": 0},
-    }
-}
-
-
-def test_derive_clutches_credits_sole_survivor_who_wins():
-    result = replay_ingest.derive_clutches(CLUTCH_ROUND)
-    assert result["Alice"] is True
-
-
-def test_derive_clutches_does_not_credit_a_survivor_who_then_dies():
-    # Dave becomes team 1's sole survivor after Carol dies, but Dave also dies before the
-    # round ends -- not a clutch even though he was briefly the last one alive.
-    result = replay_ingest.derive_clutches(CLUTCH_ROUND)
-    assert result["Dave"] is False
-
-
-def test_derive_clutches_never_credits_a_player_who_never_becomes_sole_survivor():
-    result = replay_ingest.derive_clutches(CLUTCH_ROUND)
-    assert "Bob" not in result
-    assert "Carol" not in result
-
-
-def test_derive_clutches_real_fixture_round_has_no_clutch():
-    # Round 0 of the real fixture is a clean 5-0 elimination: the team that gets reduced to
-    # one survivor (Maximusbman1) also has that survivor die before the round ends.
-    round0 = _load_round0()
-    result = replay_ingest.derive_clutches(round0)
-    assert result.get("Maximusbman1", False) is False
-
-
-def test_derive_operator_round_stats_wires_in_is_clutch():
-    round0 = _load_round0()
-    rows = replay_ingest.derive_operator_round_stats(round0)
-    by_username = {r["username"]: r for r in rows}
-    # No one clutches in this round (see test above) -- every row's is_clutch is False.
-    assert all(r["is_clutch"] is False for r in rows)
-
-
 # The tests below exercise get_match_detail(), reusing the db_conn fixture. Uses its own
 # match ID, distinct from the fixtures above, so test groups never interfere.
 
@@ -1827,20 +1467,26 @@ def match_detail_fixture(db_conn):
     cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (MATCH_DETAIL_ID,))
     db_conn.commit()
 
+    # rec-parser shape (issue #149: r6data shape no longer exists anywhere in the codebase --
+    # matchFeedback Kill events replace analysis.gameEvents, matching
+    # test_get_match_detail_play_by_play_for_rec_parser_sourced_match's shape below).
     raw_response = {
         "matchID": MATCH_DETAIL_ID,
         "rounds": [
-            {"analysis": {"gameEvents": [
-                {"type": "phase", "timeSecs": 0, "text": "action phase"},
-                {"type": "kill", "timeSecs": 10.0, "text": "DetailTestUser killed Bot1", "headshot": True},
-            ]}},
+            {
+                "matchFeedback": [
+                    {"type": {"name": "Kill", "id": 0}, "username": "DetailTestUser",
+                     "target": "Bot1", "headshot": True, "time": "0:10", "timeInSeconds": 10.0},
+                ],
+                "hits": [], "shots": [], "loadouts": [], "players": [], "teams": [],
+            },
         ],
     }
     cur.execute(
         """
         INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count, blue_score,
-                                     orange_score, raw_response)
-        VALUES (%s, '2026-07-01T00:00:00Z', 'Bank', 'QuickMatchBomb', 1, 5, 2, %s)
+                                     orange_score, raw_response, source)
+        VALUES (%s, '2026-07-01T00:00:00Z', 'Bank', 'QuickMatchBomb', 1, 5, 2, %s, 'rec-parser')
         """,
         (MATCH_DETAIL_ID, psycopg2.extras.Json(raw_response)),
     )
@@ -1934,10 +1580,11 @@ def test_get_match_detail_empty_play_by_play_when_raw_response_null(db_conn):
 
 
 def test_get_match_detail_skips_kill_events_missing_text(db_conn):
-    # Regression guard: a malformed gameEvents entry (typed "kill" but missing "text") must
+    # Regression guard: a malformed matchFeedback Kill event (missing "username"/"target") must
     # not crash the whole match_detail response -- it should just be skipped, not raise and
     # fold the entire match to None (which would misleadingly report "no match history found"
-    # for a match that genuinely exists).
+    # for a match that genuinely exists). rec-parser shape (issue #149: r6data shape no longer
+    # exists anywhere in the codebase).
     match_id = "test-md-badevent"
     cur = db_conn.cursor()
     cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
@@ -1947,16 +1594,22 @@ def test_get_match_detail_skips_kill_events_missing_text(db_conn):
     raw_response = {
         "matchID": match_id,
         "rounds": [
-            {"analysis": {"gameEvents": [
-                {"type": "kill", "timeSecs": 5.0, "text": "GoodUser killed Bot1"},
-                {"type": "kill", "timeSecs": 10.0},  # malformed: no "text" key
-            ]}},
+            {
+                "matchFeedback": [
+                    {"type": {"name": "Kill", "id": 0}, "username": "GoodUser",
+                     "target": "Bot1", "headshot": False, "time": "0:05", "timeInSeconds": 5.0},
+                    # malformed: no "username"/"target" -- must be skipped, not crash.
+                    {"type": {"name": "Kill", "id": 0}, "time": "0:10", "timeInSeconds": 10.0},
+                ],
+                "hits": [], "shots": [], "loadouts": [], "players": [], "teams": [],
+            },
         ],
     }
     try:
         cur.execute(
-            "INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count, raw_response) "
-            "VALUES (%s, '2026-01-01T00:00:00Z', 'Oregon', 'QuickMatchBomb', 1, %s)",
+            "INSERT INTO replay_matches "
+            "(match_id, played_at, map, mode, rounds_count, raw_response, source) "
+            "VALUES (%s, '2026-01-01T00:00:00Z', 'Oregon', 'QuickMatchBomb', 1, %s, 'rec-parser')",
             (match_id, psycopg2.extras.Json(raw_response)),
         )
         cur.execute(
@@ -2054,7 +1707,7 @@ def _cleanup_rederive_rows(conn, match_ids):
     conn.commit()
 
 
-def _insert_match_with_raw(conn, match_id, raw_response, source="r6data"):
+def _insert_match_with_raw(conn, match_id, raw_response, source="rec-parser"):
     cur = conn.cursor()
     cur.execute(
         """
@@ -2077,8 +1730,11 @@ def _insert_match_with_raw(conn, match_id, raw_response, source="r6data"):
 
 def test_rederive_stored_matches_replaces_stale_rows(db_conn):
     _cleanup_rederive_rows(db_conn, [REDERIVE_ID])
-    round0 = _load_round0()
-    _insert_match_with_raw(db_conn, REDERIVE_ID, {"matchID": REDERIVE_ID, "rounds": [round0]})
+    round0 = _load_local_round0()
+    _insert_match_with_raw(
+        db_conn, REDERIVE_ID,
+        {"parserVersion": "0.2.0", "matchID": REDERIVE_ID, "rounds": [round0]},
+    )
     try:
         summary = replay_ingest.rederive_stored_matches(match_ids=[REDERIVE_ID])
 
@@ -2089,20 +1745,13 @@ def test_rederive_stored_matches_replaces_stale_rows(db_conn):
             "SELECT kills FROM replay_operator_round_stats WHERE match_id = %s AND username = %s",
             (REDERIVE_ID, "GreasyJam"),
         )
-        assert cur.fetchone() == (3,)  # stale row (kills=1) fully replaced
-
-        cur.execute(
-            "SELECT shots_fired, kills FROM replay_operator_round_stats "
-            "WHERE match_id = %s AND username = %s",
-            (REDERIVE_ID, "Alpha11719"),
-        )
-        assert cur.fetchone() == (None, 1)  # gameEvents kill + telemetry-guard NULL
+        assert cur.fetchone() == (2,)  # stale row (kills=1) fully replaced
 
         cur.execute("SELECT count(*) FROM replay_engagements WHERE match_id = %s", (REDERIVE_ID,))
-        assert cur.fetchone()[0] == 5
+        assert cur.fetchone()[0] == 9
 
         cur.execute("SELECT parser_version FROM replay_matches WHERE match_id = %s", (REDERIVE_ID,))
-        assert cur.fetchone() == ("r6-parser-1.0.0",)
+        assert cur.fetchone() == ("0.2.0",)
     finally:
         _cleanup_rederive_rows(db_conn, [REDERIVE_ID])
 
@@ -2128,10 +1777,13 @@ def test_rederive_stored_matches_skips_null_raw_response(db_conn):
 def test_rederive_stored_matches_isolates_per_match_failures(db_conn):
     ids = [REDERIVE_BAD_ID, REDERIVE_ID]
     _cleanup_rederive_rows(db_conn, ids)
-    round0 = _load_round0()
-    # "rounds" entries missing "analysis" -> derivation raises for this match only.
+    round0 = _load_local_round0()
+    # "rounds" entries missing "players"/"matchFeedback"/etc -> derivation raises for this match only.
     _insert_match_with_raw(db_conn, REDERIVE_BAD_ID, {"matchID": REDERIVE_BAD_ID, "rounds": [{}]})
-    _insert_match_with_raw(db_conn, REDERIVE_ID, {"matchID": REDERIVE_ID, "rounds": [round0]})
+    _insert_match_with_raw(
+        db_conn, REDERIVE_ID,
+        {"parserVersion": "0.2.0", "matchID": REDERIVE_ID, "rounds": [round0]},
+    )
     try:
         summary = replay_ingest.rederive_stored_matches(match_ids=ids)
 
@@ -2146,7 +1798,7 @@ def test_rederive_stored_matches_isolates_per_match_failures(db_conn):
         assert cur.fetchone() == (1,)
         # The good match was still corrected.
         cur.execute("SELECT count(*) FROM replay_engagements WHERE match_id = %s", (REDERIVE_ID,))
-        assert cur.fetchone()[0] == 5
+        assert cur.fetchone()[0] == 9
     finally:
         _cleanup_rederive_rows(db_conn, ids)
 
@@ -2158,11 +1810,10 @@ REDERIVE_LOCAL_ID = "test-rederive-local"
     not os.path.exists(REC_PARSER_FIXTURE_PATH), reason="_rec_parser_response.json not generated"
 )
 def test_rederive_stored_matches_dispatches_to_local_derivation_for_rec_parser_source(db_conn):
-    # Issue #66 follow-up: rederive_stored_matches() must dispatch by source, the same way
-    # _ingest_one_folder() already does -- a rec-parser-sourced raw_response has no "analysis"
-    # key at all, so calling the r6data-shaped _insert_derived_rows() on it would raise for
-    # every one of the real 30 backfilled matches whenever this ran without an explicit
-    # match_ids filter excluding them.
+    # Confirms rederive_stored_matches() correctly re-derives a rec-parser-sourced match's round
+    # stats and engagements using the real fixture. (The r6data-shape dispatch this test
+    # originally guarded against no longer exists -- all replay data is rec-parser now, see
+    # issue #149.)
     _cleanup_rederive_rows(db_conn, [REDERIVE_LOCAL_ID])
     round0 = _load_local_round0()
     raw_response = {"parserVersion": "0.2.0", "matchID": REDERIVE_LOCAL_ID, "rounds": [round0]}
