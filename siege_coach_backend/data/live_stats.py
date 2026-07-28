@@ -273,7 +273,7 @@ def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
             "fetched_at": cached["fetched_at"].isoformat(), "error": None, "warning": None,
         }
 
-    if not live_budget.can_make_call():
+    if not live_budget.try_reserve_call():
         if cached:
             return {
                 "rows": _normalize_and_enrich(stat_type, cached["raw_json"]),
@@ -290,14 +290,15 @@ def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
     except live_client.PlayerNotFoundError as e:
         logger.warning("get_live_stats: player not found username=%s platform=%s",
                        username, platform)
-        live_budget.record_calls(1)  # confirmed: even not-found responses consume quota
+        # try_reserve_call() already recorded this call -- confirmed: even not-found
+        # responses consume quota, so the reservation stays.
         return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None,
                 "error": str(e), "warning": None}
     except live_client.R6DataAPIError as e:
         logger.exception("get_live_stats: r6data API error for username=%s platform=%s "
                          "stat_type=%s", username, platform, stat_type)
-        if e.status_code != 0:
-            live_budget.record_calls(1)  # got a real response from their gateway, so it counted
+        if e.status_code == 0:
+            live_budget.release_call()  # never reached their gateway, didn't actually consume quota
         if cached:
             return {
                 "rows": _normalize_and_enrich(stat_type, cached["raw_json"]),
@@ -310,10 +311,11 @@ def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
     except live_client.R6DataAuthError as e:
         logger.exception("get_live_stats: r6data auth error for username=%s platform=%s",
                          username, platform)
+        live_budget.release_call()  # an invalid key never actually reaches/consumes quota
         return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None,
                 "error": str(e), "warning": None}
 
-    live_budget.record_calls(1)
+    # try_reserve_call() already recorded this call -- no further budget bookkeeping needed.
     try:
         _upsert_cache(username, platform, stat_type, raw_json)
     except psycopg2.Error:
