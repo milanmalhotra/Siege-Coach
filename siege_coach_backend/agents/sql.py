@@ -17,6 +17,12 @@ The query must end with a semicolon.
 When a query produces a decimal aggregation (AVG, ratios, percentages, etc.), wrap it in
 ROUND(..., 2) rather than returning the raw unrounded value."""
 
+# Caps the in-memory result size -- fetchall() with no LIMIT can pull all 4M round_performance
+# rows into RealDictRow dicts and stall/OOM the server (issue #126). Generous for narration
+# (30 rows) and every viz descriptor (<=10 rows), but small enough to never approach a memory
+# problem even at the cap.
+MAX_RESULT_ROWS = 1000
+
 
 def extract_sql(text: str) -> str:
     """Strip markdown fences if the model included them despite instructions."""
@@ -61,7 +67,13 @@ def run_query(sql: str) -> List[Dict]:
     try:
         cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         cur.execute(sql)
-        rows = cur.fetchall()
+        rows = cur.fetchmany(MAX_RESULT_ROWS + 1)
+        if len(rows) > MAX_RESULT_ROWS:
+            raise ValueError(
+                f"Query returned more than {MAX_RESULT_ROWS} rows. Add a LIMIT clause "
+                f"(e.g. LIMIT {MAX_RESULT_ROWS}) or a more selective WHERE/aggregate to "
+                f"narrow the result."
+            )
         return [dict(r) for r in rows]
     finally:
         conn.close()
