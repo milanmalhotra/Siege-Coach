@@ -60,9 +60,39 @@ def test_run_query_executes_accepted_sql_on_the_agent_conn():
     """Pins that accepted SQL executes via the guardrailed connection -- a revert to
     get_conn() must fail this test."""
     conn = MagicMock()
-    conn.cursor.return_value.fetchall.return_value = []
+    conn.cursor.return_value.fetchmany.return_value = []
     with patch.object(sql, "get_agent_conn", return_value=conn) as mock_conn_factory:
         sql.run_query("SELECT 1;")
     mock_conn_factory.assert_called_once()
     conn.cursor.return_value.execute.assert_called_once_with("SELECT 1;")
+    conn.cursor.return_value.fetchmany.assert_called_once_with(sql.MAX_RESULT_ROWS + 1)
+    conn.close.assert_called_once()
+
+
+def test_run_query_returns_rows_at_or_under_the_cap():
+    conn = MagicMock()
+    conn.cursor.return_value.fetchmany.return_value = [{"a": 1}, {"a": 2}]
+    with patch.object(sql, "get_agent_conn", return_value=conn):
+        rows = sql.run_query("SELECT 1;")
+    assert rows == [{"a": 1}, {"a": 2}]
+
+
+def test_run_query_raises_when_result_exceeds_the_cap():
+    conn = MagicMock()
+    conn.cursor.return_value.fetchmany.return_value = [
+        {"a": i} for i in range(sql.MAX_RESULT_ROWS + 1)
+    ]
+    with patch.object(sql, "get_agent_conn", return_value=conn):
+        with pytest.raises(ValueError, match="LIMIT"):
+            sql.run_query("SELECT 1;")
+
+
+def test_run_query_closes_connection_even_when_result_exceeds_the_cap():
+    conn = MagicMock()
+    conn.cursor.return_value.fetchmany.return_value = [
+        {"a": i} for i in range(sql.MAX_RESULT_ROWS + 1)
+    ]
+    with patch.object(sql, "get_agent_conn", return_value=conn):
+        with pytest.raises(ValueError):
+            sql.run_query("SELECT 1;")
     conn.close.assert_called_once()
