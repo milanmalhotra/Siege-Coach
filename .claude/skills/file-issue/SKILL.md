@@ -37,7 +37,8 @@ Priority severity mapping:
 
 ## 3. Attach to a parent epic
 
-Every issue is a native sub-issue of some epic.
+Every issue is a native sub-issue of some epic — unless the issue being filed *is* an epic. Epics
+have no parent; skip this step entirely when filing one.
 
 **Default:** attach it under the best-fitting existing theme epic. Only create a new epic for a
 genuinely new theme.
