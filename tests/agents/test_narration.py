@@ -157,3 +157,60 @@ def test_answer_narrate_false_skips_narration_for_live_rows_result():
 
     assert "narration" not in result
     mock_narrate.assert_not_called()
+
+
+def test_attach_narration_warns_the_model_off_season_framing_for_replay_match_history(monkeypatch):
+    captured = {}
+    def fake_ask_model(prompt, system=None, temperature=None):
+        captured["prompt"] = prompt
+        return "You went 9-5 last game."
+    monkeypatch.setattr(narration, "ask_model", fake_ask_model)
+
+    result = {"source": "replay_match_history", "rows": [{"map": "Chalet"}], "error": None}
+    narration._attach_narration("how did I do?", result)
+
+    assert "no season concept" in captured["prompt"]
+
+
+def test_attach_narration_warns_the_model_off_season_framing_for_replay_coaching_signal(monkeypatch):
+    captured = {}
+    def fake_ask_model(prompt, system=None, temperature=None):
+        captured["prompt"] = prompt
+        return "Kafe is your weakest map."
+    monkeypatch.setattr(narration, "ask_model", fake_ask_model)
+
+    result = {"source": "replay_coaching_signal", "rows": [{"map": "Kafe"}], "error": None}
+    narration._attach_narration("what's my weakest map?", result)
+
+    assert "no season concept" in captured["prompt"]
+
+
+def test_attach_narration_does_not_add_the_season_note_for_sql_source(monkeypatch):
+    captured = {}
+    def fake_ask_model(prompt, system=None, temperature=None):
+        captured["prompt"] = prompt
+        return "Tachanka has the highest win rate."
+    monkeypatch.setattr(narration, "ask_model", fake_ask_model)
+
+    result = {"source": "sql", "rows": [{"name": "Tachanka"}], "error": None}
+    narration._attach_narration("best operator?", result)
+
+    assert "no season concept" not in captured["prompt"]
+
+
+def test_attach_narration_drops_output_that_still_mentions_season_for_replay_sources(monkeypatch):
+    monkeypatch.setattr(narration, "ask_model", lambda *a, **k: "In Season 5, you did well.")
+
+    result = {"source": "replay_coaching_signal", "rows": [{"map": "Kafe"}], "error": None}
+    out = narration._attach_narration("how am I doing?", result)
+
+    assert out["narration"] is None
+
+
+def test_attach_narration_keeps_output_that_correctly_avoids_season_for_replay_sources(monkeypatch):
+    monkeypatch.setattr(narration, "ask_model", lambda *a, **k: "Kafe is your weakest map.")
+
+    result = {"source": "replay_coaching_signal", "rows": [{"map": "Kafe"}], "error": None}
+    out = narration._attach_narration("what's my weakest map?", result)
+
+    assert out["narration"] == "Kafe is your weakest map."

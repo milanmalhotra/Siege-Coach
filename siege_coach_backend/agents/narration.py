@@ -29,7 +29,7 @@ def _canonical(row: dict) -> str:
     return json.dumps(row, sort_keys=True, default=str)
 
 
-def narrate_rows(question: str, rows: List[Dict]) -> Optional[str]:
+def narrate_rows(question: str, rows: List[Dict], context_note: Optional[str] = None) -> Optional[str]:
     """
     Turns already-fetched rows into a 1-3 sentence coach-voice prose answer to the question,
     using ask_model() as a phrasing step -- never a computation step. Additive: callers attach
@@ -38,6 +38,8 @@ def narrate_rows(question: str, rows: List[Dict]) -> Optional[str]:
     (a ramble or the rows dumped back), or any exception folds into returning None, matching
     every other LLM-calling function's contract in this codebase. At most NARRATION_MAX_ROWS
     rows are sent to the model; the prompt states the true total so the model can mention it.
+    context_note, when given, is appended verbatim to the prompt -- used to tell the model
+    something about this data source that the rows/question alone don't convey (issue #150).
     """
     if not rows:
         return None
@@ -47,6 +49,8 @@ def narrate_rows(question: str, rows: List[Dict]) -> Optional[str]:
     if len(rows) > NARRATION_MAX_ROWS:
         note = f"\n\nNote: these are the first {NARRATION_MAX_ROWS} of {len(rows)} total rows."
     prompt = f"Question: {question}\n\nRows:\n{json.dumps(shown, default=str)}{note}"
+    if context_note:
+        prompt += f"\n\n{context_note}"
 
     try:
         narration = ask_model(prompt, system=NARRATION_SYSTEM_PROMPT, temperature=1.0).strip()
@@ -79,6 +83,18 @@ def run_explanation_model(prompt: str, system: str) -> Optional[str]:
     return explanation
 
 
+# Sources with zero season concept -- 100% local Postgres data from ingested replays, entirely
+# separate from the historical Season 5 dataset. Conversation history mentioning "Season 5"
+# earlier in the same chat can otherwise bleed into narration phrasing for these unrelated
+# answers (issue #150).
+_NO_SEASON_SOURCES = ("replay_match_history", "replay_coaching_signal")
+_NO_SEASON_NOTE = (
+    "Note: this data comes from locally-ingested match replays, not the historical Season 5 "
+    "ranked dataset -- it has no season concept at all. Do not reference any season number or "
+    "name in your answer, even if earlier conversation turns mentioned one."
+)
+
+
 def _attach_narration(question: str, result: dict) -> dict:
     """Additively attach coach-voice prose to rows-type results. Evaluation results carry
     "scores" (their prose is the existing "explanation") and are skipped; so are errored,
@@ -89,5 +105,14 @@ def _attach_narration(question: str, result: dict) -> dict:
         and result.get("rows")
         and result.get("error") is None
     ):
-        result["narration"] = narrate_rows(question, result["rows"])
+        source = result.get("source")
+        if source in _NO_SEASON_SOURCES:
+            narration = narrate_rows(question, result["rows"], context_note=_NO_SEASON_NOTE)
+        else:
+            narration = narrate_rows(question, result["rows"])
+        if narration and source in _NO_SEASON_SOURCES and "season" in narration.lower():
+            # The prompt guard didn't take -- drop rather than show a wrong claim. Every
+            # consumer already falls back to rendering the raw rows on None (issue #150).
+            narration = None
+        result["narration"] = narration
     return result
