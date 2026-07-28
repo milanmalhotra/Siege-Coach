@@ -73,17 +73,10 @@ re-runs of a fixed script.
      `epic` + `bug`, body summarizing what was explored (the "Categories touched" list,
      approximate turn count, dev-server state from Phase 1) plus a short list of any
      known-duplicate findings for context.
-   - Add the epic to GitHub Project #1: `gh project item-add 1 --owner milanmalhotra --url
-     <epic-url>`, then set its Priority field via `gh project item-edit` (look up the field and
-     option ids first via `gh project field-list 1 --owner milanmalhotra --format json`), mirroring
-     CLAUDE.md's standing issue-tracking rules.
-   - For each confirmed (non-duplicate) finding: create an issue via
-     `mcp__plugin_github_github__issue_write` — title = the finding's "What was done"/"Observed vs.
-     expected" summary, body = the full row (Category / What was done / Observed vs. expected /
-     Severity rationale / Suspected file/module) — label `bug` + its priority label (`P0`-`P3`),
-     attach it as a **native sub-issue** of the run's epic via
-     `mcp__plugin_github_github__sub_issue_write`, add it to Project #1 and set its Priority field
-     the same way as the epic.
+   - Wire up the epic and every finding using the **`file-issue` skill**, which carries the gh
+     syntax, the `P0`-`P3` severity mapping, and the Project #1 / Priority-field steps. Supply
+     this run's dated epic as the parent — `file-issue` treats a caller-supplied epic as an
+     override and will not reach for a theme epic.
    - If the user chose "file some," only run the above for the findings they selected.
    - If zero findings are approved for filing, skip epic creation entirely — no empty epic.
 
