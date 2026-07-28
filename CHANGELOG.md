@@ -1,5 +1,57 @@
 # Changelog
 
+## v3.41 — Purge Legacy r6data Replay Data, Remove Dead Derivation Code (Issue #149 follow-up)
+**352 pytest (down from 377 -- 25 tests intentionally removed with the dead code they covered),
+91 vitest unchanged. Live smoke eval NOT re-run this version: Siege Coach's own Anthropic API
+key ran out of credits mid-run (unrelated billing issue, not a code regression) -- last known
+score 39/39 (v3.40). Historical eval unaffected by this version's changes (no historical-dataset
+code touched) and not re-run.**
+
+### What shipped
+Follow-up to closing issue #149 (weakest-map query returning misleadingly narrow results).
+Investigation found the real root cause wasn't the query design the issue assumed — it was a
+naming-convention mismatch between two replay data sources: r6data's legacy match-replay-upload
+endpoint (`source = 'r6data'` in `replay_matches`) and the local r6-rec-parser tool
+(`source = 'rec-parser'`), each writing its own map-name spelling for the same physical map
+(e.g. `"Border (Y10)"` vs `"BorderY10"`) with zero normalization between them. That r6data
+endpoint is itself long gone from the codebase (`r6data_client.py` only has the five live-stats
+fetchers now — account info, stats, operator stats, ban status, season history — no
+replay/upload function at all); the mismatch was purely a legacy-data artifact.
+
+Decided to go rec-parser-only going forward rather than build a normalization layer for a data
+source no longer in use:
+
+- **Purged all 46 legacy `source = 'r6data'` rows** from the real local dev DB, cascading to
+  1,718 `replay_operator_round_stats` rows and 695 `replay_engagements` rows (both have
+  `ON DELETE CASCADE` on `match_id`), plus 46 now-dangling `ingested_replays` references
+  (not a foreign key, so these needed an explicit second delete). Verified clean: 0 orphaned
+  rows, only `source = 'rec-parser'` remains.
+- **Removed the now-provably-unreachable r6data-shape derivation code**: `derive_clutches()`,
+  `_parse_kill_events()`, `derive_operator_round_stats()`, `derive_engagements()`,
+  `_extract_parser_version()`, `_insert_derived_rows()`, and the source-based branching in
+  `rederive_stored_matches()` and `get_match_detail()`'s play-by-play derivation (both now
+  unconditionally use the rec-parser-shape path). ~25 dedicated unit tests removed alongside
+  their production code; two `rederive_stored_matches` tests that exercised source-agnostic
+  behavior (stale-row replacement, per-match failure isolation) were converted to rec-parser
+  fixtures rather than deleted, using exact values computed by running the real derivation
+  functions against the real fixture file. A task review independently found and helped verify
+  two additional r6data-shaped `get_match_detail` test fixtures the planning investigation had
+  missed — converted the same way, confirmed via a whole-file search that no others remained.
+- **#149 closed**, re-verified post-purge: weakest-map now resolves from a single consistent
+  naming convention (e.g. GreasyJam → `LairY10`, 3 rounds). **New issue #157 filed** for the
+  narrower remaining gap: r6-rec-parser's own map-code→name lookup table is incomplete for some
+  maps (8 of GreasyJam's 16 distinct rec-parser maps are still unresolved numeric IDs like
+  `Map(419965653950)`) — that fix belongs in the sibling r6-rec-parser project, not here.
+
+### Process notes
+No implementation plan needed brainstorming — the fix (or rather, non-fix) direction came
+directly from a clarifying conversation with the repo owner about which r6data endpoints were
+actually still in use, followed by live investigation against the real DB (querying exact row
+counts, cross-referencing real API fixture data) rather than trusting the original issue's
+assumed root cause. This is the second time this project's sweeps have found a filed issue's
+root-cause guess was wrong on investigation (see also v3.36's coaching-signal routing bugs) —
+"confirm end-to-end what actually happens" continues to be worth doing before writing a fix.
+
 ## v3.40 — P2 Bug Batch (Issues #126, #150, #153, #127)
 **Historical eval 51/51 (100%), live smoke 39/39 (100%), 377 pytest, 91 vitest — no
 regressions.**
