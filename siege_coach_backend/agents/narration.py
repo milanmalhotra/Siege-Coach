@@ -3,6 +3,7 @@ rows-returning agent (live, match_detail, sql)."""
 
 import json
 import logging
+import re
 from typing import Dict, List, Optional
 
 from siege_coach_backend.clients.anthropic_client import ask_model
@@ -110,9 +111,14 @@ def _attach_narration(question: str, result: dict) -> dict:
             narration = narrate_rows(question, result["rows"], context_note=_NO_SEASON_NOTE)
         else:
             narration = narrate_rows(question, result["rows"])
-        if narration and source in _NO_SEASON_SOURCES and "season" in narration.lower():
+        if narration and source in _NO_SEASON_SOURCES and re.search(r"\bseasons?\b", narration, re.IGNORECASE):
             # The prompt guard didn't take -- drop rather than show a wrong claim. Every
             # consumer already falls back to rendering the raw rows on None (issue #150).
+            # Word-boundary match so "seasoned"/"off-season" don't false-positive (issue #150).
+            logger.info(
+                "_attach_narration: dropped narration mentioning season for source=%s (issue #150 backstop)",
+                source,
+            )
             narration = None
         result["narration"] = narration
     return result

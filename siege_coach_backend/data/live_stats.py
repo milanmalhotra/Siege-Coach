@@ -201,7 +201,7 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
 
 
 def _season_chronological_lookup(cur) -> Dict[int, str]:
-    """Maps r6data's numeric season_id to a human season name (e.g. 42 -> "Silent Hunt").
+    """Maps r6data's numeric season_id to a human season name (e.g. 41 -> "Silent Hunt").
     r6data's season_id is the 0-indexed chronological rank of the season among every real
     Siege season ever released (Y0S0=0, Y1S1=1, ...) -- verified against 22 real season_ids
     from eval/live_fixtures/greasyjam_uplay_season_history.json against the local `seasons`
@@ -273,7 +273,8 @@ def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
             "fetched_at": cached["fetched_at"].isoformat(), "error": None, "warning": None,
         }
 
-    if not live_budget.try_reserve_call():
+    reserved_at = datetime.now(timezone.utc)
+    if not live_budget.try_reserve_call(now=reserved_at):
         if cached:
             return {
                 "rows": _normalize_and_enrich(stat_type, cached["raw_json"]),
@@ -298,7 +299,7 @@ def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
         logger.exception("get_live_stats: r6data API error for username=%s platform=%s "
                          "stat_type=%s", username, platform, stat_type)
         if e.status_code == 0:
-            live_budget.release_call()  # never reached their gateway, didn't actually consume quota
+            live_budget.release_call(now=reserved_at)  # never reached their gateway, didn't actually consume quota
         if cached:
             return {
                 "rows": _normalize_and_enrich(stat_type, cached["raw_json"]),
@@ -311,7 +312,7 @@ def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
     except live_client.R6DataAuthError as e:
         logger.exception("get_live_stats: r6data auth error for username=%s platform=%s",
                          username, platform)
-        live_budget.release_call()  # an invalid key never actually reaches/consumes quota
+        live_budget.release_call(now=reserved_at)  # an invalid key never actually reaches/consumes quota
         return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None,
                 "error": str(e), "warning": None}
 

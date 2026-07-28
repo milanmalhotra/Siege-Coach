@@ -127,7 +127,7 @@ into `{"error": ...}` or empty rows (see ADR-0005).
 | `connection.py` | Single source of truth for DB connections; `get_agent_conn()` is the locked-down one for LLM SQL (SELECT-only role, 15s timeout, read-only transaction) | `get_conn()`, `get_agent_conn()` | everything that touches Postgres |
 | `schema_context.py` | RAG retrieval of schema chunks for the SQL prompt (Voyage embeddings + pgvector) | `get_schema_context()` | `dispatch.py` |
 | `live_stats.py` | Orchestrates a live lookup: cache → budget → API call → cache update → normalize into flat rows. The only module that decides whether a real API call happens | `get_live_stats()` | `agents/live.py`, `agents/evaluation_flow.py`, `server.py` (gamertag validation) |
-| `live_budget.py` | r6data rate-limit ledger (40/min, 400/hr, 2500/day — confirmed from response headers); refuses calls near a cap | budget check/record functions | `data/live_stats.py` |
+| `live_budget.py` | r6data rate-limit ledger (40/min, 400/hr, 2500/day — confirmed from response headers); refuses calls near a cap | atomic reserve/release functions | `data/live_stats.py` |
 | `replay_ingest.py` | Everything replay: folder scanning, ingestion (via rec_parser_client), and the deterministic read APIs over ingested data | `sync_replays()`, `sync_replays_with_progress()`, `get_match_history()`, `get_match_detail()`, `get_coaching_signals()` | `server.py`, `cli.py`, the three replay-reading agents |
 
 ### `domain/` and `config/`

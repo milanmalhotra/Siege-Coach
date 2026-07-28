@@ -130,7 +130,7 @@ def _cached_row():
 def test_get_live_stats_returns_warning_not_error_when_serving_stale_cache_over_budget(monkeypatch):
     monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: _cached_row())
     monkeypatch.setattr(live_stats, "_is_stale", lambda fetched_at: True)
-    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda: False)
+    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda now=None: False)
 
     result = live_stats.get_live_stats("SomePlayer", "uplay", "account_info")
 
@@ -143,7 +143,7 @@ def test_get_live_stats_returns_warning_not_error_when_serving_stale_cache_over_
 def test_get_live_stats_returns_warning_not_error_when_serving_stale_cache_on_api_error(monkeypatch):
     monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: _cached_row())
     monkeypatch.setattr(live_stats, "_is_stale", lambda fetched_at: True)
-    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda: True)
+    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda now=None: True)
 
     def raise_api_error(u, p):
         raise live_client.R6DataAPIError(500, "server error")
@@ -159,7 +159,7 @@ def test_get_live_stats_returns_warning_not_error_when_serving_stale_cache_on_ap
 
 def test_get_live_stats_still_errors_with_no_cache_and_budget_exhausted(monkeypatch):
     monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: None)
-    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda: False)
+    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda now=None: False)
 
     result = live_stats.get_live_stats("SomePlayer", "uplay", "account_info")
 
@@ -172,9 +172,10 @@ def test_get_live_stats_releases_the_reservation_on_a_network_level_api_error(mo
     # status_code == 0 means the request never reached r6data's gateway -- the reservation
     # must be released, mirroring the original record_calls()-skip semantics (issue #127).
     monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: None)
-    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda: True)
+    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda now=None: True)
     released = {"called": False}
-    monkeypatch.setattr(live_stats.live_budget, "release_call", lambda: released.update(called=True))
+    monkeypatch.setattr(live_stats.live_budget, "release_call",
+                         lambda now=None: released.update(called=True))
 
     def raise_network_error(u, p):
         raise live_client.R6DataAPIError(0, "connection refused")
@@ -187,9 +188,10 @@ def test_get_live_stats_releases_the_reservation_on_a_network_level_api_error(mo
 
 def test_get_live_stats_releases_the_reservation_on_an_auth_error(monkeypatch):
     monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: None)
-    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda: True)
+    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda now=None: True)
     released = {"called": False}
-    monkeypatch.setattr(live_stats.live_budget, "release_call", lambda: released.update(called=True))
+    monkeypatch.setattr(live_stats.live_budget, "release_call",
+                         lambda now=None: released.update(called=True))
 
     def raise_auth_error(u, p):
         raise live_client.R6DataAuthError("bad key")
@@ -200,13 +202,66 @@ def test_get_live_stats_releases_the_reservation_on_an_auth_error(monkeypatch):
     assert released["called"] is True
 
 
+def test_get_live_stats_reserve_and_release_use_the_same_timestamp_on_network_error(monkeypatch):
+    # issue: try_reserve_call() and release_call() were each called with an implicit
+    # datetime.now(), so a request spanning a minute boundary could reserve in one bucket
+    # and release from another, silently over-crediting a concurrent caller's budget in the
+    # release-time bucket. Both calls must share one captured timestamp.
+    monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: None)
+    captured = {}
+
+    def fake_reserve(now=None):
+        captured["reserved_now"] = now
+        return True
+
+    def fake_release(now=None):
+        captured["released_now"] = now
+
+    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", fake_reserve)
+    monkeypatch.setattr(live_stats.live_budget, "release_call", fake_release)
+
+    def raise_network_error(u, p):
+        raise live_client.R6DataAPIError(0, "connection refused")
+    monkeypatch.setitem(live_stats.FETCHERS, "account_info", raise_network_error)
+
+    live_stats.get_live_stats("SomePlayer", "uplay", "account_info")
+
+    assert captured["reserved_now"] is not None
+    assert captured["reserved_now"] == captured["released_now"]
+
+
+def test_get_live_stats_reserve_and_release_use_the_same_timestamp_on_auth_error(monkeypatch):
+    monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: None)
+    captured = {}
+
+    def fake_reserve(now=None):
+        captured["reserved_now"] = now
+        return True
+
+    def fake_release(now=None):
+        captured["released_now"] = now
+
+    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", fake_reserve)
+    monkeypatch.setattr(live_stats.live_budget, "release_call", fake_release)
+
+    def raise_auth_error(u, p):
+        raise live_client.R6DataAuthError("bad key")
+    monkeypatch.setitem(live_stats.FETCHERS, "account_info", raise_auth_error)
+
+    live_stats.get_live_stats("SomePlayer", "uplay", "account_info")
+
+    assert captured["reserved_now"] is not None
+    assert captured["reserved_now"] == captured["released_now"]
+
+
 def test_get_live_stats_does_not_release_the_reservation_on_a_real_api_error_response(monkeypatch):
     # status_code != 0 means r6data's gateway actually received and processed the request --
     # it counted against quota, so the reservation must stay (issue #127).
     monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: None)
-    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda: True)
+    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda now=None: True)
     released = {"called": False}
-    monkeypatch.setattr(live_stats.live_budget, "release_call", lambda: released.update(called=True))
+    monkeypatch.setattr(live_stats.live_budget, "release_call",
+                         lambda now=None: released.update(called=True))
 
     def raise_api_error(u, p):
         raise live_client.R6DataAPIError(500, "server error")
@@ -219,9 +274,10 @@ def test_get_live_stats_does_not_release_the_reservation_on_a_real_api_error_res
 
 def test_get_live_stats_does_not_release_the_reservation_on_player_not_found(monkeypatch):
     monkeypatch.setattr(live_stats, "_get_cached", lambda u, p, s: None)
-    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda: True)
+    monkeypatch.setattr(live_stats.live_budget, "try_reserve_call", lambda now=None: True)
     released = {"called": False}
-    monkeypatch.setattr(live_stats.live_budget, "release_call", lambda: released.update(called=True))
+    monkeypatch.setattr(live_stats.live_budget, "release_call",
+                         lambda now=None: released.update(called=True))
 
     def raise_not_found(u, p):
         raise live_client.PlayerNotFoundError("SomePlayer", "uplay")
@@ -236,9 +292,10 @@ from unittest.mock import MagicMock
 
 
 def _seasons_rows():
-    # A slice of the real local `seasons` table's shape (name, code) -- includes the two
-    # NULL-start_date rows' codes (Y8S2/Y8S3) to exercise the code-based sort, and enough
-    # surrounding seasons to pin an exact chronological index.
+    # A slice of the real local `seasons` table's shape (name, code) -- includes "Y11S1" (a
+    # 2-digit year) to exercise the code-based sort: plain lexicographic string sorting would
+    # place "Y11S1" before "Y1S1" ("Y11S1" < "Y1S1" as strings), so this row would land in the
+    # wrong chronological slot if the sort ever regressed to a naive string comparison.
     return [
         ("Default", "Y0S0"), ("Black Ice", "Y1S1"), ("Velvet Shell", "Y2S1"),
         ("Health", "Y2S2"), ("Chimera", "Y3S1"), ("Para Bellum", "Y3S2"),
@@ -266,9 +323,9 @@ def test_resolve_season_name_returns_none_for_none_season_id():
 
 
 def test_normalize_and_enrich_attaches_season_name_only_for_stats(monkeypatch):
-    monkeypatch.setattr(live_stats, "resolve_season_name", lambda sid: "Silent Hunt" if sid == 42 else None)
+    monkeypatch.setattr(live_stats, "resolve_season_name", lambda sid: "Silent Hunt" if sid == 41 else None)
     raw = {"platform_families_full_profiles": [{"board_ids_full_profiles": [{"board_id": "ranked",
-        "full_profiles": [{"profile": {"rank": 1, "rank_points": 100}, "season_id": 42}]}]}]}
+        "full_profiles": [{"profile": {"rank": 1, "rank_points": 100}, "season_id": 41}]}]}]}
     rows = live_stats._normalize_and_enrich("stats", raw)
     assert rows[0]["season_name"] == "Silent Hunt"
 
