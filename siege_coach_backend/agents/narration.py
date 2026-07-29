@@ -94,6 +94,18 @@ _NO_SEASON_NOTE = (
     "ranked dataset -- it has no season concept at all. Do not reference any season number or "
     "name in your answer, even if earlier conversation turns mentioned one."
 )
+# Backstop for the season-less replay sources: drop narration that references a season rather
+# than just showing a wrong claim (issue #150). A plain \bseasons?\b word-boundary match also
+# fires inside hyphenated compounds like "off-season", because a hyphen is a non-word character
+# and creates a word boundary exactly as a space would (issue #156).
+#
+# Only the LEADING side is guarded (negative lookbehind for a preceding hyphen). This is a
+# deliberate, asymmetric decision, not an oversight:
+#   - "off-season" / "pre-season" / "post-season" / "mid-season" are general time-period
+#     language, not a reference to a specific season -- the backstop should NOT fire.
+#   - "season-long" (e.g. "your season-long average") DOES reference a season -- the backstop
+#     SHOULD still fire, so the trailing side is intentionally left unguarded.
+_SEASON_MENTION_RE = re.compile(r"(?<!-)\bseasons?\b", re.IGNORECASE)
 
 
 def _attach_narration(question: str, result: dict) -> dict:
@@ -111,10 +123,13 @@ def _attach_narration(question: str, result: dict) -> dict:
             narration = narrate_rows(question, result["rows"], context_note=_NO_SEASON_NOTE)
         else:
             narration = narrate_rows(question, result["rows"])
-        if narration and source in _NO_SEASON_SOURCES and re.search(r"\bseasons?\b", narration, re.IGNORECASE):
+        if narration and source in _NO_SEASON_SOURCES and _SEASON_MENTION_RE.search(narration):
             # The prompt guard didn't take -- drop rather than show a wrong claim. Every
             # consumer already falls back to rendering the raw rows on None (issue #150).
-            # Word-boundary match so "seasoned"/"off-season" don't false-positive (issue #150).
+            # _SEASON_MENTION_RE excludes "seasoned" (word boundary) and hyphen-prefixed
+            # compounds like "off-season" (issue #156) while still catching genuine season
+            # references, including the trailing compound "season-long" -- see the comment
+            # on _SEASON_MENTION_RE above for why that asymmetry is intentional.
             logger.info(
                 "_attach_narration: dropped narration mentioning season for source=%s (issue #150 backstop)",
                 source,
