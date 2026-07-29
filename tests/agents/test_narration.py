@@ -1,6 +1,8 @@
 import logging
 from unittest.mock import patch
 
+import pytest
+
 import siege_coach_backend.dispatch as dispatch
 import siege_coach_backend.agents.narration as narration
 
@@ -247,3 +249,52 @@ def test_attach_narration_logs_when_it_drops_a_season_mention(caplog):
     assert out["narration"] is None
     assert any("_attach_narration" in r.message for r in caplog.records)
     assert any(r.levelno == logging.INFO for r in caplog.records)
+
+
+# --- issue #156: hyphen-prefixed compounds like "off-season" must not false-trigger ---
+
+def _run_attach_narration_with_prose(prose, source="replay_coaching_signal"):
+    with patch.object(narration, "ask_model", return_value=prose):
+        result = {"source": source, "rows": [{"map": "Kafe"}], "error": None}
+        return narration._attach_narration("how am I doing?", result)
+
+
+@pytest.mark.parametrize("prose", [
+    "Great job this off-season.",
+    "You're off to a strong start pre-season.",
+    "That's a solid post-season showing.",
+    "Mid-season, your aim really improved.",
+    "You look like a seasoned Bandit player.",  # #150 regression case, kept covered
+])
+def test_attach_narration_keeps_output_for_hyphen_prefixed_season_compounds(prose):
+    out = _run_attach_narration_with_prose(prose)
+    assert out["narration"] == prose
+
+
+@pytest.mark.parametrize("prose", [
+    "In Season 5 you did really well.",
+    "This season your K/D climbed steadily.",
+    "Across seasons, your aim has improved.",
+    "Keep an eye on your season-long average.",
+])
+def test_attach_narration_drops_output_for_genuine_season_references(prose):
+    out = _run_attach_narration_with_prose(prose)
+    assert out["narration"] is None
+
+
+@pytest.mark.parametrize("prose,expected_kept", [
+    ("Off-Season training is paying off.", True),
+    ("SEASON 5 was your best run.", False),
+])
+def test_attach_narration_season_backstop_is_case_insensitive(prose, expected_kept):
+    out = _run_attach_narration_with_prose(prose)
+    if expected_kept:
+        assert out["narration"] == prose
+    else:
+        assert out["narration"] is None
+
+
+def test_attach_narration_off_season_backstop_does_not_apply_to_non_replay_sources():
+    prose = "In Season 5 you did really well."
+    out = _run_attach_narration_with_prose(prose, source="sql")
+    assert out["narration"] == prose
