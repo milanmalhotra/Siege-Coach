@@ -71,7 +71,22 @@ round_performance  (one row = one player in one round, Season 5 ranked)
 -- NOTES --
 * round_performance data is from Season 5 (2017) -- it is historical, not current.
 * skillrank values: Copper, Bronze, Silver, Gold, Platinum, Diamond
-* To get win rate: SUM(CASE WHEN haswon THEN 1 ELSE 0 END)::float / COUNT(*)
+* haswon is always equal to (role = winrole). role is the side this row's player played;
+  winrole is the side that WON that round (repeated on every player-row of the round).
+* Win rate of an OPERATOR / weapon / clearancelevel / skillrank -- anything that varies
+  player-by-player within a round -- uses player-row grain, i.e. a plain COUNT(*) denominator:
+      ROUND(100.0 * SUM(CASE WHEN haswon THEN 1 ELSE 0 END) / COUNT(*), 2)
+* Win rate of a SIDE (attacker vs defender, attack-side/defense-side) must FIRST deduplicate
+  to one row per round. Player-rows per round are uneven (1-5 per side, varying independently
+  between the two sides), so a player-row COUNT(*) denominator weights each round by how many
+  players were recorded on that side and inflates both sides to ~102% combined:
+      WITH rounds AS (
+          SELECT DISTINCT matchid, roundnumber, winrole FROM round_performance WHERE <filters>
+      )
+      SELECT ROUND(100.0 * SUM(CASE WHEN winrole = 'Attacker' THEN 1 ELSE 0 END)
+                   / COUNT(*), 2) AS attacker_win_rate_pct
+      FROM rounds
+  Never mix the grains -- a winrole numerator over a player-row COUNT(*) denominator exceeds 100%.
 """.strip()
 
 
