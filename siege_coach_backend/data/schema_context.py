@@ -73,13 +73,22 @@ round_performance  (one row = one player in one round, Season 5 ranked)
 * skillrank values: Copper, Bronze, Silver, Gold, Platinum, Diamond
 * haswon is always equal to (role = winrole). role is the side this row's player played;
   winrole is the side that WON that round (repeated on every player-row of the round).
-* Win rate of an OPERATOR / weapon / clearancelevel / skillrank -- anything that varies
-  player-by-player within a round -- uses player-row grain, i.e. a plain COUNT(*) denominator:
+* PLAYER-scoped columns vary from player to player inside one round: role, team, operator_id,
+  the weapon columns, nbkills, isdead, clearancelevel, skillrank. ROUND-scoped columns are
+  constant across a round: map_id/mapname_raw, gamemode, platform, dateid, objectivelocation,
+  winrole, endroundreason.
+* Win rate ABOUT or RESTRICTED TO a player-scoped column uses player-row grain, i.e. a plain
+  COUNT(*) denominator:
       ROUND(100.0 * SUM(CASE WHEN haswon THEN 1 ELSE 0 END) / COUNT(*), 2)
-* Win rate of a SIDE (attacker vs defender, attack-side/defense-side) must FIRST deduplicate
-  to one row per round. Player-rows per round are uneven (1-5 per side, varying independently
-  between the two sides), so a player-row COUNT(*) denominator weights each round by how many
-  players were recorded on that side and inflates both sides to ~102% combined:
+  This includes a by-side split that is filtered by skillrank or clearancelevel: put the filter
+  in the outer WHERE and GROUP BY rp.role. Such a filter selects a SUBPOPULATION rather than
+  splitting each round in half, so the two sides are NOT expected to total 100% -- a sum above
+  100 means players matching the filter outperform the average on both sides, which is a real
+  finding, not an error to be engineered away.
+* Win rate of a SIDE whose filters are ALL round-scoped must FIRST deduplicate to one row per
+  round. Player-rows per round are uneven (1-5 per side, varying independently between the two
+  sides), so a player-row COUNT(*) denominator weights each round by how many players were
+  recorded on that side and inflates both sides to ~102% combined:
       WITH rounds AS (
           SELECT DISTINCT matchid, roundnumber, winrole FROM round_performance WHERE <filters>
       )
@@ -87,12 +96,13 @@ round_performance  (one row = one player in one round, Season 5 ranked)
                    / COUNT(*), 2) AS attacker_win_rate_pct
       FROM rounds
   Never mix the grains -- a winrole numerator over a player-row COUNT(*) denominator exceeds 100%.
-  Apply the round dedup only to a side's win rate, not to operator/weapon win rates and not to
-  plain row counts (e.g. the most common endroundreason), which are not win rates at all.
+  Never put a player-scoped filter inside the dedup CTE: that redefines the metric as "rounds
+  containing at least one matching player on either side". Only a side's win rate under
+  round-scoped filters is expected to total 100%. Plain row counts and breakdowns by reason are
+  not win rates -- do not dedup them.
 * Filter and match on the safename columns (operators.safename, maps.safename), never on the
-  display name columns -- display names contain spaces and non-ASCII characters that a
-  hand-written literal will silently fail to match (maps.name is 'Clubhouse', not 'Club House';
-  operators.name is 'Jager' with an umlaut).
+  display name columns -- some display names contain spaces or non-ASCII characters, so a
+  hand-written literal silently matches nothing.
 """.strip()
 
 
@@ -103,7 +113,20 @@ def _get_voyage():
     return _voyage_client
 
 
-def get_schema_context(question: str, top_k: int = 4) -> str:
+# top_k was 4 while CHUNKS held 10 entries. Issue #151 split win_rate_calculation into a
+# player-row-grain chunk and a side/round-grain chunk, taking CHUNKS to 11 without changing
+# top_k -- so slot pressure rose by construction, and the two new win-rate chunks began
+# displacing chunks that were doing real work. Measured fallout: "Who's the strongest operator?"
+# pushed table_round_performance (the only chunk listing this table's columns) to rank 5, after
+# which the LLM invented column names and the query failed outright; "...for Secure Area mode?"
+# pushed game_notes (which lists the gamemode values) to rank 5 and the LLM guessed
+# 'SecureArea' instead of 'SECURE_AREA', returning 0. In both cases the needed chunk sat at rank
+# exactly 5, so 5 is the smallest value that fixes them. Tuning parameter, not an architecture
+# change -- no ADR.
+# NOTE: headroom is back to 0. With 11 chunks and top_k=5, adding a twelfth chunk (or materially
+# growing an existing one) can evict a needed chunk again. Re-measure retrieval ranks when
+# touching CHUNKS, don't assume.
+def get_schema_context(question: str, top_k: int = 5) -> str:
     """Embed the question and retrieve the top-k most relevant schema chunks. Falls back to
     STATIC_SCHEMA_FALLBACK (full prompt-stuffing, no retrieval) if the Voyage embed call or the
     pgvector query fails, so a Voyage outage degrades the historical path rather than crashing
