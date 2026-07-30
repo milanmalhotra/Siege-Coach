@@ -15,8 +15,9 @@ The distinction these tests encode:
 
   ROUND-scoped column   constant across every row of one round -- map_id, mapname_raw, gamemode,
                         platform, dateid, objectivelocation, winrole, endroundreason.
-  PLAYER-scoped column  varies from player to player inside one round -- role, team, operator_id,
-                        clearancelevel, skillrank, the weapon columns, nbkills, isdead.
+  PLAYER-scoped column  varies from player to player inside one round -- role, team, haswon,
+                        operator_id/operator_raw, clearancelevel, skillrank, the weapon/sight/
+                        grip/underbarrel/barrel/gadget columns, nbkills, isdead.
 
 Verified empirically against the real DB over a 20,000-round sample: skillrank varied within
 19,425 of those rounds and clearancelevel within 19,999, while platform, gamemode, map_id,
@@ -45,9 +46,14 @@ SUM_TOLERANCE = 0.5
 # Columns that vary player-to-player within a round, EXCLUDING `role`. `role` is excluded on
 # purpose: for a by-side win rate it is the split key, not a subpopulation filter, so treating it
 # as one would make every by-side case skip these checks.
+#
+# Kept deliberately in step with the other two places this classification is written down --
+# `docs/schema.md`'s "round-scoped vs player-scoped" table and `STATIC_SCHEMA_FALLBACK` in
+# `siege_coach_backend/data/schema_context.py`. If you add a column here, add it there too.
 PLAYER_SCOPED_FILTER_COLUMNS = (
     "skillrank",
     "clearancelevel",
+    "haswon",
     "operator_id",
     "operator_raw",
     "nbkills",
@@ -55,16 +61,58 @@ PLAYER_SCOPED_FILTER_COLUMNS = (
     "team",
     "primaryweapon",
     "primaryweapontype",
+    "primarysight",
+    "primarygrip",
+    "primaryunderbarrel",
+    "primarybarrel",
     "secondaryweapon",
     "secondaryweapontype",
+    "secondarysight",
+    "secondarygrip",
+    "secondaryunderbarrel",
+    "secondarybarrel",
     "secondarygadget",
+)
+
+# Columns constant across every row of one round, so safe to filter on inside a dedup CTE.
+ROUND_SCOPED_COLUMNS = (
+    "matchid",
+    "roundnumber",
+    "map_id",
+    "mapname_raw",
+    "gamemode",
+    "platform",
+    "dateid",
+    "objectivelocation",
+    "winrole",
+    "endroundreason",
 )
 
 SIDES = ("Attacker", "Defender")
 
+# Subset used to decide whether a case's POPULATION is narrowed to a subgroup of players.
+# `haswon` is excluded for the same reason `role` is: in a by-side win rate both are intrinsic to
+# expressing the metric (which side, and did it win) rather than restricting who is counted. The
+# full tuple above is still what the dedup-CTE leak check uses, since a `haswon` predicate inside a
+# round-dedup CTE genuinely does change which rounds qualify.
+SUBPOPULATION_FILTER_COLUMNS = tuple(
+    c for c in PLAYER_SCOPED_FILTER_COLUMNS if c != "haswon"
+)
+
+# A question asking for the win rate OF A SIDE, as opposed to of an operator/weapon/rank.
+SIDE_WORD_RE = re.compile(r"\b(attacker|attackers|defender|defenders|attack|defence|defense)\b", re.I)
+WIN_RATE_RE = re.compile(r"win rate|winrate|win percentage|resulted in wins", re.I)
+
 
 def _mentions_player_scoped_column(sql: str) -> list:
+    """Any player-scoped column, `haswon` included -- used for the dedup-CTE leak check."""
     return [c for c in PLAYER_SCOPED_FILTER_COLUMNS if re.search(rf"\b{c}\b", sql, re.I)]
+
+
+def _mentions_subpopulation_filter(sql: str) -> list:
+    """Player-scoped columns that narrow WHO is counted, excluding `haswon` -- used to classify a
+    case as subpopulation-scoped vs round-scoped."""
+    return [c for c in SUBPOPULATION_FILTER_COLUMNS if re.search(rf"\b{c}\b", sql, re.I)]
 
 
 def _cte_bodies(sql: str) -> list:
@@ -103,8 +151,28 @@ def _numeric_values(row: dict) -> list:
     return out
 
 
+def _is_round_scoped_side_win_rate(case: dict) -> bool:
+    """A win rate OF A SIDE whose filters are all round-scoped, so it must be computed at round
+    grain. Identified from the question (a side word plus win-rate phrasing) rather than from the
+    SQL's shape, since the SQL's shape is exactly what the invariant below asserts -- keying off it
+    would make the test circular and vacuous."""
+    sql = case.get("expected_sql")
+    if not sql:
+        return False
+    question = case["question"]
+    if not (SIDE_WORD_RE.search(question) and WIN_RATE_RE.search(question)):
+        return False
+    # An operator/weapon/rank-scoped win rate is player-row grain even if it says "defender".
+    return not _mentions_subpopulation_filter(sql)
+
+
 def _side_pair(case: dict):
-    """If the case's expected answer is one row per side, return (attacker_pct, defender_pct)."""
+    """If the case's expected answer is one row per side, return (attacker_pct, defender_pct).
+
+    Deliberately strict -- exactly 2 rows, exactly one Attacker/Defender label per row, exactly one
+    numeric per row. It returns None rather than guessing on anything else, so a case whose shape
+    changes drops out of the sum invariants instead of being silently mis-measured. The
+    non-vacuity tests below name the cases that must stay in, so a silent drop-out fails loudly."""
     rows = case.get("expected_answer")
     if not isinstance(rows, list) or len(rows) != 2:
         return None
@@ -204,42 +272,75 @@ def test_side_pair_cases_exist():
     )
 
 
+# The rank-filtered side-pair cases. Named explicitly so that a case silently dropping out of
+# `_side_pair` classification -- e.g. someone adds a column and the shape check stops matching --
+# fails loudly instead of quietly reducing coverage to nothing.
+EXPECTED_PLAYER_SCOPED_SIDE_PAIRS = {
+    "clubhouse_gold_winrate_by_role",
+    "map_bank_winrate_by_role_platinum",
+}
+
+# The side win rates that must be computed at round grain. Same reasoning: pinned by name so
+# coverage loss is a failure, not a silent skip.
+EXPECTED_ROUND_SCOPED_SIDE_WIN_RATES = {
+    "overall_attacker_winpct",
+    "map_highest_attacker_winrate",
+    "hostage_defender_winrate",
+    "border_defender_winrate",
+    "map_compare_bank_chalet_attacker_winrate",
+}
+
+
 def test_player_scoped_side_pair_invariant_is_not_vacuous():
-    """The subpopulation tripwire must actually cover something -- it is the one that would have
-    caught fix round 1 re-seeding the rank-filtered cases to total 100%."""
-    covered = [c["id"] for c in SIDE_PAIR_CASES
-               if _mentions_player_scoped_column(c.get("expected_sql", ""))]
-    assert covered, (
-        "no player-scoped side-pair case left to check -- if the rank-filtered cases were "
-        "removed or re-seeded to round grain, that is the regression this file exists to catch"
+    """The subpopulation tripwire must cover exactly the known rank-filtered pairs -- it is the one
+    that would have caught fix round 1 re-seeding them to total 100%."""
+    covered = {c["id"] for c in SIDE_PAIR_CASES
+               if _mentions_subpopulation_filter(c.get("expected_sql", ""))}
+    assert covered == EXPECTED_PLAYER_SCOPED_SIDE_PAIRS, (
+        f"player-scoped side-pair coverage changed: expected "
+        f"{sorted(EXPECTED_PLAYER_SCOPED_SIDE_PAIRS)}, got {sorted(covered)}. "
+        "If a case was intentionally added or removed, update the constant; if it dropped out of "
+        "_side_pair classification unintentionally, that is the coverage loss this guards."
     )
 
 
-def test_round_scoped_side_pair_coverage_gap_is_visible():
-    """KNOWN GAP, deliberately surfaced rather than left as a silent empty-parametrize skip.
-
-    `test_round_scoped_side_pair_totals_100` is the tripwire for the ORIGINAL #151 bug (side win
-    rates totalling ~102%). It currently parametrizes over zero cases, because every two-sided
-    case in the suite is rank-filtered: the eval set has no attacker-vs-defender case whose
-    filters are all round-scoped (e.g. a map-only or mode-only split). So that invariant cannot
-    fire today.
-
-    Adding such a case would close the gap, but it changes the suite's denominator, so it needs
-    sign-off rather than being slipped in here. This test documents the gap and flips to a failure
-    the moment one is added -- at which point delete it and let the real invariant do the work."""
-    round_scoped = [c["id"] for c in SIDE_PAIR_CASES
-                    if not _mentions_player_scoped_column(c.get("expected_sql", ""))]
-    assert not round_scoped, (
-        f"round-scoped side-pair case(s) now exist: {round_scoped}. "
-        "test_round_scoped_side_pair_totals_100 is live -- delete this placeholder test."
+def test_round_scoped_side_win_rate_invariant_is_not_vacuous():
+    covered = {c["id"] for c in CASES if _is_round_scoped_side_win_rate(c)}
+    assert covered == EXPECTED_ROUND_SCOPED_SIDE_WIN_RATES, (
+        f"round-scoped side win-rate coverage changed: expected "
+        f"{sorted(EXPECTED_ROUND_SCOPED_SIDE_WIN_RATES)}, got {sorted(covered)}"
     )
 
 
 @pytest.mark.parametrize(
     "case",
-    [c for c in SIDE_PAIR_CASES if not _mentions_player_scoped_column(c.get("expected_sql", ""))],
+    [c for c in CASES if _is_round_scoped_side_win_rate(c)],
+    ids=[c["id"] for c in CASES if _is_round_scoped_side_win_rate(c)],
+)
+def test_round_scoped_side_win_rate_deduplicates_to_round_grain(case):
+    """The live tripwire for the ORIGINAL #151 bug.
+
+    The sum invariant below can only fire on a case that returns one row per side, and every
+    two-sided case in the suite is rank-filtered -- so it covers nothing. This is the structural
+    equivalent and it covers five cases: a side's win rate under round-scoped filters MUST
+    deduplicate to one row per round before aggregating, because player-rows per round are uneven
+    between the sides. Computing it with a plain player-row COUNT(*) denominator is precisely the
+    bug (Clubhouse attack + defence totalled 101.92%)."""
+    bodies = _round_dedup_bodies(case["expected_sql"])
+    assert bodies, (
+        f"case {case['id']!r} is a side win rate with only round-scoped filters, so its "
+        f"expected_sql must deduplicate to one row per round (a CTE selecting DISTINCT over "
+        f"matchid + roundnumber) before aggregating. Without it the denominator counts "
+        f"player-rounds, which weights each round by recorded headcount and inflates every "
+        f"side's win rate -- the original issue #151 bug.\nexpected_sql: {case['expected_sql']}"
+    )
+
+
+@pytest.mark.parametrize(
+    "case",
+    [c for c in SIDE_PAIR_CASES if not _mentions_subpopulation_filter(c.get("expected_sql", ""))],
     ids=[c["id"] for c in SIDE_PAIR_CASES
-         if not _mentions_player_scoped_column(c.get("expected_sql", ""))],
+         if not _mentions_subpopulation_filter(c.get("expected_sql", ""))],
 )
 def test_round_scoped_side_pair_totals_100(case):
     """The original #151 bug: a side win rate under round-scoped filters only IS a partition of
@@ -257,9 +358,9 @@ def test_round_scoped_side_pair_totals_100(case):
 
 @pytest.mark.parametrize(
     "case",
-    [c for c in SIDE_PAIR_CASES if _mentions_player_scoped_column(c.get("expected_sql", ""))],
+    [c for c in SIDE_PAIR_CASES if _mentions_subpopulation_filter(c.get("expected_sql", ""))],
     ids=[c["id"] for c in SIDE_PAIR_CASES
-         if _mentions_player_scoped_column(c.get("expected_sql", ""))],
+         if _mentions_subpopulation_filter(c.get("expected_sql", ""))],
 )
 def test_player_scoped_side_pair_documents_that_it_need_not_total_100(case):
     """The claim that started the whole error chain lived in a `notes` field: "win_rate_pct should
@@ -269,7 +370,7 @@ def test_player_scoped_side_pair_documents_that_it_need_not_total_100(case):
     notes = (case.get("notes") or "").lower()
     assert "not expected to sum" in notes or "not expected to total" in notes, (
         f"case {case['id']!r} filters on a player-scoped column "
-        f"{_mentions_player_scoped_column(case['expected_sql'])}, which selects a subpopulation "
+        f"{_mentions_subpopulation_filter(case['expected_sql'])}, which selects a subpopulation "
         f"rather than partitioning each round. Its notes must state that the two roles are NOT "
         f"expected to sum to ~100%, so the total is not mistaken for a bug."
     )
