@@ -1,5 +1,56 @@
 # Changelog
 
+## v3.42 — Bug Bash Epic Closed: Win-Rate Grain Fix, Narration Backstop Compound-Word Gap (Issues #148, #151, #156)
+**Historical eval 51/51 (100%), 522 pytest (up from 519 on the branch tip — +3 from an
+independently merged prompt-caching PR picked up by the same `git pull`), 1 skipped. Live smoke
+and API eval NOT re-run this version — neither suite's surface (`router.py`'s live-player path,
+`server.py`'s endpoints) was touched by this version's changes.**
+
+### What shipped
+Closes epic #148 (Bug Bash — 2026-07-27): all 3 sub-issues now resolved (#149 in v3.41, #150 in
+v3.40, #151 here).
+
+- **#151 — Clubhouse attack + defense win rates summed to ~101.9%, not ~100%.** Root cause:
+  `round_performance` is per-player-round grain, and player-row counts per round vary
+  independently between the two sides (disconnects/missing rows), so a side's win rate computed
+  as `SUM(haswon)/COUNT(*)` behind `WHERE role = ...` weights each round by how many players
+  happened to be recorded on that side. Confirmed against the real DB: player-row grain gave
+  51.25%/50.67% (101.92% sum); deduplicating to one row per round via
+  `DISTINCT matchid, roundnumber, winrole` gave 50.28%/49.72% (100.00%).
+  - Split the single `win_rate_calculation` RAG chunk (`scripts/embed_schema.py`,
+    `schema_context.py`'s `STATIC_SCHEMA_FALLBACK`) into two: player-row grain (win rates about
+    or restricted to a player-scoped column — role, operator, weapon, skillrank,
+    clearancelevel) vs. round-grain dedup (a side's win rate under purely round-scoped filters —
+    map, gamemode, platform, date).
+  - **Scope correction found during the fix's own code review**: a rank/operator filter (e.g.
+    "Gold defender win rate") must stay OUTSIDE the round-dedup CTE. Verified against the real
+    DB — Clubhouse at Gold rank gives 53.06%/52.64% (105.70% sum), which is *correct*, not a
+    bug: a rank filter selects a subpopulation (not a two-sided partition of a fixed round set),
+    and Gold players legitimately beat the population average on both sides. Putting `skillrank`
+    inside the dedup CTE would have silently redefined the metric to "share of rounds won by
+    defenders among rounds containing at least one Gold player."
+  - `top_k` raised 4→5 to restore retrieval headroom lost when the chunk split took `CHUNKS`
+    from 10 to 11 entries — two retrieval regressions were measured and fixed at exactly this
+    value (see code comment in `schema_context.py`).
+  - 8 stale eval cases re-seeded; `docs/schema.md` updated to match; new
+    `tests/eval/test_cases_integrity.py` added as a permanent cross-case invariant check (issue
+    #160 filed separately to generalize this beyond win-rate cases).
+- **#156 — narration's season-mention backstop still false-triggered on "off-season"** (residual
+  gap from #150's v3.40 fix: `\bseasons?\b` matches inside hyphenated compounds because a hyphen
+  is a non-word character, same as a space). Fixed with an asymmetric negative-lookbehind
+  (`(?<!-)\bseasons?\b`) — deliberately guards only the leading side, so
+  off-season/pre-season/post-season/mid-season are preserved while the trailing compound
+  "season-long" still trips the backstop, since that one does reference a season.
+
+### Process notes
+The #151 investigation is this project's third case (after v3.36 and v3.41) of a filed issue's
+assumed root cause turning out wrong on direct DB investigation — the bug bash's own severity
+rationale for #151 guessed "could be explained by draws/`endroundreason` edge cases," but the
+data was clean; the defect was in the RAG guidance's grain instructions, not the data or the
+generated SQL's logic. The scope correction (skillrank must stay outside the dedup CTE) was
+caught by a code review pass before merge, not by the eval suite — worth remembering that
+eval cases only catch regressions in scenarios they already cover.
+
 ## v3.41 — Purge Legacy r6data Replay Data, Remove Dead Derivation Code (Issue #149 follow-up)
 **352 pytest (down from 377 -- 25 tests intentionally removed with the dead code they covered),
 91 vitest unchanged. Live smoke eval NOT re-run this version: Siege Coach's own Anthropic API
