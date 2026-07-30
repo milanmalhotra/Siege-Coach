@@ -32,7 +32,8 @@ _client = None
 # handlers in a threadpool, so concurrent ask_model() calls are possible. Only successful
 # calls are counted -- a call that raises never produced a usage block to read.
 _usage_lock = threading.Lock()
-_usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
+_usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0,
+          "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
 
 
 def _get_client():
@@ -48,14 +49,18 @@ def _get_client():
 
 def get_usage() -> dict:
     """Returns a copy of the process-lifetime counters:
-    {"calls", "input_tokens", "output_tokens"}."""
+    {"calls", "input_tokens", "output_tokens",
+     "cache_creation_input_tokens", "cache_read_input_tokens"}.
+    The cache_* fields are 0 for calls that never set cache_system=True; a nonzero
+    cache_read_input_tokens is the signal that caching is actually paying off."""
     with _usage_lock:
         return dict(_usage)
 
 
 def reset_usage() -> None:
     with _usage_lock:
-        _usage.update(calls=0, input_tokens=0, output_tokens=0)
+        _usage.update(calls=0, input_tokens=0, output_tokens=0,
+                       cache_creation_input_tokens=0, cache_read_input_tokens=0)
 
 
 def _record_usage(response) -> None:
@@ -64,16 +69,29 @@ def _record_usage(response) -> None:
         _usage["calls"] += 1
         _usage["input_tokens"] += getattr(usage, "input_tokens", 0) or 0
         _usage["output_tokens"] += getattr(usage, "output_tokens", 0) or 0
+        _usage["cache_creation_input_tokens"] += getattr(usage, "cache_creation_input_tokens", 0) or 0
+        _usage["cache_read_input_tokens"] += getattr(usage, "cache_read_input_tokens", 0) or 0
 
 
 def ask_model(prompt: str, system: Optional[str] = None, model: Optional[str] = None,
-              temperature: float = 0.0) -> str:
-    """Send a prompt and return the text response. model=None uses DEFAULT_MODEL."""
+              temperature: float = 0.0, cache_system: bool = False) -> str:
+    """Send a prompt and return the text response. model=None uses DEFAULT_MODEL.
+
+    cache_system=True marks the system prompt with an ephemeral cache_control breakpoint,
+    so the Anthropic API caches it (~90% cheaper on a hit) instead of reprocessing it every
+    call. Only worth setting on call sites whose system prompt is identical across calls --
+    if it's built dynamically (e.g. with interpolated per-call content), caching it just pays
+    the ~25% write premium on every call for a cache that never hits.
+    """
     messages = [{"role": "user", "content": prompt}]
     kwargs = {"model": model or DEFAULT_MODEL, "max_tokens": 2048,
               "temperature": temperature, "messages": messages}
     if system:
-        kwargs["system"] = system
+        if cache_system:
+            kwargs["system"] = [{"type": "text", "text": system,
+                                  "cache_control": {"type": "ephemeral"}}]
+        else:
+            kwargs["system"] = system
     response = _get_client().messages.create(**kwargs)
     _record_usage(response)
     return response.content[0].text
