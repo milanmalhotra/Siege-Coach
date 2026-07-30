@@ -72,7 +72,7 @@
         "win_rate_pct": "52.64"
       }
     ],
-    "notes": "Multi-join + conditional aggregation; win_rate_pct should sum to ~100 across the two roles"
+    "notes": "Multi-join + conditional aggregation. skillrank is a PLAYER-scoped column, so this is player-row grain (plain COUNT(*) denominator) -- NOT the round-grain dedup used for a side's win rate under round-scoped filters only. A rank filter selects a subpopulation of players, not a partition of each round: most filtered rounds contain players of that rank on only one of the two sides. The two roles are therefore NOT expected to sum to ~100%; the excess measures how much players at this rank outperform the overall average on both sides. Do not 'fix' this by moving the rank filter into a dedup CTE -- that answers a different question (issue #151, fix round 2)."
   },
   {
     "id": "op_count_defenders",
@@ -209,10 +209,10 @@
     "id": "overall_attacker_winpct",
     "question": "What percentage of attacker rounds in the dataset resulted in wins?",
     "difficulty": "medium",
-    "expected_sql": "SELECT ROUND(100.0 * SUM(CASE WHEN haswon THEN 1 ELSE 0 END) / COUNT(*), 2) AS win_pct FROM round_performance WHERE role = 'Attacker'",
+    "expected_sql": "WITH rounds AS ( SELECT DISTINCT matchid, roundnumber, winrole FROM round_performance) SELECT ROUND(100.0 * SUM(CASE WHEN winrole = 'Attacker' THEN 1 ELSE 0 END) / COUNT(*), 2) AS win_pct FROM rounds",
     "expected_answer": [
       {
-        "win_pct": "50.66"
+        "win_pct": "49.66"
       }
     ],
     "notes": "Single-table aggregation with conditional; no join needed"
@@ -258,17 +258,17 @@
         "win_rate_pct": "57.47"
       }
     ],
-    "notes": "Same pattern as clubhouse_gold_winrate_by_role but different map and rank"
+    "notes": "Same pattern as clubhouse_gold_winrate_by_role but different map and rank. skillrank is a PLAYER-scoped column, so this is player-row grain (plain COUNT(*) denominator) -- NOT the round-grain dedup used for a side's win rate under round-scoped filters only. A rank filter selects a subpopulation of players, not a partition of each round: most filtered rounds contain players of that rank on only one of the two sides. The two roles are therefore NOT expected to sum to ~100%; the excess measures how much players at this rank outperform the overall average on both sides. Do not 'fix' this by moving the rank filter into a dedup CTE -- that answers a different question (issue #151, fix round 2)."
   },
   {
     "id": "map_highest_attacker_winrate",
     "question": "Which map had the highest attacker win rate?",
     "difficulty": "hard",
-    "expected_sql": "SELECT m.name, ROUND(100.0 * SUM(CASE WHEN rp.haswon THEN 1 ELSE 0 END) / COUNT(*), 2) AS win_rate FROM round_performance rp JOIN maps m ON rp.map_id = m.id WHERE rp.role = 'Attacker' GROUP BY m.name ORDER BY win_rate DESC LIMIT 1",
+    "expected_sql": "WITH rounds AS ( SELECT DISTINCT m.name, rp.matchid, rp.roundnumber, rp.winrole FROM round_performance rp JOIN maps m ON rp.map_id = m.id) SELECT name, ROUND(100.0 * SUM(CASE WHEN winrole = 'Attacker' THEN 1 ELSE 0 END) / COUNT(*), 2) AS win_rate FROM rounds GROUP BY name ORDER BY win_rate DESC LIMIT 1",
     "expected_answer": [
       {
         "name": "Favela",
-        "win_rate": "54.65"
+        "win_rate": "53.59"
       }
     ],
     "notes": "Aggregation across all maps to find the extreme value"
@@ -446,10 +446,10 @@
     "id": "hostage_defender_winrate",
     "question": "What is the defender win rate in Hostage mode?",
     "difficulty": "medium",
-    "expected_sql": "SELECT ROUND(100.0 * SUM(CASE WHEN haswon THEN 1 ELSE 0 END) / COUNT(*), 2) AS win_rate_pct FROM round_performance WHERE gamemode = 'HOSTAGE' AND role = 'Defender'",
+    "expected_sql": "WITH rounds AS ( SELECT DISTINCT matchid, roundnumber, winrole FROM round_performance WHERE gamemode = 'HOSTAGE') SELECT ROUND(100.0 * SUM(CASE WHEN winrole = 'Defender' THEN 1 ELSE 0 END) / COUNT(*), 2) AS win_rate_pct FROM rounds",
     "expected_answer": [
       {
-        "win_rate_pct": "55.41"
+        "win_rate_pct": "54.30"
       }
     ],
     "notes": "Gamemode + role filter combined, single table"
@@ -487,10 +487,10 @@
     "id": "border_defender_winrate",
     "question": "What is the defender win rate on Border?",
     "difficulty": "hard",
-    "expected_sql": "SELECT ROUND(100.0 * SUM(CASE WHEN haswon THEN 1 ELSE 0 END) / COUNT(*), 2) AS win_rate_pct FROM round_performance rp JOIN maps m ON rp.map_id = m.id WHERE m.safename = 'border' AND rp.role = 'Defender'",
+    "expected_sql": "WITH rounds AS ( SELECT DISTINCT rp.matchid, rp.roundnumber, rp.winrole FROM round_performance rp JOIN maps m ON rp.map_id = m.id WHERE m.safename = 'border') SELECT ROUND(100.0 * SUM(CASE WHEN winrole = 'Defender' THEN 1 ELSE 0 END) / COUNT(*), 2) AS win_rate_pct FROM rounds",
     "expected_answer": [
       {
-        "win_rate_pct": "51.63"
+        "win_rate_pct": "50.60"
       }
     ],
     "notes": "Same win-rate pattern as clubhouse/bank cases but a new map, for coverage breadth"
@@ -558,16 +558,16 @@
     "id": "map_compare_bank_chalet_attacker_winrate",
     "question": "Which map has a higher attacker win rate, Bank or Chalet?",
     "difficulty": "medium",
-    "expected_sql": "SELECT m.name AS map, ROUND(100.0 * SUM(CASE WHEN rp.haswon THEN 1 ELSE 0 END) / COUNT(*), 2) AS attacker_win_rate_pct FROM round_performance rp JOIN maps m ON rp.map_id = m.id WHERE rp.role = 'Attacker' AND m.name IN ('Bank', 'Chalet') GROUP BY m.name ORDER BY m.name",
+    "expected_sql": "WITH rounds AS ( SELECT DISTINCT m.name, rp.matchid, rp.roundnumber, rp.winrole FROM round_performance rp JOIN maps m ON rp.map_id = m.id WHERE m.safename IN ('bank', 'chalet')) SELECT name AS map, ROUND(100.0 * SUM(CASE WHEN winrole = 'Attacker' THEN 1 ELSE 0 END) / COUNT(*), 2) AS attacker_win_rate_pct FROM rounds GROUP BY name ORDER BY name",
     "notes": "Two-map comparison with a role filter",
     "expected_answer": [
       {
         "map": "Bank",
-        "attacker_win_rate_pct": "48.16"
+        "attacker_win_rate_pct": "47.16"
       },
       {
         "map": "Chalet",
-        "attacker_win_rate_pct": "54.30"
+        "attacker_win_rate_pct": "53.23"
       }
     ]
   },
@@ -588,7 +588,7 @@
     "question": "What is the defender win rate in Hostage mode at Platinum rank?",
     "difficulty": "hard",
     "expected_sql": "SELECT ROUND(100.0 * SUM(CASE WHEN rp.haswon THEN 1 ELSE 0 END) / COUNT(*), 2) AS defender_win_rate_pct FROM round_performance rp WHERE rp.role = 'Defender' AND rp.gamemode = 'HOSTAGE' AND rp.skillrank = 'Platinum'",
-    "notes": "Adds a rank filter on top of the v3.8 role/winrole trap case, re-exercising that fix on a new filter combination",
+    "notes": "Adds a rank filter on top of the v3.8 role/winrole trap case, re-exercising that fix on a new filter combination. Three chained filters (role + gamemode + skillrank). skillrank is a PLAYER-scoped column, so this is player-row grain (plain COUNT(*) denominator) -- NOT the round-grain dedup used for a side's win rate under round-scoped filters only. A rank filter selects a subpopulation of players, not a partition of each round: most filtered rounds contain players of that rank on only one of the two sides. Do not 'fix' this by moving the rank filter into a dedup CTE -- that answers a different question (issue #151, fix round 2).",
     "expected_answer": [
       {
         "defender_win_rate_pct": "58.54"
