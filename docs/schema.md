@@ -135,6 +135,45 @@ tracks which ranked CSV filenames have been ingested into `round_performance` (a
 #111) so re-running `db/load.py` or bumping `--ranked-files` skips already-loaded files instead
 of re-inserting them; it has no FK relationship to `round_performance`.
 
+### `round_performance` grain: round-scoped vs player-scoped columns
+
+`round_performance` is **one row per player per round**, so its columns divide into two kinds.
+This distinction decides the correct denominator for any win rate, and getting it wrong is a
+silent correctness bug rather than an error (issue #151).
+
+| | Columns | Behaviour |
+|---|---|---|
+| **Round-scoped** | `matchid`, `roundnumber`, `map_id`/`mapname_raw`, `gamemode`, `platform`, `dateid`, `objectivelocation`, `winrole`, `endroundreason` | Constant across every row of a round |
+| **Player-scoped** | `role`, `team`, `haswon`, `operator_id`/`operator_raw`, `skillrank`, `clearancelevel`, the weapon columns, `nbkills`, `isdead` | Vary from player to player within one round |
+
+Measured over a 20,000-round sample: `skillrank` took more than one value within 19,425 of those
+rounds and `clearancelevel` within 19,999, while `platform`, `gamemode`, `map_id`, `winrole`,
+`objectivelocation`, `dateid` and `endroundreason` varied within **0**. (`roundduration` varied
+within 2,275 — treat it as player-scoped despite being conceptually per-round.)
+
+Two consequences:
+
+1. **A side's win rate whose filters are all round-scoped** (a map, a game mode, a platform)
+   partitions the rounds into two complementary halves, so it must deduplicate to one row per
+   round — `SELECT DISTINCT matchid, roundnumber, winrole` — before aggregating. Rows per round
+   are uneven (1–5 per side, varying independently between the sides and correlated with which
+   side won), so a player-row `COUNT(*)` denominator weights each round by recorded headcount and
+   inflates **both** sides: Clubhouse attack + defence came out at 101.92% instead of 100%.
+   Attacker + defender **must** total 100% here.
+
+2. **A win rate about, or restricted to, a player-scoped column** stays at player-row grain with a
+   plain `COUNT(*)` denominator — including a by-side split filtered on `skillrank` or
+   `clearancelevel`. Such a filter selects a **subpopulation of players, not a partition of each
+   round**: 5,569 of the 23,191 Clubhouse rounds containing a Gold player had Gold players on only
+   one of the two sides. "Gold attackers" and "Gold defenders" are therefore different sets of
+   rounds, and the two sides are **not** expected to total 100% — Clubhouse at Gold is 53.06% /
+   52.64% = 105.70%, which correctly quantifies how much Gold players outperform the overall
+   average on both sides. Moving such a filter inside the dedup CTE would force the total to 100%
+   but silently redefine the metric as "rounds containing at least one Gold player on either
+   side", which answers a different question.
+
+`tests/eval/test_cases_integrity.py` enforces both rules against `eval/cases.json`.
+
 ## 2. Live API integration (Phase 3.3)
 
 Caches r6data API responses and tracks call budget against the free tier's rate limits
