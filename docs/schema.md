@@ -144,7 +144,7 @@ silent correctness bug rather than an error (issue #151).
 | | Columns | Behaviour |
 |---|---|---|
 | **Round-scoped** | `matchid`, `roundnumber`, `map_id`/`mapname_raw`, `gamemode`, `platform`, `dateid`, `objectivelocation`, `winrole`, `endroundreason` | Constant across every row of a round |
-| **Player-scoped** | `role`, `team`, `haswon`, `operator_id`/`operator_raw`, `skillrank`, `clearancelevel`, the weapon columns, `nbkills`, `isdead` | Vary from player to player within one round |
+| **Player-scoped** | `role`, `team`, `haswon`, `operator_id`/`operator_raw`, `skillrank`, `clearancelevel`, the weapon/sight/grip/underbarrel/barrel/gadget columns, `nbkills`, `isdead` | Vary from player to player within one round |
 
 Measured over a 20,000-round sample: `skillrank` took more than one value within 19,425 of those
 rounds and `clearancelevel` within 19,999, while `platform`, `gamemode`, `map_id`, `winrole`,
@@ -172,7 +172,22 @@ Two consequences:
    but silently redefine the metric as "rounds containing at least one Gold player on either
    side", which answers a different question.
 
-`tests/eval/test_cases_integrity.py` enforces both rules against `eval/cases.json`.
+A third rule follows from the same split: **to restrict rows to one side, filter on `role`, never
+on `winrole`.** `role` is the side that row's own player played; `winrole` names the round's winner
+and is identical on every row of the round, so filtering on it keeps both sides' players. Attacker
+losses are `role = 'Attacker' AND haswon = false`; `winrole = 'Defender'` is every player-row of
+every defender-won round, roughly twice as many.
+
+`tests/eval/test_cases_integrity.py` enforces these against `eval/cases.json`, though not all by
+the same mechanism:
+
+| Rule | How it is enforced | Cases covered |
+|---|---|---|
+| 1 — round-scoped side win rate must dedup to round grain | **structurally** — `expected_sql` must contain a CTE selecting `DISTINCT` over `matchid` + `roundnumber` | 5 |
+| 1 — ...and the two sides must total 100% | by **sum**, but currently covers **0 cases**: the suite has no two-sided case whose filters are all round-scoped, so this one cannot fire until such a case is added | 0 |
+| 2 — player-scoped filter stays at player-row grain | **structurally** — no player-scoped column may appear inside a round-dedup CTE — plus a requirement that such cases' `notes` state they are not expected to total 100% | 46 / 2 |
+
+Rule 3 is guidance only; nothing in `cases.json` currently asserts it.
 
 ## 2. Live API integration (Phase 3.3)
 

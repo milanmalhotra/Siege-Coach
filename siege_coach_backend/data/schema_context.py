@@ -73,10 +73,19 @@ round_performance  (one row = one player in one round, Season 5 ranked)
 * skillrank values: Copper, Bronze, Silver, Gold, Platinum, Diamond
 * haswon is always equal to (role = winrole). role is the side this row's player played;
   winrole is the side that WON that round (repeated on every player-row of the round).
-* PLAYER-scoped columns vary from player to player inside one round: role, team, operator_id,
-  the weapon columns, nbkills, isdead, clearancelevel, skillrank. ROUND-scoped columns are
-  constant across a round: map_id/mapname_raw, gamemode, platform, dateid, objectivelocation,
-  winrole, endroundreason.
+* PLAYER-scoped columns vary from player to player inside one round: role, team, haswon,
+  operator_id/operator_raw, the weapon/sight/grip/barrel columns, nbkills, isdead,
+  clearancelevel, skillrank. ROUND-scoped columns are constant across a round:
+  map_id/mapname_raw, gamemode, platform, dateid, objectivelocation, winrole, endroundreason.
+* To select ONE side's PLAYER-ROWS -- for row counts, breakdowns by another column, or a metric
+  already at player-row grain -- filter on role, the side that row's own player played. Do NOT
+  use winrole to select a side: winrole names the round's winner and is identical on every row of
+  the round, so it keeps both sides' players and roughly doubles the rows. Combine role with
+  haswon for that side's wins or losses (role = 'Attacker' AND haswon = false is where attackers
+  lost, whereas winrole = 'Defender' is every player-row of every defender-won round). This does
+  not override the grain rules below: a SIDE's win rate under round-scoped filters is not computed
+  by selecting one side's rows at all -- it deduplicates to one row per round and reads winrole as
+  that round's winner.
 * Win rate ABOUT or RESTRICTED TO a player-scoped column uses player-row grain, i.e. a plain
   COUNT(*) denominator:
       ROUND(100.0 * SUM(CASE WHEN haswon THEN 1 ELSE 0 END) / COUNT(*), 2)

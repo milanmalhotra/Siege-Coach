@@ -588,7 +588,7 @@
     "question": "What is the defender win rate in Hostage mode at Platinum rank?",
     "difficulty": "hard",
     "expected_sql": "SELECT ROUND(100.0 * SUM(CASE WHEN rp.haswon THEN 1 ELSE 0 END) / COUNT(*), 2) AS defender_win_rate_pct FROM round_performance rp WHERE rp.role = 'Defender' AND rp.gamemode = 'HOSTAGE' AND rp.skillrank = 'Platinum'",
-    "notes": "Three chained filters (role + gamemode + skillrank). skillrank is a PLAYER-scoped column, so this is player-row grain (plain COUNT(*) denominator) -- NOT the round-grain dedup used for a side's win rate under round-scoped filters only. A rank filter selects a subpopulation of players, not a partition of each round: most filtered rounds contain players of that rank on only one of the two sides. The two roles are therefore NOT expected to sum to ~100%; the excess measures how much players at this rank outperform the overall average on both sides. Do not 'fix' this by moving the rank filter into a dedup CTE -- that answers a different question (issue #151, fix round 2).",
+    "notes": "Adds a rank filter on top of the v3.8 role/winrole trap case, re-exercising that fix on a new filter combination. Three chained filters (role + gamemode + skillrank). skillrank is a PLAYER-scoped column, so this is player-row grain (plain COUNT(*) denominator) -- NOT the round-grain dedup used for a side's win rate under round-scoped filters only. A rank filter selects a subpopulation of players, not a partition of each round: most filtered rounds contain players of that rank on only one of the two sides. Do not 'fix' this by moving the rank filter into a dedup CTE -- that answers a different question (issue #151, fix round 2).",
     "expected_answer": [
       {
         "defender_win_rate_pct": "58.54"
