@@ -147,7 +147,7 @@ def classify_intent(question: str) -> dict:
     glitch degrades to the existing, well-tested SQL path rather than crashing.
     """
     try:
-        raw = ask_model(question, system=CLASSIFY_SYSTEM_PROMPT)
+        raw = ask_model(question, system=CLASSIFY_SYSTEM_PROMPT, cache_system=True)
         result = _extract_json(raw)
         if not isinstance(result, dict):
             raise ValueError(f"expected a JSON object, got {type(result).__name__}")
