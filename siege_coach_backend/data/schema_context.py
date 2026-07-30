@@ -87,6 +87,12 @@ round_performance  (one row = one player in one round, Season 5 ranked)
                    / COUNT(*), 2) AS attacker_win_rate_pct
       FROM rounds
   Never mix the grains -- a winrole numerator over a player-row COUNT(*) denominator exceeds 100%.
+  Apply the round dedup only to a side's win rate, not to operator/weapon win rates and not to
+  plain row counts (e.g. the most common endroundreason), which are not win rates at all.
+* Filter and match on the safename columns (operators.safename, maps.safename), never on the
+  display name columns -- display names contain spaces and non-ASCII characters that a
+  hand-written literal will silently fail to match (maps.name is 'Clubhouse', not 'Club House';
+  operators.name is 'Jager' with an umlaut).
 """.strip()
 
 
