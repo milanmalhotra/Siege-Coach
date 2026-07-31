@@ -187,7 +187,7 @@ SCENARIOS = {
 
 
 def main():
-    cases = json.loads(CASES_PATH.read_text())
+    cases = json.loads(CASES_PATH.read_text(encoding="utf-8"))
     results = []
     for case in cases:
         print(f"  [{case['id']}] ({case['scenario']})...", end=" ", flush=True)
@@ -208,7 +208,8 @@ def main():
     RESULTS_DIR.mkdir(exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     out_path = RESULTS_DIR / f"api_eval_{ts}.json"
-    out_path.write_text(json.dumps({"score": score, "cases": results}, indent=2, default=str))
+    out_path.write_text(json.dumps({"score": score, "cases": results}, indent=2, default=str),
+                        encoding="utf-8")
     print(f"Results saved to {out_path}")
 
 

@@ -181,7 +181,7 @@ def metrics_sane(rows: List[Dict], metrics: List[str]) -> bool:
 
 def seed_expected_answers():
     """Run expected_sql for every case and write the results back into cases.json."""
-    cases = json.loads(CASES_PATH.read_text())
+    cases = json.loads(CASES_PATH.read_text(encoding="utf-8"))
     updated = 0
     for case in cases:
         sql = case.get("expected_sql")
@@ -195,7 +195,9 @@ def seed_expected_answers():
         except Exception as e:
             print(f"  [{case['id']}] ERROR: {e}")
 
-    CASES_PATH.write_text(json.dumps(cases, indent=2, default=str))
+    # encoding matters on Windows: without it, read/write default to the locale codepage
+    # (cp1252), which mojibakes any literal UTF-8 in the file on every seed round-trip.
+    CASES_PATH.write_text(json.dumps(cases, indent=2, default=str), encoding="utf-8")
     print(f"\nSeeded {updated}/{len(cases)} cases into {CASES_PATH}")
 
 
@@ -208,7 +210,7 @@ def run_eval():
         print("Make sure siege_coach_backend/dispatch.py is implemented and dependencies are installed.")
         sys.exit(1)
 
-    cases = json.loads(CASES_PATH.read_text())
+    cases = json.loads(CASES_PATH.read_text(encoding="utf-8"))
     results = []
     passed = 0
 
@@ -276,7 +278,8 @@ def run_eval():
     RESULTS_DIR.mkdir(exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     out_path = RESULTS_DIR / f"eval_{ts}.json"
-    out_path.write_text(json.dumps({"score": score, "cases": results}, indent=2, default=str))
+    out_path.write_text(json.dumps({"score": score, "cases": results}, indent=2, default=str),
+                        encoding="utf-8")
     print(f"Results saved to {out_path}")
 
 
