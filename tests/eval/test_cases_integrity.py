@@ -480,3 +480,99 @@ def test_percentage_check_ignores_non_rate_columns():
 def test_negative_value_detected():
     bad = [{"id": "synthetic", "expected_answer": [{"count": -1}]}]
     assert negative_value_violations(bad) == [("synthetic", "count", -1.0)]
+
+
+# ------------------------------------------------------- cross-case consistency (#160)
+
+# Ground-truth values are stored rounded to 2dp, so a true >= can present as < by one ulp of
+# that rounding.
+ROUNDING_EPSILON = 0.01
+
+# (lhs_id, lhs_col, rhs_id, rhs_col, why). Semantics: every numeric lhs_col value in the lhs
+# case must be >= every numeric rhs_col value in the rhs case, within ROUNDING_EPSILON.
+# The #151/#160 lesson applies here too: only relate cases computed over the SAME population
+# at the SAME grain -- all cases below are round-scoped attacker win rates.
+CROSS_CASE_GE_RELATIONS = [
+    (
+        "map_highest_attacker_winrate", "win_rate",
+        "map_compare_bank_chalet_attacker_winrate", "attacker_win_rate_pct",
+        "the highest attacker win rate across all maps cannot be below any named map's",
+    ),
+    (
+        "map_highest_attacker_winrate", "win_rate",
+        "overall_attacker_winpct", "win_pct",
+        "the overall rate is a weighted average over maps, so it cannot exceed the maximum",
+    ),
+]
+
+
+def _case_by_id(cases, case_id):
+    for case in cases:
+        if case.get("id") == case_id:
+            return case
+    return None
+
+
+def relation_violations(cases, relations):
+    """(lhs_id, lhs_value, rhs_id, rhs_value, why) for every >= relation that does not hold.
+    Missing ids/columns are skipped here -- test_cross_case_relations_resolve reports those."""
+    out = []
+    for lhs_id, lhs_col, rhs_id, rhs_col, why in relations:
+        lhs_case = _case_by_id(cases, lhs_id)
+        rhs_case = _case_by_id(cases, rhs_id)
+        if lhs_case is None or rhs_case is None:
+            continue
+        lhs_vals = []
+        for row in lhs_case.get("expected_answer") or []:
+            num = _as_float(row.get(lhs_col))
+            if num is not None:
+                lhs_vals.append(num)
+        if not lhs_vals:
+            continue
+        floor = min(lhs_vals)
+        for row in rhs_case.get("expected_answer") or []:
+            rhs_val = _as_float(row.get(rhs_col))
+            # 1e-9 absorbs binary float error, e.g. 53.24 - 53.23 = 0.010000000000005116
+            if rhs_val is not None and (rhs_val - floor) > ROUNDING_EPSILON + 1e-9:
+                out.append((lhs_id, floor, rhs_id, rhs_val, why))
+    return out
+
+
+def test_cross_case_relations_resolve():
+    """Non-vacuity guard: every id and column named in the relations table must exist and
+    yield at least one numeric value, so a renamed case fails loudly instead of silently
+    dropping the relation."""
+    for lhs_id, lhs_col, rhs_id, rhs_col, _why in CROSS_CASE_GE_RELATIONS:
+        for cid, col in ((lhs_id, lhs_col), (rhs_id, rhs_col)):
+            case = _case_by_id(CASES, cid)
+            assert case is not None, f"relations table names unknown case id {cid!r}"
+            vals = [_as_float(row.get(col)) for row in case.get("expected_answer") or []]
+            assert any(v is not None for v in vals), (
+                f"case {cid!r} has no numeric value in column {col!r} -- the relation covers nothing"
+            )
+
+
+def test_no_cross_case_relation_violations():
+    violations = relation_violations(CASES, CROSS_CASE_GE_RELATIONS)
+    assert violations == [], (
+        f"cross-case ground-truth contradiction(s): {violations} -- one of the two expected "
+        "values is wrong even though each may look plausible alone (issue #160)"
+    )
+
+
+def test_relation_violation_detected():
+    cases = [
+        {"id": "highest", "expected_answer": [{"win_rate": "50.00"}]},
+        {"id": "specific", "expected_answer": [{"win_rate_pct": "60.00"}]},
+    ]
+    rels = [("highest", "win_rate", "specific", "win_rate_pct", "superlative")]
+    assert relation_violations(cases, rels) == [("highest", 50.0, "specific", 60.0, "superlative")]
+
+
+def test_relation_within_rounding_epsilon_passes():
+    cases = [
+        {"id": "highest", "expected_answer": [{"win_rate": "53.23"}]},
+        {"id": "specific", "expected_answer": [{"win_rate_pct": "53.24"}]},
+    ]
+    rels = [("highest", "win_rate", "specific", "win_rate_pct", "rounding")]
+    assert relation_violations(cases, rels) == []
