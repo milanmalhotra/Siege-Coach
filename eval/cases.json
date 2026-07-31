@@ -659,12 +659,11 @@
     "id": "endroundreason_chalet_attacker_losses",
     "question": "What's the most common reason attackers lose rounds on Chalet?",
     "difficulty": "medium",
-    "expected_sql": "SELECT rp.endroundreason, COUNT(*) AS count FROM round_performance rp JOIN maps m ON rp.map_id = m.id WHERE m.name = 'Chalet' AND rp.role = 'Attacker' AND rp.haswon = false GROUP BY rp.endroundreason ORDER BY count DESC LIMIT 1",
-    "notes": "Exercises endroundreason, a documented schema column untouched by every other case in this suite. KOST-style round-loss breakdown, a real coaching question (2026-07-24 domain/eval review, issue #98).",
+    "expected_sql": "SELECT rp.endroundreason FROM round_performance rp JOIN maps m ON rp.map_id = m.id WHERE m.name = 'Chalet' AND rp.role = 'Attacker' AND rp.haswon = false GROUP BY rp.endroundreason ORDER BY COUNT(*) DESC LIMIT 1",
+    "notes": "Exercises endroundreason, a documented schema column untouched by every other case in this suite. KOST-style round-loss breakdown, a real coaching question (2026-07-24 domain/eval review, issue #98). Scored on the reason category ONLY (issue #161): the original ground truth also asserted count 49176, which is the attacker player-row count of those rounds (~4.56 players per round across 10,779 rounds). The question never names a unit and player-rows vs rounds are both defensible, so the LLM cannot be pinned to either -- the case oscillated pass/fail across identical builds (9/11 vs 2/11). expected_sql deliberately selects only endroundreason (COUNT(*) orders but is never asserted) so --seed cannot reintroduce a count.",
     "expected_answer": [
       {
-        "endroundreason": "AttackersEliminated",
-        "count": 49176
+        "endroundreason": "AttackersEliminated"
       }
     ]
   }
