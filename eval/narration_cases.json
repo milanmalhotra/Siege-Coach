@@ -1,0 +1,322 @@
+[
+  {
+    "id": "season_history_two_seasons",
+    "question": "how did i perform in my last couple seasons?",
+    "rows": [
+      {
+        "season": 42,
+        "season_name": "System Override",
+        "matches_played": 32,
+        "matches_won": 15,
+        "matches_lost": 17,
+        "kd_ratio": 1.048
+      },
+      {
+        "season": 41,
+        "season_name": "Silent Hunt",
+        "matches_played": 80,
+        "matches_won": 44,
+        "matches_lost": 36,
+        "kd_ratio": 0.967
+      }
+    ],
+    "context_note": null,
+    "must_mention": [
+      "System Override"
+    ]
+  },
+  {
+    "id": "operator_win_rate_single_row",
+    "question": "what is my win rate on Ash?",
+    "rows": [
+      {
+        "operator": "Ash",
+        "side": "Attacker",
+        "rounds_played": 214,
+        "win_rate": 54.7,
+        "kd": 1.21
+      }
+    ],
+    "context_note": null,
+    "must_mention": [
+      "Ash"
+    ]
+  },
+  {
+    "id": "weakest_map_signal",
+    "question": "which map am I weakest on?",
+    "rows": [
+      {
+        "map": "Kafe Dostoyevsky",
+        "accuracy": 21.4,
+        "rounds": 18
+      }
+    ],
+    "context_note": "Note: this data comes from locally-ingested match replays, not the historical Season 5 ranked dataset -- it has no season concept at all. Do not reference any season number or name in your answer, even if earlier conversation turns mentioned one.",
+    "must_mention": [
+      "Kafe"
+    ]
+  },
+  {
+    "id": "match_history_three_matches",
+    "question": "how did my last 3 matches go?",
+    "rows": [
+      {
+        "map": "Chalet",
+        "mode": "Bomb",
+        "blue_score": 3,
+        "orange_score": 1,
+        "kills": 9,
+        "deaths": 5
+      },
+      {
+        "map": "Oregon",
+        "mode": "Bomb",
+        "blue_score": 2,
+        "orange_score": 3,
+        "kills": 4,
+        "deaths": 6
+      },
+      {
+        "map": "Clubhouse",
+        "mode": "Bomb",
+        "blue_score": 3,
+        "orange_score": 0,
+        "kills": 11,
+        "deaths": 2
+      }
+    ],
+    "context_note": "Note: this data comes from locally-ingested match replays, not the historical Season 5 ranked dataset -- it has no season concept at all. Do not reference any season number or name in your answer, even if earlier conversation turns mentioned one.",
+    "must_mention": []
+  },
+  {
+    "id": "gunfight_win_rate_split",
+    "question": "do I win more gunfights when I shoot first?",
+    "rows": [
+      {
+        "shot_first_win_rate": 68.2,
+        "shot_first_engagements": 44,
+        "not_shot_first_win_rate": 31.8,
+        "not_shot_first_engagements": 22
+      }
+    ],
+    "context_note": null,
+    "must_mention": []
+  },
+  {
+    "id": "subset_note_many_rows",
+    "question": "which operators do i play the most?",
+    "rows": [
+      {
+        "operator": "Op1",
+        "rounds_played": 199
+      },
+      {
+        "operator": "Op2",
+        "rounds_played": 198
+      },
+      {
+        "operator": "Op3",
+        "rounds_played": 197
+      },
+      {
+        "operator": "Op4",
+        "rounds_played": 196
+      },
+      {
+        "operator": "Op5",
+        "rounds_played": 195
+      },
+      {
+        "operator": "Op6",
+        "rounds_played": 194
+      },
+      {
+        "operator": "Op7",
+        "rounds_played": 193
+      },
+      {
+        "operator": "Op8",
+        "rounds_played": 192
+      },
+      {
+        "operator": "Op9",
+        "rounds_played": 191
+      },
+      {
+        "operator": "Op10",
+        "rounds_played": 190
+      },
+      {
+        "operator": "Op11",
+        "rounds_played": 189
+      },
+      {
+        "operator": "Op12",
+        "rounds_played": 188
+      },
+      {
+        "operator": "Op13",
+        "rounds_played": 187
+      },
+      {
+        "operator": "Op14",
+        "rounds_played": 186
+      },
+      {
+        "operator": "Op15",
+        "rounds_played": 185
+      },
+      {
+        "operator": "Op16",
+        "rounds_played": 184
+      },
+      {
+        "operator": "Op17",
+        "rounds_played": 183
+      },
+      {
+        "operator": "Op18",
+        "rounds_played": 182
+      },
+      {
+        "operator": "Op19",
+        "rounds_played": 181
+      },
+      {
+        "operator": "Op20",
+        "rounds_played": 180
+      },
+      {
+        "operator": "Op21",
+        "rounds_played": 179
+      },
+      {
+        "operator": "Op22",
+        "rounds_played": 178
+      },
+      {
+        "operator": "Op23",
+        "rounds_played": 177
+      },
+      {
+        "operator": "Op24",
+        "rounds_played": 176
+      },
+      {
+        "operator": "Op25",
+        "rounds_played": 175
+      },
+      {
+        "operator": "Op26",
+        "rounds_played": 174
+      },
+      {
+        "operator": "Op27",
+        "rounds_played": 173
+      },
+      {
+        "operator": "Op28",
+        "rounds_played": 172
+      },
+      {
+        "operator": "Op29",
+        "rounds_played": 171
+      },
+      {
+        "operator": "Op30",
+        "rounds_played": 170
+      },
+      {
+        "operator": "Op31",
+        "rounds_played": 169
+      },
+      {
+        "operator": "Op32",
+        "rounds_played": 168
+      },
+      {
+        "operator": "Op33",
+        "rounds_played": 167
+      },
+      {
+        "operator": "Op34",
+        "rounds_played": 166
+      },
+      {
+        "operator": "Op35",
+        "rounds_played": 165
+      },
+      {
+        "operator": "Op36",
+        "rounds_played": 164
+      },
+      {
+        "operator": "Op37",
+        "rounds_played": 163
+      },
+      {
+        "operator": "Op38",
+        "rounds_played": 162
+      },
+      {
+        "operator": "Op39",
+        "rounds_played": 161
+      },
+      {
+        "operator": "Op40",
+        "rounds_played": 160
+      },
+      {
+        "operator": "Op41",
+        "rounds_played": 159
+      },
+      {
+        "operator": "Op42",
+        "rounds_played": 158
+      },
+      {
+        "operator": "Op43",
+        "rounds_played": 157
+      },
+      {
+        "operator": "Op44",
+        "rounds_played": 156
+      },
+      {
+        "operator": "Op45",
+        "rounds_played": 155
+      }
+    ],
+    "context_note": null,
+    "must_mention": []
+  },
+  {
+    "id": "historical_top_maps",
+    "question": "which map has the highest attacker win rate?",
+    "rows": [
+      {
+        "map": "Bank",
+        "attacker_win_rate": 52.35,
+        "rounds": 128644
+      }
+    ],
+    "context_note": null,
+    "must_mention": [
+      "Bank"
+    ]
+  },
+  {
+    "id": "kd_two_decimals",
+    "question": "what is my overall K/D?",
+    "rows": [
+      {
+        "username": "greasyjam",
+        "kd_ratio": 1.048,
+        "matches_played": 112
+      }
+    ],
+    "context_note": null,
+    "must_mention": []
+  }
+]
