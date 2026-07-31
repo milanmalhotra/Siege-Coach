@@ -32,17 +32,51 @@ def _canonical(row: dict) -> str:
     return json.dumps(row, sort_keys=True, default=str)
 
 
+# issue #121: narration numbers must be traceable to the data the model was shown. Comma-
+# grouped alternative first so "1,234" never splits into 1 and 234; unsigned on purpose so
+# "15-17" score lines parse as {15, 17}, never {-17}.
+_NUMBER_RE = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")
+
+
+def _extract_numbers(text: str) -> List[float]:
+    return [float(tok.replace(",", "")) for tok in _NUMBER_RE.findall(text)]
+
+
+def _allowed_numbers(shown_rows: List[Dict], total_rows: int, question: str) -> set:
+    """Every number the narration may legitimately state: any numeric token in the rows the
+    model saw (including digits inside string values -- dates, season codes), any number the
+    player's own question contains, and the two row counts the prompt itself states."""
+    allowed = {float(total_rows), float(len(shown_rows))}
+    allowed.update(_extract_numbers(question))
+    allowed.update(_extract_numbers(json.dumps(shown_rows, default=str)))
+    return allowed
+
+
+def _narration_numbers_ok(narration_text: str, allowed: set) -> bool:
+    """True when every number in the narration matches an allowed value exactly or as its
+    rounding to 0-2 decimal places (the system prompt permits rounding to 2 places)."""
+    for n in _extract_numbers(narration_text):
+        if not any(
+            abs(n - v) < 1e-9 or any(abs(n - round(v, d)) < 1e-9 for d in (0, 1, 2))
+            for v in allowed
+        ):
+            return False
+    return True
+
+
 def narrate_rows(question: str, rows: List[Dict], context_note: Optional[str] = None) -> Optional[str]:
     """
     Turns already-fetched rows into a 1-3 sentence coach-voice prose answer to the question,
     using ask_model() as a phrasing step -- never a computation step. Additive: callers attach
     the result as an extra field and every consumer falls back to rendering the raw rows when
     this returns None. Never raises: empty model output, output over NARRATION_MAX_CHARS
-    (a ramble or the rows dumped back), or any exception folds into returning None, matching
-    every other LLM-calling function's contract in this codebase. At most NARRATION_MAX_ROWS
-    rows are sent to the model; the prompt states the true total so the model can mention it.
-    context_note, when given, is appended verbatim to the prompt -- used to tell the model
-    something about this data source that the rows/question alone don't convey (issue #150).
+    (a ramble or the rows dumped back), a narration number that doesn't trace back to the rows/
+    question/row-counts within rounding (issue #121), or any exception folds into returning
+    None, matching every other LLM-calling function's contract in this codebase. At most
+    NARRATION_MAX_ROWS rows are sent to the model; the prompt states the true total so the
+    model can mention it. context_note, when given, is appended verbatim to the prompt -- used
+    to tell the model something about this data source that the rows/question alone don't
+    convey (issue #150).
     """
     if not rows:
         return None
@@ -58,6 +92,12 @@ def narrate_rows(question: str, rows: List[Dict], context_note: Optional[str] = 
     try:
         narration = ask_model(prompt, system=NARRATION_SYSTEM_PROMPT, temperature=1.0).strip()
         if not narration or len(narration) > NARRATION_MAX_CHARS:
+            return None
+        if not _narration_numbers_ok(narration, _allowed_numbers(shown, len(rows), question)):
+            logger.info(
+                "narrate_rows: dropped narration containing a number not present in the "
+                "rows (issue #121 guard)"
+            )
             return None
         return narration
     except Exception:

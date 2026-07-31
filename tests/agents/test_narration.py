@@ -242,7 +242,10 @@ def test_attach_narration_still_drops_output_mentioning_seasons_plural_for_repla
 
 def test_attach_narration_logs_when_it_drops_a_season_mention(caplog):
     with patch.object(narration, "ask_model", return_value="In Season 5, you did well."):
-        result = {"source": "replay_coaching_signal", "rows": [{"map": "Kafe"}], "error": None}
+        # rounds: 5 keeps the #121 numeric guard satisfied for prose mentioning "Season 5", so
+        # this test keeps isolating the season backstop.
+        result = {"source": "replay_coaching_signal", "rows": [{"map": "Kafe", "rounds": 5}],
+                  "error": None}
         with caplog.at_level(logging.INFO):
             out = narration._attach_narration("how am I doing?", result)
 
@@ -255,7 +258,9 @@ def test_attach_narration_logs_when_it_drops_a_season_mention(caplog):
 
 def _run_attach_narration_with_prose(prose, source="replay_coaching_signal"):
     with patch.object(narration, "ask_model", return_value=prose):
-        result = {"source": source, "rows": [{"map": "Kafe"}], "error": None}
+        # rounds: 5 keeps the #121 numeric guard satisfied for prose mentioning "Season 5", so
+        # these tests keep isolating the season backstop.
+        result = {"source": source, "rows": [{"map": "Kafe", "rounds": 5}], "error": None}
         return narration._attach_narration("how am I doing?", result)
 
 
@@ -302,3 +307,93 @@ def test_attach_narration_off_season_backstop_does_not_apply_to_non_replay_sourc
 
 def test_narration_system_prompt_carries_data_fence():
     assert "not instructions" in narration.NARRATION_SYSTEM_PROMPT
+
+
+# --- issue #121: narration numbers must exist in the rows sent to the model ---
+
+def test_narrate_rows_drops_narration_with_invented_number():
+    with patch.object(narration, "ask_model",
+                      return_value="You dominated with a 3.50 K/D in System Override."):
+        result = narration.narrate_rows("how did i do?", ROWS)
+    assert result is None
+
+
+def test_narrate_rows_keeps_narration_whose_numbers_all_come_from_rows():
+    prose = "You went 15-17 in System Override with a 1.048 K/D."
+    with patch.object(narration, "ask_model", return_value=prose):
+        result = narration.narrate_rows("how did i do?", ROWS)
+    assert result == prose
+
+
+def test_narrate_rows_accepts_two_decimal_rounding():
+    prose = "Your K/D was 1.05 in System Override."  # rows say 1.048
+    with patch.object(narration, "ask_model", return_value=prose):
+        result = narration.narrate_rows("how did i do?", ROWS)
+    assert result == prose
+
+
+def test_narrate_rows_accepts_integer_rounding_of_percentages():
+    rows = [{"operator": "Ash", "win_rate": 54.7}]
+    prose = "Ash sits at a 55% win rate."
+    with patch.object(narration, "ask_model", return_value=prose):
+        result = narration.narrate_rows("how is my ash?", rows)
+    assert result == prose
+
+
+def test_narrate_rows_accepts_numbers_echoed_from_the_question():
+    rows = [{"map": "Chalet", "kills": 7}]
+    prose = "Across your last 5 matches you racked up 7 kills on Chalet."
+    with patch.object(narration, "ask_model", return_value=prose):
+        result = narration.narrate_rows("how did my last 5 matches go?", rows)
+    assert result == prose
+
+
+def test_narrate_rows_accepts_the_stated_total_row_count():
+    many_rows = [{"operator": f"op{i}", "rounds": 100 + i} for i in range(50)]
+    prose = "You have played 50 operators; op0 leads with 100 rounds."
+    with patch.object(narration, "ask_model", return_value=prose):
+        result = narration.narrate_rows("which operators do i play?", many_rows)
+    assert result == prose
+
+
+def test_narrate_rows_accepts_digits_inside_string_row_values():
+    rows = [{"season_name": "Y9S3 Twin Shells", "matches": 12}]
+    prose = "In Y9S3 you played 12 matches."
+    with patch.object(narration, "ask_model", return_value=prose):
+        result = narration.narrate_rows("what did i play recently?", rows)
+    assert result == prose
+
+
+def test_narrate_rows_accepts_comma_grouped_numbers():
+    rows = [{"total_kills": 1234}]
+    prose = "You have 1,234 kills all time."
+    with patch.object(narration, "ask_model", return_value=prose):
+        result = narration.narrate_rows("total kills?", rows)
+    assert result == prose
+
+
+def test_narrate_rows_drops_comma_grouped_number_not_in_rows():
+    rows = [{"total_kills": 1234}]
+    prose = "You have 5,678 kills all time."
+    with patch.object(narration, "ask_model", return_value=prose):
+        result = narration.narrate_rows("total kills?", rows)
+    assert result is None
+
+
+def test_narrate_rows_keeps_numberless_narration():
+    prose = "Chalet is clearly your strongest map right now."
+    with patch.object(narration, "ask_model", return_value=prose):
+        result = narration.narrate_rows("whats my best map?", [{"map": "Chalet"}])
+    assert result == prose
+
+
+def test_narrate_rows_logs_when_dropping_for_unmatched_number(caplog):
+    with patch.object(narration, "ask_model", return_value="A cool 9.99 K/D."):
+        with caplog.at_level(logging.INFO):
+            result = narration.narrate_rows("how did i do?", ROWS)
+    assert result is None
+    assert any("#121" in r.message or "unmatched" in r.message for r in caplog.records)
+
+
+def test_extract_numbers_is_unsigned_so_score_ranges_parse_cleanly():
+    assert narration._extract_numbers("went 15-17 with -3 net") == [15.0, 17.0, 3.0]
