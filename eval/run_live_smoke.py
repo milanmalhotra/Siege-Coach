@@ -232,7 +232,7 @@ def _load_fixture(username: str, api_type: str) -> dict:
             f"No fixture captured for {username}/{api_type} at {path} -- "
             f"run eval/capture_live_fixtures.py to (re)capture it."
         )
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def run_snapshot_cases(cases: List[dict], answer) -> List[dict]:
@@ -307,7 +307,7 @@ def run_live_smoke(include_canary: bool):
         print(f"Could not import agent: {e}")
         sys.exit(1)
 
-    all_cases = json.loads(CASES_PATH.read_text())
+    all_cases = json.loads(CASES_PATH.read_text(encoding="utf-8"))
     no_api_cases = [c for c in all_cases if c.get("mode") is None]
     snapshot_cases = [c for c in all_cases if c.get("mode") == "snapshot"]
     local_db_cases = [c for c in all_cases if c.get("mode") == "local_db"]
@@ -332,7 +332,8 @@ def run_live_smoke(include_canary: bool):
     RESULTS_DIR.mkdir(exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     out_path = RESULTS_DIR / f"live_smoke_{ts}.json"
-    out_path.write_text(json.dumps({"score": score, "cases": results}, indent=2, default=str))
+    out_path.write_text(json.dumps({"score": score, "cases": results}, indent=2, default=str),
+                        encoding="utf-8")
     print(f"Results saved to {out_path}")
 
 
