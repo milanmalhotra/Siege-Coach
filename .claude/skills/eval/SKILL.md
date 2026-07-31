@@ -30,10 +30,16 @@ All three print a `PASS`/`FAIL: <reason>` line per case, a final score line, and
 ## Procedure
 
 1. Run the relevant command(s) above.
-2. Report the score line verbatim.
-3. For every `FAIL` or `ERROR` case: state the case id, question, and the specific mismatch (expected vs. `agent_rows`/`agent_scores`/`agent_error`/`agent_explanation` from the printed output or the saved results JSON) with a one-line root-cause hypothesis.
-4. Stop there. Per this project's "explain before doing" rule, propose the fix and let the user confirm before editing code — this skill diagnoses, it doesn't auto-fix.
-5. Only touch `CHANGELOG.md` if this run is closing out a phase/version (per CLAUDE.md), not after every ad hoc run.
+2. **Headline scores need two runs.** If this run's score will be reported as a version's
+   headline number (a CHANGELOG entry, closing a phase, or an issue's acceptance evidence), run
+   the suite twice back-to-back on the same build and require identical scores. A single run
+   cannot distinguish "correct" from "got a nondeterministic case's lucky side today" — v3.43's
+   51/51 would have been unreportable on one run (issue #161: a case oscillated 9/11 vs 2/11
+   across identical builds for multiple versions). Ad hoc diagnostic runs don't need this.
+3. Report the score line(s) verbatim.
+4. For every `FAIL` or `ERROR` case: state the case id, question, and the specific mismatch (expected vs. `agent_rows`/`agent_scores`/`agent_error`/`agent_explanation` from the printed output or the saved results JSON) with a one-line root-cause hypothesis. A case that fails in one back-to-back run but not the other is a nondeterminism bug in the case itself (ambiguous unit or phrasing, like #161) — file it, don't average over it.
+5. Stop there. Per this project's "explain before doing" rule, propose the fix and let the user confirm before editing code — this skill diagnoses, it doesn't auto-fix.
+6. Only touch `CHANGELOG.md` if this run is closing out a phase/version (per CLAUDE.md), not after every ad hoc run.
 
 ## Common mistakes
 
