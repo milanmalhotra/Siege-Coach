@@ -50,6 +50,14 @@ _STOPWORD_TOKENS = {"total", "avg", "average", "num", "per", "of", "the"}
 # chosen name (COUNT(DISTINCT matchid) AS unique_matches), so it matches any column.
 _GENERIC_AGGREGATE_TOKENS = {"count", "n", "num", "value", "result", "total"}
 
+# The mirror rule on the AGENT side: Postgres's default output names for unaliased
+# aggregates (SELECT SUM(nbkills) -> column `sum`). The LLM nondeterministically omits
+# the alias (observed live 2026-07-31: chained_lmg_attacker_bank_diamond_kills
+# oscillated PASS/FAIL on exactly this), and the default name says which aggregate
+# ran, not what was aggregated -- no evidence of a wrong column. Exact names only:
+# a CHOSEN name like sum_deaths still needs real compatibility.
+_AGENT_DEFAULT_AGGREGATE_NAMES = {"sum", "count", "avg", "min", "max"}
+
 # Column names with no shared token are still compatible when each contains a token
 # from the same group. Groups exist because the agent's LLM-generated SQL renames
 # freely: in real runs `rounds` came back as times_played/usage_count/round_entries
@@ -71,6 +79,8 @@ def _columns_compatible(expected_col: str, agent_col: str) -> bool:
         return True
     e, a = _tokens(expected_col), _tokens(agent_col)
     if e <= {t.rstrip("s") for t in _GENERIC_AGGREGATE_TOKENS}:
+        return True
+    if agent_col.lower() in _AGENT_DEFAULT_AGGREGATE_NAMES:
         return True
     stop = {t.rstrip("s") for t in _STOPWORD_TOKENS}
     if (e & a) - stop:
