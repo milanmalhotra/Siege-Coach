@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+from unittest import mock
 
 import psycopg2.extras
 import pytest
@@ -172,6 +173,26 @@ def test_derive_local_round_stats_clutch_skips_kill_with_victim_not_in_players()
     rows = replay_ingest.derive_local_round_stats(round_json)
     alice = {r["username"]: r for r in rows}["alice"]
     assert alice["is_clutch"] is True
+
+
+def test_derive_local_round_stats_no_winner_round_ingests_with_no_clutches():
+    # Issue #116: a truncated/corrupt .rec or abandoned match can produce a round where NO
+    # team has won=True. That must be a handled case (a clutch requires the survivor's team
+    # to have won, so no winner simply means nobody clutched) -- not a StopIteration that
+    # fails the whole match and poisons its folder into a parse-and-fail loop.
+    no_winner = {
+        **LOCAL_CLUTCH_ROUND,
+        "teams": [
+            {"name": "YOUR TEAM", "startingScore": 0, "score": 0, "won": False, "role": "Attack"},
+            {"name": "ENEMY TEAM", "startingScore": 0, "score": 0, "won": False, "role": "Defense"},
+        ],
+    }
+    rows = replay_ingest.derive_local_round_stats(no_winner)
+    by_username = {r["username"]: r for r in rows}
+    assert set(by_username) == {"alice", "ally", "bob"}
+    # alice is still the sole survivor while enemies live, but with no winning team she
+    # cannot have clutched.
+    assert by_username["alice"]["is_clutch"] is False
 
 
 # --- derive_local_engagements (issue #66) ------------------------------------------------
@@ -453,6 +474,60 @@ def test_plan_ingestion_r6data_sourced_row_needs_reingest(tmp_path):
     assert plan == [{"folder": folder, "action": "ingest"}]
 
 
+def test_stored_versions_surfaces_stamped_failures_so_planning_skips_them(db_conn):
+    # Issue #116: the planning query must report a failed folder's failed_parser_version as
+    # its stored version. plan_ingestion() then skips it while the parser is unchanged (same
+    # parser -> same deterministic failure) and retries it on a parser upgrade. Unstamped
+    # failures (pre-#116 rows, empty folders, recording-died cases) surface as None -> always
+    # re-planned, exactly like today.
+    sv_match_id = "test-sv-match-do-not-use-elsewhere"
+    folder_names = ["Match-sv-success", "Match-sv-failed-cur",
+                    "Match-sv-failed-old", "Match-sv-failed-null"]
+
+    def _cleanup_sv(conn):
+        cur = conn.cursor()
+        cur.execute("DELETE FROM ingested_replays WHERE folder_name = ANY(%s)", (folder_names,))
+        cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (sv_match_id,))
+        conn.commit()
+
+    _cleanup_sv(db_conn)
+    try:
+        cur = db_conn.cursor()
+        cur.execute(
+            "INSERT INTO replay_matches (match_id, parser_version) VALUES (%s, %s)",
+            (sv_match_id, "0.2.0"),
+        )
+        cur.execute(
+            "INSERT INTO ingested_replays (folder_name, status, match_id) "
+            "VALUES (%s, 'success', %s)",
+            ("Match-sv-success", sv_match_id),
+        )
+        for name, stamp in [("Match-sv-failed-cur", "0.2.0"),
+                            ("Match-sv-failed-old", "0.1.0"),
+                            ("Match-sv-failed-null", None)]:
+            cur.execute(
+                "INSERT INTO ingested_replays (folder_name, status, failed_parser_version) "
+                "VALUES (%s, 'failed', %s)",
+                (name, stamp),
+            )
+        db_conn.commit()
+
+        stored = replay_ingest._stored_versions(db_conn.cursor())
+        assert stored["Match-sv-success"] == "0.2.0"       # from replay_matches, as before
+        assert stored["Match-sv-failed-cur"] == "0.2.0"    # from the failure stamp
+        assert stored["Match-sv-failed-old"] == "0.1.0"
+        assert stored["Match-sv-failed-null"] is None
+
+        plan = replay_ingest.plan_ingestion(
+            [Path(n) for n in folder_names], stored, current_version="0.2.0",
+        )
+        assert {item["folder"].name for item in plan} == {
+            "Match-sv-failed-old", "Match-sv-failed-null",
+        }
+    finally:
+        _cleanup_sv(db_conn)
+
+
 # The tests below exercise _ingest_one_folder() against the REAL local Postgres database (the
 # one thing this module's ingestion path had never actually run before) using a mocked
 # rec_parser_client.parse_match_local() response -- no real .rec parsing, no r6data API call,
@@ -640,6 +715,123 @@ def test_ingest_one_folder_local_records_failed_on_malformed_match_json(tmp_path
         cur = db_conn.cursor()
         cur.execute(
             "SELECT status, match_id FROM ingested_replays WHERE folder_name = %s", (folder.name,)
+        )
+        assert cur.fetchone() == ("failed", None)
+    finally:
+        _cleanup_test_rows(db_conn, folder.name)
+
+
+def test_ingest_one_folder_failure_recording_on_dead_connection_never_raises(tmp_path, monkeypatch):
+    # Issue #117: when the ORIGINAL ingest error is connection-level (Postgres restart,
+    # network drop), every DB call in the except block -- rollback, the 'failed' INSERT, the
+    # commit -- runs on that same dead connection and raises again. That secondary failure
+    # must be swallowed (logged), never allowed to escape _ingest_one_folder: escaping aborts
+    # every folder still queued in the same sync run, breaking the "one bad folder never
+    # blocks the others" guarantee for exactly the failure class most likely to hit ALL
+    # folders at once. Self-healing next launch either way (no 'failed' row gets written, so
+    # the folder is re-planned).
+    folder = tmp_path / "Match-test-fixture-deadconn"
+    folder.mkdir()
+    (folder / "Match-test-fixture-deadconn-R01.rec").write_bytes(b"fake")
+
+    fake_match = _local_match([_local_round()])
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "parse_match_local", lambda f: fake_match)
+
+    dead = psycopg2.OperationalError("server closed the connection unexpectedly")
+    dead_conn = mock.Mock()
+    dead_conn.cursor.return_value.execute.side_effect = dead
+    dead_conn.rollback.side_effect = dead
+    dead_conn.commit.side_effect = dead
+
+    assert replay_ingest._ingest_one_folder(dead_conn, folder) == 0  # must not raise
+
+
+def test_ingest_one_folder_stamps_failed_parser_version_on_parse_failure(
+    tmp_path, monkeypatch, db_conn
+):
+    # Issue #116: a parse failure is deterministic -- retrying the same folder with the same
+    # parser fails identically, forever. Stamping the failing parser version onto the failed
+    # row lets planning skip the folder until a parser upgrade gives an actual reason to retry.
+    folder = tmp_path / "Match-test-fixture-stamp"
+    folder.mkdir()
+    (folder / "Match-test-fixture-stamp-R01.rec").write_bytes(b"fake")
+
+    def _raise(f):
+        raise replay_ingest.rec_parser_client.RecParserError("boom")
+
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "parse_match_local", _raise)
+    monkeypatch.setattr(
+        replay_ingest.rec_parser_client, "current_parser_version", lambda: "9.9.9-test"
+    )
+
+    _cleanup_test_rows(db_conn, folder.name)
+    try:
+        replay_ingest._ingest_one_folder(db_conn, folder)
+
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT status, failed_parser_version FROM ingested_replays "
+            "WHERE folder_name = %s",
+            (folder.name,),
+        )
+        assert cur.fetchone() == ("failed", "9.9.9-test")
+    finally:
+        _cleanup_test_rows(db_conn, folder.name)
+
+
+def test_ingest_one_folder_success_clears_failed_parser_version(tmp_path, monkeypatch, db_conn):
+    # A folder that failed under an old parser and now succeeds must not keep its stale
+    # failure stamp around.
+    folder = tmp_path / "Match-test-fixture-stamp-clear"
+    folder.mkdir()
+    (folder / "Match-test-fixture-stamp-clear-R01.rec").write_bytes(b"fake")
+
+    def _raise(f):
+        raise replay_ingest.rec_parser_client.RecParserError("boom")
+
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "parse_match_local", _raise)
+    monkeypatch.setattr(
+        replay_ingest.rec_parser_client, "current_parser_version", lambda: "0.1.0-test"
+    )
+
+    _cleanup_test_rows(db_conn, folder.name)
+    try:
+        replay_ingest._ingest_one_folder(db_conn, folder)  # fails, stamped 0.1.0-test
+
+        fake_match = _local_match([_local_round()])
+        monkeypatch.setattr(
+            replay_ingest.rec_parser_client, "parse_match_local", lambda f: fake_match
+        )
+        replay_ingest._ingest_one_folder(db_conn, folder)  # "parser upgrade" -> succeeds
+
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT status, failed_parser_version FROM ingested_replays "
+            "WHERE folder_name = %s",
+            (folder.name,),
+        )
+        assert cur.fetchone() == ("success", None)
+    finally:
+        _cleanup_test_rows(db_conn, folder.name)
+
+
+def test_ingest_one_folder_empty_folder_is_not_version_stamped(tmp_path, db_conn):
+    # Deliberately NOT stamped (issue #116): an empty folder can be a match the game is still
+    # recording -- stamp-skipping it would silently ignore its .rec files once they appear,
+    # until the next parser bump. Its retry is also cheap (a glob, no parse), so unlike parse
+    # failures the eternal retry costs nothing and stays correct for late-arriving files.
+    folder = tmp_path / "Match-test-fixture-empty-nostamp"
+    folder.mkdir()  # no .rec files
+
+    _cleanup_test_rows(db_conn, folder.name)
+    try:
+        replay_ingest._ingest_one_folder(db_conn, folder)
+
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT status, failed_parser_version FROM ingested_replays "
+            "WHERE folder_name = %s",
+            (folder.name,),
         )
         assert cur.fetchone() == ("failed", None)
     finally:
