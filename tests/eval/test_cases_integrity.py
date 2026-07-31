@@ -378,3 +378,105 @@ def test_player_scoped_side_pair_documents_that_it_need_not_total_100(case):
         f"case {case['id']!r} still claims its roles should sum to ~100%, which is false for a "
         "player-scoped subpopulation."
     )
+
+
+# ------------------------------------------------------------------- value ranges (#160)
+
+# Matches every percentage-shaped column in the suite: attacker_win_rate_pct, dead_pct,
+# defender_win_rate_pct, win_pct, win_rate, win_rate_pct. 'ratio' deliberately does NOT match:
+# a K/D-style ratio is non-negative but has no 100 ceiling.
+PCT_COLUMN_RE = re.compile(r"pct|percent|rate", re.I)
+
+
+def _as_float(value):
+    """Numeric view of an expected_answer value, else None. Strings like '53.06' count;
+    labels like 'Favela' and bools do not."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError:
+            return None
+    return None
+
+
+def percentage_violations(cases):
+    """(case_id, column, value) for every percentage-shaped value outside [0, 100]."""
+    out = []
+    for case in cases:
+        for row in case.get("expected_answer") or []:
+            for col, value in row.items():
+                num = _as_float(value)
+                if num is None or not PCT_COLUMN_RE.search(col):
+                    continue
+                if not 0.0 <= num <= 100.0:
+                    out.append((case["id"], col, num))
+    return out
+
+
+def negative_value_violations(cases):
+    """(case_id, column, value) for every negative numeric value. Nothing in this suite's
+    domain -- counts, rates, kills, damage, speed -- can legitimately be negative."""
+    out = []
+    for case in cases:
+        for row in case.get("expected_answer") or []:
+            for col, value in row.items():
+                num = _as_float(value)
+                if num is not None and num < 0:
+                    out.append((case["id"], col, num))
+    return out
+
+
+# Pinned in the file's usual style: if a rename makes a percentage column stop matching
+# PCT_COLUMN_RE, the range check must fail loudly rather than silently lose coverage.
+EXPECTED_PCT_COLUMNS = {
+    "attacker_win_rate_pct",
+    "dead_pct",
+    "defender_win_rate_pct",
+    "win_pct",
+    "win_rate",
+    "win_rate_pct",
+}
+
+
+def test_pct_classification_is_not_vacuous():
+    covered = {
+        col
+        for case in CASES
+        for row in case.get("expected_answer") or []
+        for col, value in row.items()
+        if _as_float(value) is not None and PCT_COLUMN_RE.search(col)
+    }
+    assert covered == EXPECTED_PCT_COLUMNS, (
+        f"percentage-column coverage changed: expected {sorted(EXPECTED_PCT_COLUMNS)}, got "
+        f"{sorted(covered)}. If a case was intentionally added/renamed, update the constant; "
+        "otherwise a rate column just escaped the range invariant."
+    )
+
+
+def test_no_percentage_out_of_range():
+    assert percentage_violations(CASES) == [], (
+        "a two-sided rate cannot leave [0, 100] -- impossible ground truth (issue #160)"
+    )
+
+
+def test_no_negative_expected_values():
+    assert negative_value_violations(CASES) == []
+
+
+def test_percentage_violation_detected():
+    bad = [{"id": "synthetic", "expected_answer": [{"win_rate_pct": "105.70"}]}]
+    assert percentage_violations(bad) == [("synthetic", "win_rate_pct", 105.70)]
+
+
+def test_percentage_check_ignores_non_rate_columns():
+    ok = [{"id": "synthetic", "expected_answer": [{"total_kills": 198867}]}]
+    assert percentage_violations(ok) == []
+
+
+def test_negative_value_detected():
+    bad = [{"id": "synthetic", "expected_answer": [{"count": -1}]}]
+    assert negative_value_violations(bad) == [("synthetic", "count", -1.0)]
