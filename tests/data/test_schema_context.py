@@ -4,6 +4,20 @@ text-to-SQL path entirely)."""
 from unittest.mock import MagicMock, patch
 
 import siege_coach_backend.data.schema_context as schema_context
+from siege_coach_backend.data.schema_chunks import CHUNKS
+
+
+def test_static_fallback_contains_every_chunk_verbatim():
+    # Issue #124: the fallback used to be a hand-maintained parallel copy of the embedded
+    # chunks, and it drifted -- a Voyage outage silently regressed the SQL path to error
+    # classes the chunks had been specifically amended to fix ('Machine Pustol', the
+    # underscore-plural weapon types, gamemode enum values). The fallback is now DERIVED
+    # from CHUNKS, so every chunk's content must appear in it verbatim.
+    for chunk in CHUNKS:
+        assert chunk["content"] in schema_context.STATIC_SCHEMA_FALLBACK, (
+            f"chunk {chunk['id']!r} missing from STATIC_SCHEMA_FALLBACK -- "
+            "fallback has drifted from CHUNKS"
+        )
 
 
 def _fake_conn(rows):
@@ -24,6 +38,23 @@ def test_get_schema_context_returns_joined_chunks_on_success():
         result = schema_context.get_schema_context("How many operators are attackers?")
 
     assert result == "chunk one\n\nchunk two"
+
+
+def test_get_schema_context_falls_back_to_static_schema_on_empty_retrieval():
+    # Issue #118: schema_embeddings existing but EMPTY (schema.sql run, embed_schema.py
+    # skipped or failed midway) is not an exception -- the pgvector query succeeds with zero
+    # rows. Returning "" here means the SQL model generates against no schema at all, and the
+    # retry loop feeds it Postgres errors that never mention the real cause. Empty retrieval
+    # must degrade to the static fallback exactly like a failed retrieval.
+    fake_voyage = MagicMock()
+    fake_voyage.embed.return_value = MagicMock(embeddings=[[0.1, 0.2]])
+    conn = _fake_conn([])
+
+    with patch.object(schema_context, "_get_voyage", return_value=fake_voyage), \
+         patch.object(schema_context, "get_conn", return_value=conn):
+        result = schema_context.get_schema_context("How many operators are attackers?")
+
+    assert result == schema_context.STATIC_SCHEMA_FALLBACK
 
 
 def test_get_schema_context_falls_back_to_static_schema_on_embed_failure():

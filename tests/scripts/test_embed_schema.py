@@ -24,6 +24,16 @@ TABLE_CHUNKS = [c for c in embed_schema.CHUNKS if c["id"].startswith("table_")]
 ALL_CHUNK_TEXT = "\n".join(c["content"] for c in embed_schema.CHUNKS)
 
 
+def test_embed_schema_chunks_are_the_shared_module_object():
+    # Issue #124: CHUNKS lives in siege_coach_backend/data/schema_chunks.py (the one source of
+    # truth STATIC_SCHEMA_FALLBACK is derived from); embed_schema.py must import that exact
+    # object, not carry its own copy -- identity, not equality, so a re-declared parallel
+    # list fails even if it starts out identical.
+    from siege_coach_backend.data.schema_chunks import CHUNKS
+
+    assert embed_schema.CHUNKS is CHUNKS
+
+
 def _split_top_level(text: str):
     """Comma-split, but ignore commas nested inside parentheses (e.g. the inner
     comma in "skillrank (e.g. 'Gold', 'Platinum')" must not split that entry)."""

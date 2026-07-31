@@ -158,6 +158,33 @@ def test_generic_expected_count_still_requires_matching_value():
     assert not rows_equal(agent, expected)
 
 
+@pytest.mark.parametrize("agent_col", ["sum", "count", "avg", "min", "max"])
+def test_agent_unaliased_aggregate_default_name_matches_any_expected_column(agent_col):
+    # Observed live 2026-07-31 (the chained_lmg_attacker_bank_diamond_kills oscillator):
+    # the LLM sometimes writes SELECT SUM(rp.nbkills) with no alias, and Postgres names
+    # the column after the aggregate function itself. That default name says WHICH
+    # aggregate ran, not WHAT was aggregated -- the mirror of the bare-`count`
+    # expected-side rule above -- so it carries no evidence of a wrong column. Values
+    # still must match.
+    expected = [{"total_kills": 2}]
+    agent = [{agent_col: 2}]
+    assert rows_equal(agent, expected)
+
+
+def test_agent_unaliased_aggregate_still_requires_matching_value():
+    expected = [{"total_kills": 2}]
+    agent = [{"sum": 5}]
+    assert not rows_equal(agent, expected)
+
+
+def test_agent_aggregate_prefixed_name_is_not_treated_as_generic():
+    # only the EXACT default output names are generic; sum_deaths is a chosen name
+    # and must still be semantically compatible (it isn't, for total_kills)
+    expected = [{"total_kills": 2}]
+    agent = [{"sum_deaths": 2}]
+    assert not rows_equal(agent, expected)
+
+
 def test_multi_column_drift_with_label_swap_passes():
     # map_highest_attacker_winrate in the real run: name->map, win_rate->attacker_win_rate_pct
     expected = [{"name": "Bank", "win_rate": 52.1}]
