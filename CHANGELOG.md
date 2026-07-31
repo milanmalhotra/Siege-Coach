@@ -19,10 +19,12 @@ untouched). 626 pytest (+27), 1 skipped.**
   frozen-inline-row cases exercising real `ask_model` calls), scoring that narration survives
   the guard and mentions the required stats.
 - **#122 — `resolve_followup()` joined every prior Q/A pair verbatim into the
-  follow-up-resolution prompt, so token cost grew linearly with conversation length while every
-  other LLM input in the codebase is capped.** Now capped to the last `FOLLOWUP_MAX_TURNS=6`
-  turns, with each answer clipped to its first `FOLLOWUP_MAX_ANSWER_CHARS=200` characters.
-  `docs/architecture.md` and `docs/api-contract.md` updated to match.
+  follow-up-resolution prompt, so token cost grew linearly with conversation length, in a
+  codebase whose LLM inputs otherwise follow explicit cap conventions
+  (`NARRATION_MAX_ROWS`, `NARRATION_MAX_CHARS`).** Now capped to the last
+  `FOLLOWUP_MAX_TURNS=6` turns, with each answer clipped to its first
+  `FOLLOWUP_MAX_ANSWER_CHARS=200` characters. `docs/architecture.md` and
+  `docs/api-contract.md` updated to match.
 - **#123 — untrusted text reached coaching prompts verbatim.** Other players' gamertags
   (surfaced through play_by_play "X killed Y" strings) and r6data-supplied text flowed into
   coaching prompts unsanitized — a crafted name could steer the coaching prose. New
