@@ -142,8 +142,9 @@ def _get_voyage():
 def get_schema_context(question: str, top_k: int = 5) -> str:
     """Embed the question and retrieve the top-k most relevant schema chunks. Falls back to
     STATIC_SCHEMA_FALLBACK (full prompt-stuffing, no retrieval) if the Voyage embed call or the
-    pgvector query fails, so a Voyage outage degrades the historical path rather than crashing
-    it -- the v1 baseline this replaced would still have worked in that scenario."""
+    pgvector query fails, OR if the query succeeds but returns zero chunks (issue #118:
+    schema_embeddings created but never populated) -- so a Voyage outage or an unseeded table
+    degrades the historical path rather than crashing or blanking it."""
     try:
         client = _get_voyage()
         result = client.embed([question], model="voyage-3", input_type="query")
@@ -164,6 +165,17 @@ def get_schema_context(question: str, top_k: int = 5) -> str:
             chunks = [row[0] for row in cur.fetchall()]
         finally:
             conn.close()
+
+        # Issue #118: an existing-but-empty schema_embeddings table (schema.sql run,
+        # embed_schema.py never run or failed midway) is not an exception -- the query
+        # succeeds with zero rows. Without this guard the SQL model generates against an
+        # empty schema prompt and the retry loop's Postgres errors never mention the cause.
+        if not chunks:
+            logger.warning(
+                "get_schema_context: schema_embeddings returned no chunks (table empty? "
+                "run scripts/embed_schema.py) -- falling back to static schema"
+            )
+            return STATIC_SCHEMA_FALLBACK
 
         return "\n\n".join(chunks)
     except Exception:
