@@ -1,6 +1,53 @@
 # Changelog
 
-## v3.43 — Eval Determinism and Ground-Truth Invariants (Issues #160, #161)
+## v3.44 — Scorer Strictness: Column-Aware Row Matching and Metric Sanity Ranges (Issue #120)
+**Historical eval 50/51 and 51/51 on two back-to-back certification runs of the same build —
+NOT identical, so no single headline number is certifiable this version. The oscillator is
+`endroundreason_chalet_attacker_losses` again, on a new axis (row shape: the agent answers
+"most common reason" with `LIMIT 1` in some runs and the full ranked distribution via
+`LIMIT 10` in others — 9 rows vs 1 expected), filed as #163; the pre-#120 scorer's row-count
+check fails the 9-row shape identically, so the flake is not caused by this version's change.
+Every other case passed in both runs under the stricter scorer. 572 pytest (up from 533: +39
+new scoring-strictness tests), 1 skipped. Live smoke and API eval NOT re-run — neither
+suite's surface was touched (the changed scorer is `eval/run_eval.py`'s alone).**
+
+### What shipped
+
+- **#120 — the historical eval scorer could pass wrong answers.** Two leniencies, both from
+  the v3.21 audit (M1):
+  1. `rows_equal` compared bare value *sets*, ignoring column names — the right number in the
+     wrong column (`deaths` where `kills` was asked) scored PASS, and duplicate values
+     collapsed (`{kills: 3, deaths: 3}` matched any row containing a single 3).
+  2. `acceptable_metrics` cases required only that a column *name* contain the metric
+     substring — `win_rate = 9999.0` scored PASS.
+- **The fix could not simply require exact column names.** The agent's SQL is LLM-generated:
+  in the real v3.43 51/51 run, 16 of 46 expected-answer cases passed under drifted names
+  (`count` → `round_entries`, `rounds` → `times_played`/`usage_count`, `name` → `map`,
+  `dead_pct` → `pct_eliminated`). `rows_equal` now pairs each expected column with exactly one
+  agent column — injectively, the same pairing in every row — and requires the paired names to
+  be *semantically compatible*: exact match, a shared non-generic token (`win_pct` ~
+  `attacker_win_rate_pct`; `total`/`avg` are stopwords, so `total_kills` no longer matches
+  `total_deaths`), or membership in the same synonym group (labels: `name`/`map`/`operator`/…;
+  tallies: `count`/`rounds`/`times`/`usage`/…). Values must then match row-for-row under that
+  pairing. An expected column named entirely by generic aggregate tokens (`count`) constrains
+  nothing about the agent's chosen name and matches any column — the first live certification
+  run proved this necessary when `COUNT(DISTINCT matchid) AS unique_matches` false-failed
+  against expected `count`.
+- **`acceptable_metrics` cases now go through `metrics_sane()`**: the matched column's values
+  must be finite numbers (NaN/inf/non-numeric rejected) inside a per-metric sanity range
+  (`win_rate` ∈ [0,100], `kd` ∈ [0,20], `health` ∈ [1,300]) across every row. Ranges are
+  deliberately loose — they catch absurdity, not inaccuracy.
+- **Validation was replay-first, then live.** Before any API spend, both v3.43 51/51 runs plus
+  the day's two diagnostic runs were re-scored offline from their stored `agent_rows`: zero
+  legitimate passes flip under the stricter scorer, and the only replay failure is the #163
+  row-shape flake. The 39 new tests in `tests/eval/test_run_eval_scoring.py` include a
+  regression guard for each of the 13 real drifted-name pairings observed in production runs.
+
+### Process notes
+The two-identical-runs rule (v3.43) did its job twice here: it caught a scorer false-fail
+(`unique_matches`) that a single lucky run would have hidden, and it refused to certify a
+headline number while #163 oscillates. It also cuts the other way: a flaky case now blocks
+*every* future version's headline, which raises #163's effective priority beyond its P2 label.
 **Historical eval 51/51 (100%) twice back-to-back on the same build — the determinism check
 issue #161 demanded — with `endroundreason_chalet_attacker_losses` passing in both runs.
 533 pytest (up from 522: +11 new ground-truth invariant tests, one added by the pre-merge
