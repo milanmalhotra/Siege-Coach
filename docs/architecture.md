@@ -183,7 +183,7 @@ validating the model's output before trusting it. Everything numeric is determin
 
 | Call site | Module | Job | Guard against bad output |
 |---|---|---|---|
-| `resolve_followup()` | `dispatch.py` | Rewrite a follow-up into a standalone question | Skipped entirely on first turn; output must end in `?` or the original question is used |
+| `resolve_followup()` | `dispatch.py` | Rewrite a follow-up into a standalone question | Skipped entirely on first turn; output must end in `?` or the original question is used; only the last `FOLLOWUP_MAX_TURNS` (6) turns are sent, each answer clipped to `FOLLOWUP_MAX_ANSWER_CHARS` (200) characters |
 | `classify_intent()` | `router.py` | One JSON call: intent + usernames/platform/stat_type/operator/playlist/match_count/mode | Any parse failure falls back to `historical` (the well-tested SQL path); deterministic regex backfills a dropped playlist |
 | SQL generation + retry | `agents/sql.py` (driven by `dispatch.py`) | The only place the LLM writes SQL — against the historical dataset only | `run_query()` statement guardrails; retry loop feeds the DB error back; never pointed at replay/live tables |
 | `shape_live_rows()` | `agents/live.py` | Select which already-fetched live rows answer the question | Every returned row is checked against the original set; an invented or altered row discards the whole selection |

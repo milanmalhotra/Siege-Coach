@@ -60,6 +60,45 @@ def test_resolve_followup_falls_back_when_model_answers_instead_of_rewriting():
     assert result == "how did i perform in my last couple games?"
 
 
+def test_resolve_followup_caps_history_to_last_six_turns():
+    history = [{"question": f"Q{i}?", "answer": f"A{i}."} for i in range(10)]
+    with patch.object(
+        dispatch, "ask_model", return_value="What is my K/D?"
+    ) as mock_ask_model:
+        dispatch.resolve_followup(history, "and my K/D?")
+
+    prompt_arg = mock_ask_model.call_args[0][0]
+    for i in range(4):          # turns 0-3 dropped
+        assert f"Q{i}?" not in prompt_arg
+    for i in range(4, 10):      # turns 4-9 (the last 6) kept
+        assert f"Q{i}?" in prompt_arg
+
+
+def test_resolve_followup_truncates_long_answers():
+    long_answer = "x" * 500
+    history = [{"question": "How did I do?", "answer": long_answer}]
+    with patch.object(
+        dispatch, "ask_model", return_value="What was my score?"
+    ) as mock_ask_model:
+        dispatch.resolve_followup(history, "what about my score?")
+
+    prompt_arg = mock_ask_model.call_args[0][0]
+    assert "x" * dispatch.FOLLOWUP_MAX_ANSWER_CHARS + "..." in prompt_arg
+    assert long_answer not in prompt_arg
+
+
+def test_resolve_followup_keeps_short_answers_untruncated():
+    history = [{"question": "How did I do?", "answer": "a" * 200}]
+    with patch.object(
+        dispatch, "ask_model", return_value="What was my score?"
+    ) as mock_ask_model:
+        dispatch.resolve_followup(history, "what about my score?")
+
+    prompt_arg = mock_ask_model.call_args[0][0]
+    assert "a" * 200 in prompt_arg
+    assert "a" * 200 + "..." not in prompt_arg
+
+
 def test_default_username_backfills_empty_live_classification(monkeypatch):
     monkeypatch.setattr(dispatch, "classify_intent", lambda q: {
         "intent": "live_player", "usernames": [], "platform": None,
