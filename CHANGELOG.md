@@ -1,5 +1,44 @@
 # Changelog
 
+## v3.48 — Schema Fallback Unification + Scorer Aggregate-Name Fix (Issues #118, #124)
+**Historical eval 51/51 (100%) twice back-to-back on the same build, after the scorer fix
+below (the first certification attempt went 51/51 then 50/51 — a scorer false negative, not
+an agent regression). Live smoke and API eval not re-run — neither suite's covered surface
+changed. 599 pytest (+10), 1 skipped.**
+
+### What shipped
+
+- **#118 — an empty `schema_embeddings` table now falls back instead of blanking the prompt.**
+  If the table exists but was never populated (schema.sql run, `embed_schema.py` skipped or
+  failed midway), the pgvector query succeeds with zero rows and `get_schema_context()`
+  returned `""` — the SQL model generated against no schema at all, and the retry loop's
+  Postgres errors never mentioned the cause. Zero retrieved chunks now degrades to
+  `STATIC_SCHEMA_FALLBACK` with a warning naming the fix, exactly like a failed retrieval.
+- **#124 — the static fallback can no longer drift behind the embedded chunks.** It was a
+  hand-maintained parallel copy with a "keep both in sync" comment as the only enforcement,
+  and it had drifted: a Voyage outage silently lost the weapon-type format warnings
+  (`'Machine Pustol'`, underscore-plural `round_performance` types vs space-singular
+  `weapons.type`) and the gamemode/platform enum values. `CHUNKS` now lives in
+  `siege_coach_backend/data/schema_chunks.py` (content byte-identical — no re-embed needed);
+  `scripts/embed_schema.py` imports it, and the fallback is derived from it at import time.
+  Tripwire tests pin both consumers: every chunk verbatim in the fallback, and
+  `embed_schema.CHUNKS` the shared object by identity.
+- **Scorer: Postgres default output names for unaliased aggregates are now accepted.** Found
+  during this version's certification: the LLM nondeterministically omits the alias on
+  aggregate selects (`SELECT SUM(nbkills)` with no `AS`), Postgres names the column `sum`,
+  and the scorer failed the case on the name despite a correct value —
+  `chained_lmg_attacker_bank_diamond_kills` flipped PASS/FAIL on exactly this. A free replay
+  of all 2,502 stored case results across 55 saved runs (the v3.44 validation pattern) showed
+  the same false negative in 38 prior runs (plus `op_jager_total_kills` twice) and confirmed
+  the fix flips only those — zero legitimate verdicts change. Exact names only
+  (`sum`/`count`/`avg`/`min`/`max`); a chosen name like `sum_deaths` still needs real
+  compatibility, values must still match, injective pairing still applies.
+
+### Docs
+
+`docs/modules.md` (data-layer table + layer diagram) updated for the new `schema_chunks.py`
+module in the same commit.
+
 ## v3.47 — Replay Ingestion Failure Paths (Issues #116, #117)
 **Historical eval 51/51 (100%) twice back-to-back on the same build; live smoke 39/39 (100%)
 twice back-to-back (2 canaries skipped, as always without `--live`). 589 pytest (+6), 1
