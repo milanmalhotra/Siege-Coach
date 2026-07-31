@@ -1,5 +1,56 @@
 # Changelog
 
+## v3.43 — Eval Determinism and Ground-Truth Invariants (Issues #160, #161)
+**Historical eval 51/51 (100%) twice back-to-back on the same build — the determinism check
+issue #161 demanded — with `endroundreason_chalet_attacker_losses` passing in both runs.
+532 pytest (up from 522: +10 new ground-truth invariant tests), 1 skipped. Live smoke and API
+eval NOT re-run this version — neither suite's surface was touched (one historical eval case
+edited, tests added; no production code changed).**
+
+### What shipped
+
+- **#161 — `endroundreason_chalet_attacker_losses` was not deterministically scorable.** Its
+  ground truth asserted `count: 49176` — the attacker *player-row* count of Chalet attacker-loss
+  rounds — while the question's natural unit is rounds (10,779, ~4.56 players per round). Both
+  units are defensible answers to a question that never names one, so the LLM picked
+  unpredictably (9/11 vs 2/11 across identical builds) and the eval oscillated 50/51 vs 51/51
+  with no code change. The `endroundreason` category itself was stable in 11/11 observed runs
+  and is the only thing the question actually asks for. The case is now scored on the reason
+  only: `expected_answer` drops the count, and `expected_sql` selects only `endroundreason`
+  (`COUNT(*)` still orders but is never asserted), so a future `--seed` re-derives the same
+  count-free answer instead of reintroducing the ambiguity. New ground truth re-derived from
+  the DB directly, not copied from pipeline output.
+- **#160 — offline invariant checks over `eval/cases.json` ground truth**, extending the
+  `tests/eval/test_cases_integrity.py` tripwires that shipped with the #151 fix. Two new groups,
+  both runnable with no DB and no LLM call:
+  - **Range invariants**: every percentage-shaped column (`pct|percent|rate` — six columns,
+    pinned by name so a rename fails loudly instead of silently escaping the net) must lie in
+    [0, 100]; no numeric expected value may be negative.
+  - **Cross-case consistency**: a declarative relations table asserting `>=` relations that
+    must hold *between* cases — the highest attacker win rate across all maps
+    (`map_highest_attacker_winrate`, 53.59) cannot be below any named map's rate (47.16, 53.23)
+    nor below the all-maps weighted average (49.66). This is the defect class the v3.21
+    per-case ground-truth audit was structurally unable to catch: two cases each plausible
+    alone whose values contradict each other. Comparisons tolerate 2dp rounding plus binary
+    float error (the synthetic TDD test caught a real float-precision bug in the first
+    implementation: `53.24 - 0.01 != 53.23` in binary floating point).
+- **Scope correction to #160 as filed**: its two "mathematically impossible" win-rate pairs
+  (105.70%, 108.51%) turned out to be *correct* — they are rank-filtered player subpopulations,
+  not round partitions, per the #151 fix round 2 finding already recorded in v3.42. The
+  genuinely impossible pre-fix ground truth was the round-scoped pair summing to 101.92%, and
+  the invariants that catch that class (pair-sum + round-grain dedup tripwires) had already
+  shipped inside the #151 fix. Demonstrated against the pre-2026-07-29 `cases.json` from git
+  history: the shipped #151-era checks fire on it (7 failures — 5 missing-dedup, 2 missing
+  subpopulation notes), while this version's new range and cross-case checks do *not* fire on
+  that file — they guard a different defect class than the one #151 fixed, which is exactly
+  why both sets need to exist.
+
+### Process notes
+The determinism criterion (same score twice on an unchanged build) is worth keeping for future
+eval-touching versions: a single 51/51 run cannot distinguish "correct" from "got the coin-flip
+case's lucky side today," and this version's headline number would have been unreportable
+without two runs.
+
 ## v3.42 — Bug Bash Epic Closed: Win-Rate Grain Fix, Narration Backstop Compound-Word Gap (Issues #148, #151, #156)
 **Historical eval 51/51 (100%), 522 pytest (up from 519 on the branch tip — +3 from an
 independently merged prompt-caching PR picked up by the same `git pull`), 1 skipped. Live smoke
