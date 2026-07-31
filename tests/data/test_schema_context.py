@@ -4,6 +4,20 @@ text-to-SQL path entirely)."""
 from unittest.mock import MagicMock, patch
 
 import siege_coach_backend.data.schema_context as schema_context
+from siege_coach_backend.data.schema_chunks import CHUNKS
+
+
+def test_static_fallback_contains_every_chunk_verbatim():
+    # Issue #124: the fallback used to be a hand-maintained parallel copy of the embedded
+    # chunks, and it drifted -- a Voyage outage silently regressed the SQL path to error
+    # classes the chunks had been specifically amended to fix ('Machine Pustol', the
+    # underscore-plural weapon types, gamemode enum values). The fallback is now DERIVED
+    # from CHUNKS, so every chunk's content must appear in it verbatim.
+    for chunk in CHUNKS:
+        assert chunk["content"] in schema_context.STATIC_SCHEMA_FALLBACK, (
+            f"chunk {chunk['id']!r} missing from STATIC_SCHEMA_FALLBACK -- "
+            "fallback has drifted from CHUNKS"
+        )
 
 
 def _fake_conn(rows):
