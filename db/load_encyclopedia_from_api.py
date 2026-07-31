@@ -73,9 +73,26 @@ def _map_operator_row(api_row):
     )
 
 
+# The ranked dump's five '<UNIT>-RESERVE' values are the pre-Y9S2 generic Recruit, retired
+# when Y9S2 (New Blood) replaced them with Striker (attack) and Sentry (defense) -- so, like
+# Bartlett University above, no live catalog source will ever return them. The legacy Recruit
+# played EITHER side, which no single operator row can represent truthfully (the catalog's own
+# bare 'recruit' row says side='defender'); these two side-split rows let each player-round
+# resolve by its own role column (issue #112: 55,533 rows were silently excluded from every
+# operator-joined query). Attribute columns are NULL because the legacy Recruit had selectable
+# loadouts and no fixed health/speed/unit. Distinct rows from 'striker'/'sentry' by design.
+RECRUIT_ROWS = [
+    ("Recruit (Attacker)", "recruitattacker", None, None, None, None,
+     "Y0S0", None, None, None, None, [], "attacker"),
+    ("Recruit (Defender)", "recruitdefender", None, None, None, None,
+     "Y0S0", None, None, None, None, [], "defender"),
+]
+
+
 def load_operators(cur):
     api_rows = _r6_get("operators")
     rows = [_map_operator_row(r) for r in api_rows]
+    rows.extend(RECRUIT_ROWS)
     psycopg2.extras.execute_values(
         cur,
         """

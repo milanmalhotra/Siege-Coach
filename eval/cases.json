@@ -6,7 +6,7 @@
     "expected_sql": "SELECT COUNT(*) AS count FROM operators WHERE side = 'attacker'",
     "expected_answer": [
       {
-        "count": 39
+        "count": 40
       }
     ],
     "notes": "Run expected_sql after loading to fill in expected_answer"
@@ -81,7 +81,7 @@
     "expected_sql": "SELECT COUNT(*) AS count FROM operators WHERE side = 'defender'",
     "expected_answer": [
       {
-        "count": 39
+        "count": 40
       }
     ],
     "notes": "Mirror of op_count_attackers"
@@ -425,7 +425,7 @@
     "expected_sql": "SELECT COUNT(DISTINCT operator_id) AS count FROM round_performance",
     "expected_answer": [
       {
-        "count": 30
+        "count": 32
       }
     ],
     "notes": "Distinct-count pattern on the fact table"
@@ -617,7 +617,7 @@
       "kd",
       "kill"
     ],
-    "notes": "Deliberately underspecified metric; agent should pick a defensible interpretation (win rate, K/D, or kills) rather than error. Scored structurally, not by exact value \u00e2\u20ac\u201d see run_eval.py's acceptable_metrics branch."
+    "notes": "Deliberately underspecified metric; agent should pick a defensible interpretation (win rate, K/D, or kills) rather than error. Scored structurally, not by exact value \u2014 see run_eval.py's acceptable_metrics branch."
   },
   {
     "id": "ambiguous_strongest_operator",
@@ -653,7 +653,7 @@
       "round",
       "count"
     ],
-    "notes": "Natural phrasing that map_clubhouse_round_count deliberately dodges via clinical 'round entries recorded' wording (see that case's notes) to force an exact COUNT(*) match. This variant keeps the COUNT(*) row-count vs COUNT(DISTINCT matchid, roundnumber) ambiguity under test rather than designed around — scored structurally like ambiguous_ash_how_good, since either interpretation is defensible (2026-07-24 domain/eval review, issue #99)."
+    "notes": "Natural phrasing that map_clubhouse_round_count deliberately dodges via clinical 'round entries recorded' wording (see that case's notes) to force an exact COUNT(*) match. This variant keeps the COUNT(*) row-count vs COUNT(DISTINCT matchid, roundnumber) ambiguity under test rather than designed around \u2014 scored structurally like ambiguous_ash_how_good, since either interpretation is defensible (2026-07-24 domain/eval review, issue #99)."
   },
   {
     "id": "endroundreason_chalet_attacker_losses",

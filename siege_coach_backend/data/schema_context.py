@@ -112,6 +112,10 @@ round_performance  (one row = one player in one round, Season 5 ranked)
 * Filter and match on the safename columns (operators.safename, maps.safename), never on the
   display name columns -- some display names contain spaces or non-ASCII characters, so a
   hand-written literal silently matches nothing.
+* Recruit: the ranked data's generic-Recruit player-rounds are side-split across two operators
+  rows, 'Recruit (Attacker)' (safename 'recruitattacker') and 'Recruit (Defender)'
+  (safename 'recruitdefender') -- match recruit questions on those two safenames. The catalog's
+  bare 'Recruit' row and the modern Striker/Sentry operators have zero round_performance rows.
 """.strip()
 
 

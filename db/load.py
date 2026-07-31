@@ -297,15 +297,28 @@ def select_pending_ranked_files(ranked_files, loaded_filenames, n_requested, loa
     return pending[:n]
 
 
-def resolve_operator(raw, op_by_safe):
+# The five '<UNIT>-RESERVE' values (GSG9/SAS/SWAT/GIGN/SPETSNAZ) are the pre-Y9S2 generic
+# Recruit, who played either side -- so a single operator row can't carry a truthful side.
+# They resolve to two side-split synthetic rows by the player-round's own role column
+# (issue #112: 55,533 rows, 1.4%, were silently NULL and excluded from every operator join).
+# Deliberately NOT mapped to the catalog's 'striker'/'sentry' (the Y9S2 Recruit replacements)
+# or its bare 'recruit' row (side='defender', wrong for the 25,158 attacker rounds).
+RECRUIT_SAFENAMES = {"Attacker": "recruitattacker", "Defender": "recruitdefender"}
+
+
+def resolve_operator(raw, op_by_safe, role=None):
     """
     Ranked data uses 'SWAT-CASTLE' format (unit prefix + safename uppercase).
     Extract everything after the first '-', lowercase, strip underscores.
+    '<UNIT>-RESERVE' is the legacy Recruit and resolves by the row's role instead.
     """
     if not raw:
         return None
     parts = raw.split("-", 1)
     candidate = parts[-1].lower().replace("_", " ")
+    if candidate == "reserve":
+        safename = RECRUIT_SAFENAMES.get((role or "").capitalize())
+        return op_by_safe.get(safename) if safename else None
     return op_by_safe.get(candidate.replace(" ", "")) or op_by_safe.get(candidate)
 
 
@@ -382,7 +395,7 @@ def load_ranked_file(cur, path, op_by_safe, map_by_safe):
                 _safe_int(row.get("team")),
                 _safe_bool(row.get("haswon")),
                 op_raw,
-                resolve_operator(op_raw, op_by_safe),
+                resolve_operator(op_raw, op_by_safe, row.get("role")),
                 _safe_int(row.get("nbkills")),
                 _safe_bool(row.get("isdead")),
                 row.get("primaryweapon"),

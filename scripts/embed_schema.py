@@ -33,7 +33,12 @@ CHUNKS = [
             "characters -- e.g. an umlaut -- that can cause encoding mismatches in a generated literal).\n"
             "name is the display name (e.g. 'Ash'); safename is lowercase/ASCII-normalized for\n"
             "matching (e.g. 'ash'). Prefer name in SELECT output shown to the user; use safename\n"
-            "only for internal filtering/joining -- the same name/safename convention as maps."
+            "only for internal filtering/joining -- the same name/safename convention as maps.\n"
+            "Recruit: the 2017 ranked data's generic-Recruit player-rounds are side-split across\n"
+            "two rows, 'Recruit (Attacker)' (safename 'recruitattacker') and 'Recruit (Defender)'\n"
+            "(safename 'recruitdefender') -- match recruit questions on those two safenames\n"
+            "(safename LIKE 'recruit%' also works). The catalog's bare 'Recruit' row and the\n"
+            "modern Striker/Sentry operators have zero round_performance rows."
         ),
     },
     {
