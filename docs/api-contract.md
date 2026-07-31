@@ -299,7 +299,10 @@ history, rebuilt by the frontend on every turn:
 - Server-side, `resolve_followup()` uses that transcript to rewrite the new question
   into a standalone one ("what about on defense?" → "What is GreasyJam's K/D on
   defense?"), so nothing downstream ever needs history. First turn (`history: []`)
-  skips the LLM call entirely.
+  skips the LLM call entirely. Only the most recent `FOLLOWUP_MAX_TURNS` (6) turns are
+  sent to the model, with each answer truncated to `FOLLOWUP_MAX_ANSWER_CHARS` (200)
+  characters — the frontend still sends the full, untruncated history; the cap is
+  applied server-side only.
 
 Implication worth knowing: since history contains the *prose* answers rather than raw
 rows, follow-up resolution can only carry forward facts that made it into a chat bubble.

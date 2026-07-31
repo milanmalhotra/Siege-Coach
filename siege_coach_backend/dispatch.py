@@ -23,6 +23,13 @@ logger = logging.getLogger(__name__)
 
 COACHING_SIGNAL_STAT_TYPES = {"weakest_map", "first_shooter_win_rate", "positioning_approach"}
 
+# resolve_followup() transcript caps (issue #122): follow-ups reference recent turns, so only
+# the last FOLLOWUP_MAX_TURNS Q/A pairs are sent, and each answer (a narration, often several
+# hundred chars) is clipped to its first FOLLOWUP_MAX_ANSWER_CHARS chars -- mirroring the
+# NARRATION_MAX_ROWS / NARRATION_MAX_CHARS convention of capping every LLM input.
+FOLLOWUP_MAX_TURNS = 6
+FOLLOWUP_MAX_ANSWER_CHARS = 200
+
 FOLLOWUP_RESOLUTION_SYSTEM_PROMPT = """You rewrite a follow-up question into a fully
 self-contained standalone question, using the given conversation history for context. Carry
 forward any specific names (usernames, operators, maps) mentioned in the history so the
@@ -230,12 +237,21 @@ def resolve_followup(history: List[Dict[str, str]], question: str) -> str:
     like a question (doesn't end in "?"), that's treated as a failed resolution -- e.g. the
     model answering the question directly instead of rewriting it -- and falls back to the
     original, unresolved follow-up rather than passing non-question text downstream.
+
+    The transcript sent to the model is capped to the last FOLLOWUP_MAX_TURNS turns, with each
+    answer clipped to FOLLOWUP_MAX_ANSWER_CHARS characters (issue #122).
     """
     if not history:
         return question
 
+    def _clip(answer: str) -> str:
+        if len(answer) <= FOLLOWUP_MAX_ANSWER_CHARS:
+            return answer
+        return answer[:FOLLOWUP_MAX_ANSWER_CHARS] + "..."
+
+    recent = history[-FOLLOWUP_MAX_TURNS:]
     transcript = "\n\n".join(
-        f"Q: {turn['question']}\nA: {turn['answer']}" for turn in history
+        f"Q: {turn['question']}\nA: {_clip(turn['answer'])}" for turn in recent
     )
     prompt = f"Conversation so far:\n{transcript}\n\nFollow-up question: {question}"
 
