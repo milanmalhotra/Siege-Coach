@@ -17,12 +17,17 @@ Siege Coach has three eval suites, all run from the project venv at `venv/` (the
 
 All three print a `PASS`/`FAIL: <reason>` line per case, a final score line, and save a timestamped JSON to `eval/results/`.
 
+The SQL eval and live smoke are the per-version suites. The API eval is **on-demand by design**
+(decided in issue #159): it runs only when its surface changes, because `server.py` is stable
+(untouched since the v3.28 restructure) and its two `ask` cases spend real LLM calls. Its absence
+from a version's score line is the convention, not an oversight.
+
 ## When to run which
 
 - Changed SQL generation (`siege_coach_backend/agents/sql.py`), `siege_coach_backend/dispatch.py`, or `eval/cases.json` → run the SQL eval.
 - Changed `siege_coach_backend/router.py`, `siege_coach_backend/data/live_stats.py`, `siege_coach_backend/clients/r6data_client.py`, or `eval/live_cases.json` → run live smoke.
 - Changed `siege_coach_backend/server.py` or `eval/api_cases.json` → run the API eval.
-- Unsure, or wrapping up a phase → run all three.
+- Unsure, or wrapping up a phase → run the SQL eval and live smoke; add the API eval only if `server.py` or `eval/api_cases.json` changed since it last scored.
 - Only pass `--live` (real API canary cases) if the user explicitly asks — it spends real r6data quota.
 - `--seed` on `run_eval.py` recomputes ground-truth `expected_answer` from `expected_sql` — safe to rerun, but only needed when a case's SQL or the underlying data changed.
 - `--seed` on `run_live_smoke.py` re-seeds `local_db` (match-history) cases from the local replay tables — re-run it after ingesting new replays, then re-run the suite.
@@ -40,6 +45,10 @@ All three print a `PASS`/`FAIL: <reason>` line per case, a final score line, and
 4. For every `FAIL` or `ERROR` case: state the case id, question, and the specific mismatch (expected vs. `agent_rows`/`agent_scores`/`agent_error`/`agent_explanation` from the printed output or the saved results JSON) with a one-line root-cause hypothesis. A case that fails in one back-to-back run but not the other is a nondeterminism bug in the case itself (ambiguous unit or phrasing, like #161) — file it, don't average over it.
 5. Stop there. Per this project's "explain before doing" rule, propose the fix and let the user confirm before editing code — this skill diagnoses, it doesn't auto-fix.
 6. Only touch `CHANGELOG.md` if this run is closing out a phase/version (per CLAUDE.md), not after every ad hoc run.
+7. **CHANGELOG convention for the API eval:** version entries report SQL eval and live smoke
+   scores. The API eval score appears only in versions where its trigger fired and it ran; when
+   it didn't, the entry says "API eval not re-run — surface unchanged" (the v3.42+ wording)
+   rather than omitting it silently.
 
 ## Common mistakes
 
