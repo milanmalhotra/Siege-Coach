@@ -67,7 +67,10 @@ def _derive_local_clutches(round_json: dict) -> Dict[str, bool]:
     players = round_json["players"]
     team_of = {p["username"]: p["teamIndex"] for p in players}
     team_size = Counter(team_of.values())
-    winning_team = next(i for i, t in enumerate(round_json["teams"]) if t["won"])
+    # A truncated/corrupt .rec or abandoned match can leave NO team with won=True (issue
+    # #116). A clutch requires the survivor's team to have won, so no winner means every
+    # candidate resolves False below (team == None is never true) -- not a failed match.
+    winning_team = next((i for i, t in enumerate(round_json["teams"]) if t["won"]), None)
 
     deaths_in_order = sorted(
         (u for u in round_json["matchFeedback"]
