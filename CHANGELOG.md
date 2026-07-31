@@ -3,7 +3,8 @@
 ## v3.43 — Eval Determinism and Ground-Truth Invariants (Issues #160, #161)
 **Historical eval 51/51 (100%) twice back-to-back on the same build — the determinism check
 issue #161 demanded — with `endroundreason_chalet_attacker_losses` passing in both runs.
-532 pytest (up from 522: +10 new ground-truth invariant tests), 1 skipped. Live smoke and API
+533 pytest (up from 522: +11 new ground-truth invariant tests, one added by the pre-merge
+review's non-finite-value nit), 1 skipped. Live smoke and API
 eval NOT re-run this version — neither suite's surface was touched (one historical eval case
 edited, tests added; no production code changed).**
 
