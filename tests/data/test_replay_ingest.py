@@ -174,6 +174,26 @@ def test_derive_local_round_stats_clutch_skips_kill_with_victim_not_in_players()
     assert alice["is_clutch"] is True
 
 
+def test_derive_local_round_stats_no_winner_round_ingests_with_no_clutches():
+    # Issue #116: a truncated/corrupt .rec or abandoned match can produce a round where NO
+    # team has won=True. That must be a handled case (a clutch requires the survivor's team
+    # to have won, so no winner simply means nobody clutched) -- not a StopIteration that
+    # fails the whole match and poisons its folder into a parse-and-fail loop.
+    no_winner = {
+        **LOCAL_CLUTCH_ROUND,
+        "teams": [
+            {"name": "YOUR TEAM", "startingScore": 0, "score": 0, "won": False, "role": "Attack"},
+            {"name": "ENEMY TEAM", "startingScore": 0, "score": 0, "won": False, "role": "Defense"},
+        ],
+    }
+    rows = replay_ingest.derive_local_round_stats(no_winner)
+    by_username = {r["username"]: r for r in rows}
+    assert set(by_username) == {"alice", "ally", "bob"}
+    # alice is still the sole survivor while enemies live, but with no winning team she
+    # cannot have clutched.
+    assert by_username["alice"]["is_clutch"] is False
+
+
 # --- derive_local_engagements (issue #66) ------------------------------------------------
 
 def test_derive_local_engagements_basic_fields():
