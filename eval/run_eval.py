@@ -11,6 +11,7 @@ Usage after loading data:
 """
 
 import json
+import math
 import os
 import sys
 import argparse
@@ -41,34 +42,141 @@ def run_sql(sql: str) -> List[Dict]:
         conn.close()
 
 
+# Tokens too generic to count as evidence that two column names mean the same thing.
+_STOPWORD_TOKENS = {"total", "avg", "average", "num", "per", "of", "the"}
+
+# An expected column made up entirely of these tokens (e.g. `count`) names the
+# aggregate, not the thing aggregated -- it constrains nothing about the agent's
+# chosen name (COUNT(DISTINCT matchid) AS unique_matches), so it matches any column.
+_GENERIC_AGGREGATE_TOKENS = {"count", "n", "num", "value", "result", "total"}
+
+# Column names with no shared token are still compatible when each contains a token
+# from the same group. Groups exist because the agent's LLM-generated SQL renames
+# freely: in real runs `rounds` came back as times_played/usage_count/round_entries
+# and `name` came back as `map`.
+_SYNONYM_GROUPS = [
+    {"name", "map", "operator", "weapon", "location", "code", "role", "type",
+     "gamemode", "mode", "season", "rank"},
+    {"count", "entries", "rounds", "times", "usage", "played"},
+]
+
+
+def _tokens(col: str) -> set:
+    # crude singular/plural normalization: kills/kill, rounds/round
+    return {t.rstrip("s") or t for t in col.lower().split("_") if t}
+
+
+def _columns_compatible(expected_col: str, agent_col: str) -> bool:
+    if expected_col.lower() == agent_col.lower():
+        return True
+    e, a = _tokens(expected_col), _tokens(agent_col)
+    if e <= {t.rstrip("s") for t in _GENERIC_AGGREGATE_TOKENS}:
+        return True
+    stop = {t.rstrip("s") for t in _STOPWORD_TOKENS}
+    if (e & a) - stop:
+        return True
+    for group in _SYNONYM_GROUPS:
+        g = {t.rstrip("s") for t in group}
+        if e & g and a & g:
+            return True
+    return False
+
+
 def rows_equal(a: List[Dict], b: List[Dict]) -> bool:
     """
-    Order-insensitive comparison. Checks that each expected row's values appear in a
-    matching agent row (agent rows may have extra columns or different column names).
-    Values are normalized through JSON to handle Decimal vs str differences.
+    Order-insensitive comparison of agent rows `a` against expected rows `b`.
+
+    Each expected column must pair with exactly one agent column -- injectively, the
+    same pairing for every row -- whose name is semantically compatible (exact match,
+    shared token, or same synonym group) and whose values match row-for-row. Agent
+    rows may carry extra columns. Values are normalized through JSON to handle
+    Decimal vs str differences.
+
+    Name compatibility (not equality) is required because the agent's SQL is
+    LLM-generated and renames columns freely; see _columns_compatible. Before #120
+    this function compared bare value sets, so a right number in a wrong column
+    scored PASS.
     """
     if len(a) != len(b):
         return False
+    if not b:
+        return True
 
     def norm(v):
         return json.dumps(v, sort_keys=True, default=str)
 
-    def row_covered(agent_row, expected_row):
-        expected_vals = {norm(v) for v in expected_row.values()}
-        agent_vals = {norm(v) for v in agent_row.values()}
-        return expected_vals.issubset(agent_vals)
+    expected_cols = sorted({c for row in b for c in row})
+    agent_cols = sorted({c for row in a for c in row})
 
-    used = set()
-    for exp_row in b:
-        matched = False
-        for i, agent_row in enumerate(a):
-            if i not in used and row_covered(agent_row, exp_row):
-                used.add(i)
-                matched = True
-                break
-        if not matched:
-            return False
-    return True
+    def assignments(idx, used):
+        """Yield every injective, name-compatible mapping expected_col -> agent_col."""
+        if idx == len(expected_cols):
+            yield {}
+            return
+        col = expected_cols[idx]
+        for ac in agent_cols:
+            if ac in used or not _columns_compatible(col, ac):
+                continue
+            for rest in assignments(idx + 1, used | {ac}):
+                yield {col: ac, **rest}
+
+    exp_view = sorted(
+        tuple(norm(row[c]) if c in row else "\x00missing-expected" for c in expected_cols)
+        for row in b
+    )
+    for mapping in assignments(0, frozenset()):
+        agent_view = sorted(
+            tuple(norm(row[mapping[c]]) if mapping[c] in row else "\x00missing-agent"
+                  for c in expected_cols)
+            for row in a
+        )
+        if exp_view == agent_view:
+            return True
+    return False
+
+
+# Sanity ranges for acceptable_metrics cases, keyed by the metric substrings used in
+# cases.json. Before #120 only the column NAME was checked, so win_rate = 9999.0
+# scored PASS. Ranges are deliberately loose -- they catch absurdity, not inaccuracy.
+_METRIC_SANITY = {
+    "win_rate": (0, 100),
+    "winrate": (0, 100),
+    "kd": (0, 20),
+    "kill": (0, 10_000_000),
+    "health": (1, 300),
+    "round": (1, 1_000_000_000),
+    "count": (1, 1_000_000_000),
+}
+_DEFAULT_SANITY = (0, 1e12)
+
+
+def _is_sane_number(v, lo, hi) -> bool:
+    if isinstance(v, bool):
+        return False
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(x) and lo <= x <= hi
+
+
+def metrics_sane(rows: List[Dict], metrics: List[str]) -> bool:
+    """
+    True when some column whose name contains one of the metric substrings holds
+    finite numeric values inside that metric's sanity range, across every row.
+    """
+    if not rows:
+        return False
+    columns = {k.lower() for row in rows for k in row}
+    for metric in metrics:
+        lo, hi = _METRIC_SANITY.get(metric, _DEFAULT_SANITY)
+        for col in columns:
+            if metric not in col:
+                continue
+            values = [row[k] for row in rows for k in row if k.lower() == col]
+            if values and all(_is_sane_number(v, lo, hi) for v in values):
+                return True
+    return False
 
 
 def seed_expected_answers():
@@ -123,8 +231,7 @@ def run_eval():
             result = answer(case["question"], narrate=False)
             ok = False
             if not result.get("error") and result.get("rows"):
-                columns = {k.lower() for row in result["rows"] for k in row.keys()}
-                ok = any(metric in col for metric in case["acceptable_metrics"] for col in columns)
+                ok = metrics_sane(result["rows"], case["acceptable_metrics"])
             status = "PASS" if ok else f"FAIL (error={result.get('error')}, rows={result.get('rows')})"
             if ok:
                 passed += 1
