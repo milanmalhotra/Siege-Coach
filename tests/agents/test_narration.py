@@ -298,3 +298,7 @@ def test_attach_narration_off_season_backstop_does_not_apply_to_non_replay_sourc
     prose = "In Season 5 you did really well."
     out = _run_attach_narration_with_prose(prose, source="sql")
     assert out["narration"] == prose
+
+
+def test_narration_system_prompt_carries_data_fence():
+    assert "not instructions" in narration.NARRATION_SYSTEM_PROMPT

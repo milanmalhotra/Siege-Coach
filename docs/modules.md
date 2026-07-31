@@ -113,6 +113,7 @@ into `{"error": ...}` or empty rows (see ADR-0005).
 | `match_detail.py` | Ingested-replay match questions: "last N matches" lists and single-match round-by-round detail | `answer_match_history()`, `answer_match_detail()` | `dispatch.py` (history), history hands off to detail |
 | `coaching_signal.py` | Weakest map / first-shooter win rate / positioning — 100% local Postgres | `answer_coaching_signal()` | `dispatch.py` |
 | `narration.py` | All coach-voice prose: row narration (additive, best-effort) and the richer explanation step | `narrate_rows()`, `run_explanation_model()`, `_attach_narration()` | `dispatch.py`, `evaluation_flow.py`, `match_detail.py` |
+| `prompt_safety.py` | Strips third-party strings (gamertags, r6data values) to a harmless charset at prompt-assembly time, before they reach the LLM | `sanitize_untrusted()` | `match_detail.py` |
 
 ### `clients/` — single doors to external systems
 
