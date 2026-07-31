@@ -16,6 +16,14 @@ the other two, run separately.
 
 ## Procedure
 
+0. **Preflight — Obsidian MCP.** Call `mcp__obsidian__vault_list` on the vault root before any
+   other work. If the tool is absent from this session's registry or the call fails, hard stop:
+   tell the user Obsidian is not running (or its MCP server is not connected) and ask them to
+   start Obsidian and restart this session — the MCP tool registry is built at session start, so
+   an Obsidian launched mid-session stays invisible. Do not launch the reviewers first and
+   discover the dead connection at save time, and do not fall back to writing the note anywhere
+   else.
+
 1. **Launch both agents in parallel, in a single message with 2 `Agent` tool calls:**
    - `subagent_type: "backend-reviewer"`, prompt: "Run your full review of the Siege Coach
      backend and report your findings."

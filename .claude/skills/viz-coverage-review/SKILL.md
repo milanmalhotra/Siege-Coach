@@ -21,6 +21,16 @@ first.
 
 ## Procedure
 
+### Phase 0: Preflight — Obsidian MCP
+
+0. **Verify the Obsidian MCP connection before any other work.** Call
+   `mcp__obsidian__vault_list` on the vault root. If the tool is absent from this session's
+   registry or the call fails, hard stop: tell the user Obsidian is not running (or its MCP
+   server is not connected) and ask them to start Obsidian and restart this session — the MCP
+   tool registry is built at session start, so an Obsidian launched mid-session stays invisible.
+   Do not do the review work first and discover the dead connection at save time, and do not
+   fall back to writing the note anywhere else.
+
 ### Phase 1: Browser research (done here, in this session — not delegated)
 
 1. **Connect to Chrome.** Load the `claude-in-chrome` skill first. Call
