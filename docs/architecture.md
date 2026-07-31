@@ -192,7 +192,7 @@ validating the model's output before trusting it. Everything numeric is determin
 | `classify_intent()` | `router.py` | One JSON call: intent + usernames/platform/stat_type/operator/playlist/match_count/mode | Any parse failure falls back to `historical` (the well-tested SQL path); deterministic regex backfills a dropped playlist |
 | SQL generation + retry | `agents/sql.py` (driven by `dispatch.py`) | The only place the LLM writes SQL — against the historical dataset only | `run_query()` statement guardrails; retry loop feeds the DB error back; never pointed at replay/live tables |
 | `shape_live_rows()` | `agents/live.py` | Select which already-fetched live rows answer the question | Every returned row is checked against the original set; an invented or altered row discards the whole selection |
-| `narrate_rows()` | `agents/narration.py` | 1–3 sentences of coach prose over already-fetched rows | Additive and best-effort: empty/overlong output or any exception → `None`, consumers fall back to raw rows |
+| `narrate_rows()` | `agents/narration.py` | 1–3 sentences of coach prose over already-fetched rows | Additive and best-effort: empty/overlong output, a number that doesn't trace back to the shown rows/question/row-counts within 0–2dp rounding (issue #121), or any exception → `None`, consumers fall back to raw rows |
 | `run_explanation_model()` | `agents/narration.py` | Richer prose for evaluation + match-detail answers | Never raises; output leaking excluded metric names (KOST etc.) is discarded |
 
 Deterministic by design (no LLM involvement, ever): Impact Score scoring
