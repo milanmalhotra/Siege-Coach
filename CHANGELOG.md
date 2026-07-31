@@ -1,6 +1,34 @@
 # Changelog
 
-## v3.44 — Scorer Strictness: Column-Aware Row Matching and Metric Sanity Ranges (Issue #120)
+## v3.45 — Chalet Case Row-Shape Pin: Headline Recertified (Issue #163)
+**Historical eval 51/51 (100%) twice back-to-back on the same build — the first certifiable
+headline under the v3.44 strict scorer. 572 pytest, 1 skipped (no code changed this version;
+the only diff is one eval case's question text and notes). Live smoke and API eval NOT
+re-run — no production surface touched.**
+
+### What shipped
+
+- **#163 — `endroundreason_chalet_attacker_losses` flaked again, on a new axis.** #161 (v3.43)
+  fixed the case's *unit* ambiguity by scoring the reason category only; this flake was *row
+  shape*: phrased "What's the most common reason…", the agent answered with `LIMIT 1` in some
+  runs and the full ranked distribution via `LIMIT 10` in others (2 of 5 runs on 2026-07-31),
+  and 9 rows vs 1 expected fails the row-count check under both the old and new scorers. The
+  flake blocked v3.44's headline: its two certification runs scored 50/51 and 51/51, which the
+  two-identical-runs rule rightly refused to certify.
+- **Fix: the question now says "the single most common reason"** — pinning the row shape in
+  the question text the same way #161 pinned the unit, with no prompt guidance and no scorer
+  change. Prompt guidance (issue option 2) was rejected on #161's precedent — a similar rule
+  nearly reintroduced the #151 grain bug — and a top-row-only scorer flag (option 3) would
+  have weakened the scorer v3.44 just tightened. `expected_sql` and ground truth are
+  unchanged; a future `--seed` re-derives the same answer.
+- **Verified mechanically, not just by outcome:** both certification runs generated
+  `ORDER BY … DESC LIMIT 1` and returned exactly one row, and every other case passed in both
+  runs.
+
+### Process notes
+Second consecutive version where the two-identical-runs rule caught something a single run
+would have hidden. The case's notes now carry both pins ('single' for shape, category-only
+scoring for unit) so future edits don't unknowingly reopen either axis.
 **Historical eval 50/51 and 51/51 on two back-to-back certification runs of the same build —
 NOT identical, so no single headline number is certifiable this version. The oscillator is
 `endroundreason_chalet_attacker_losses` again, on a new axis (row shape: the agent answers
