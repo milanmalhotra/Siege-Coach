@@ -1,5 +1,48 @@
 # Changelog
 
+## v3.46 — Recruit Rows Rejoin Every Operator Join (Issue #112)
+**Historical eval 51/51 (100%) twice back-to-back on the same build, after re-seeding —
+three ground truths legitimately moved (attacker and defender operator counts 39→40 each,
+distinct operators in the fact table 30→32). 583 pytest (+11), 1 skipped. Live smoke and API
+eval NOT re-run — neither suite's covered surface changed (their runner scripts were touched
+only for the file-I/O encoding fix below, which pytest covers).**
+
+### What shipped
+
+- **#112 — 55,533 player-rounds (1.4%) rejoined every operator-joined query.** The ranked
+  dump's five `<UNIT>-RESERVE` values (GSG9/SAS/SWAT/GIGN/SPETSNAZ) are the pre-Y9S2 generic
+  Recruit; `resolve_operator()` had no handling for them, so `operator_id` stayed NULL and the
+  rows were silently dropped from every operator join — asymmetrically (25,158 attacker /
+  30,375 defender), which also skewed side-vs-side comparisons through operator joins (the
+  #151 follow-up finding).
+- **Two side-split synthetic operator rows, resolved by each player-round's own `role`.** The
+  legacy Recruit played either side, so no single operator row can carry a truthful `side`
+  value. `Recruit (Attacker)` / `Recruit (Defender)` are appended in `load_operators()` as
+  override rows (the Bartlett University precedent — upsert-safe against API loader re-runs),
+  and are deliberately distinct from BOTH the Y9S2 replacements Striker/Sentry and the live
+  catalog's own bare `Recruit` row (which says `side='defender'` — wrong for the attacker
+  half). Verified post-backfill: those three catalog rows all have zero `round_performance`
+  rows.
+- **One-time backfill `db/backfill_recruit_operator_ids.py`** (imports the loader's own
+  role→safename mapping and override tuples — the `backfill_map_ids.py` no-drift pattern, and
+  it installs the two rows itself so it needs no API call): 55,533 rows updated in one
+  transaction, 0 NULL `operator_id` remaining table-wide.
+- **Schema context knows about the split:** the operators chunk and `STATIC_SCHEMA_FALLBACK`
+  both tell the SQL model to match recruit questions on the two new safenames and that bare
+  `Recruit`/Striker/Sentry have no historical rows. Chunks re-embedded (11 upserted).
+- **Also fixed: the eval runners mojibaked `cases.json` on every `--seed` run (Windows locale
+  encoding).** `Path.read_text`/`write_text` without `encoding=` default to cp1252 on Windows,
+  so a literal UTF-8 em dash was read as three cp1252 characters and written back as
+  `â€”` — this run's re-seed produced one instance, and one prior instance from
+  an earlier seed was already sitting committed in `cases.json`. All three runners now
+  read/write UTF-8 explicitly, both instances are repaired, a regression test pins the round
+  trip, and a second `--seed` run was verified byte-identical (the file is now a fixed point
+  of the seeder).
+
+### Status
+Historical 51/51 (100%) certified twice; 583 pytest, 1 skipped; live smoke 39/39 and API eval
+7/7 carry over (API eval's 7/7 freshly re-verified 2026-07-31 during #159's health check).
+
 ## v3.45 — Chalet Case Row-Shape Pin: Headline Recertified (Issue #163)
 **Historical eval 51/51 (100%) twice back-to-back on the same build — the first certifiable
 headline under the v3.44 strict scorer. 572 pytest, 1 skipped (no code changed this version;

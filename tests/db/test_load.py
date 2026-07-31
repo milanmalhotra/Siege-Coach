@@ -44,6 +44,49 @@ def test_resolve_map_returns_none_for_empty_raw():
     assert load.resolve_map("", {"clubhouse": 4}) is None
 
 
+# Recruit (*-RESERVE) resolution -- issue #112. The five '<UNIT>-RESERVE' values are the
+# pre-Y9S2 generic Recruit, side-split into two synthetic operator rows by the row's own role.
+OP_BY_SAFE = {
+    "castle": 10,
+    "recruitattacker": 90,
+    "recruitdefender": 91,
+    # Present so the tests prove *-RESERVE never resolves to these (issue #112's constraint:
+    # the Y9S2 Recruit replacements and the catalog's own bare Recruit row are different things).
+    "striker": 75,
+    "sentry": 9,
+    "recruit": 74,
+}
+
+
+def test_resolve_operator_normal_path_unchanged():
+    assert load.resolve_operator("SWAT-CASTLE", OP_BY_SAFE, role="Attacker") == 10
+
+
+def test_resolve_operator_reserve_resolves_by_role():
+    assert load.resolve_operator("GSG9-RESERVE", OP_BY_SAFE, role="Attacker") == 90
+    assert load.resolve_operator("GSG9-RESERVE", OP_BY_SAFE, role="Defender") == 91
+
+
+def test_resolve_operator_all_five_reserve_units_resolve_identically():
+    for unit in ("GSG9", "SAS", "SWAT", "GIGN", "SPETSNAZ"):
+        assert load.resolve_operator(f"{unit}-RESERVE", OP_BY_SAFE, role="Defender") == 91
+
+
+def test_resolve_operator_reserve_never_resolves_to_striker_sentry_or_bare_recruit():
+    for role in ("Attacker", "Defender"):
+        resolved = load.resolve_operator("SAS-RESERVE", OP_BY_SAFE, role=role)
+        assert resolved not in (75, 9, 74)
+
+
+def test_resolve_operator_reserve_with_unknown_role_returns_none():
+    assert load.resolve_operator("SAS-RESERVE", OP_BY_SAFE, role=None) is None
+    assert load.resolve_operator("SAS-RESERVE", OP_BY_SAFE, role="garbage") is None
+
+
+def test_resolve_operator_reserve_role_is_case_insensitive():
+    assert load.resolve_operator("SAS-RESERVE", OP_BY_SAFE, role="attacker") == 90
+
+
 from pathlib import Path
 
 

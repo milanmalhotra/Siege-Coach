@@ -109,6 +109,22 @@ def test_bartlett_university_override_row():
     assert row[1] == "bartlettuniversity"
 
 
+def test_recruit_override_rows():
+    """Issue #112: two side-split legacy-Recruit rows, matching the operators-insert column
+    order, distinct from the catalog's Striker/Sentry (Y9S2) and bare Recruit rows."""
+    rows = enc_loader.RECRUIT_ROWS
+    assert len(rows) == 2
+    by_safename = {r[1]: r for r in rows}
+    assert set(by_safename) == {"recruitattacker", "recruitdefender"}
+    assert by_safename["recruitattacker"][0] == "Recruit (Attacker)"
+    assert by_safename["recruitattacker"][-1] == "attacker"
+    assert by_safename["recruitdefender"][0] == "Recruit (Defender)"
+    assert by_safename["recruitdefender"][-1] == "defender"
+    for row in rows:
+        assert len(row) == 13  # must match load_operators' insert column list
+        assert row[1] not in ("striker", "sentry", "recruit")
+
+
 def test_map_rank_row():
     api_row = {"name": "Copper 5", "min_mmr": 1000, "max_mmr": 1099}
     row = enc_loader._map_rank_row(api_row, "v6")
