@@ -160,9 +160,11 @@ CenteredPrompt, the chart primitives under `components/charts/`) do what their n
 - **`db/`** — `schema.sql` (idempotent, re-runnable in full — the project's "migration
   framework", see ADR-0008) and `load.py` (CSV → Postgres loader for the encyclopedia +
   ranked dump).
-- **`eval/`** — the two scored suites: `cases.json`/`run_eval.py` (historical) and
-  `live_cases.json`/`run_live_smoke.py` (live, frozen fixtures + `--live` canaries), plus
-  fixture capture tooling. Every version ends with a score recorded in CHANGELOG.md.
+- **`eval/`** — three scored suites: `cases.json`/`run_eval.py` (historical) and
+  `live_cases.json`/`run_live_smoke.py` (live, frozen fixtures + `--live` canaries) run
+  per-version; `api_cases.json`/`run_api_eval.py` (FastAPI endpoints, fully mocked) is
+  on-demand, run when `server.py` or its cases change (issue #159). Plus fixture capture
+  tooling. Per-version scores are recorded in CHANGELOG.md.
 - **`scripts/`** — dev-server launchers and one-time utilities (`embed_schema.py`
   populates `schema_embeddings`).
 - **`tests/`** — pytest; mirrors `siege_coach_backend/`'s package structure
