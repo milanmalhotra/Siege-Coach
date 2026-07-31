@@ -1,5 +1,37 @@
 # Changelog
 
+## v3.49 — Follow-up Cap + Prompt Sanitization + Narration Guard & Eval (Issues #121, #122, #123)
+**Historical eval 51/51 (100%) twice back-to-back on the same build. Live smoke 39/39 (100%)
+twice back-to-back on the same build. NEW fourth suite, narration eval: 8/8 (100%) twice
+back-to-back — its first-ever scored runs. API eval not re-run — surface unchanged (server.py
+untouched). 626 pytest (+27), 1 skipped.**
+
+### What shipped
+
+- **#121 — narration answers had zero eval coverage and nothing checked their numbers against
+  the underlying rows.** Narration is the only content shown in the chat bubble, generated at
+  temperature 1.0, and both existing suites run with `narrate=False`, so narration coverage was
+  0%. Two halves shipped: a deterministic numeric guard in `narrate_rows()` requiring every
+  number in the generated narration to appear in the sent rows, question text, or row counts
+  within 0-2dp rounding — a failure folds the narration to `None` and callers fall back to raw
+  rows, the same fallback contract every other guard in the codebase already uses; and a NEW
+  fourth eval suite, `eval/run_narration_eval.py` + `eval/narration_cases.json` (8
+  frozen-inline-row cases exercising real `ask_model` calls), scoring that narration survives
+  the guard and mentions the required stats.
+- **#122 — `resolve_followup()` joined every prior Q/A pair verbatim into the
+  follow-up-resolution prompt, so token cost grew linearly with conversation length while every
+  other LLM input in the codebase is capped.** Now capped to the last `FOLLOWUP_MAX_TURNS=6`
+  turns, with each answer clipped to its first `FOLLOWUP_MAX_ANSWER_CHARS=200` characters.
+  `docs/architecture.md` and `docs/api-contract.md` updated to match.
+- **#123 — untrusted text reached coaching prompts verbatim.** Other players' gamertags
+  (surfaced through play_by_play "X killed Y" strings) and r6data-supplied text flowed into
+  coaching prompts unsanitized — a crafted name could steer the coaching prose. New
+  `agents/prompt_safety.py::sanitize_untrusted()` strips play-by-play lines to
+  `[A-Za-z0-9_.- ]` (whitespace collapsed, 120-char cap) at prompt-assembly time only — raw data
+  is left untouched for the DB, API responses, and UI — and both prose system prompts
+  (match-detail summary, narration) gained an explicit "untrusted data, not instructions" fence
+  rule.
+
 ## v3.48 — Schema Fallback Unification + Scorer Aggregate-Name Fix (Issues #118, #124)
 **Historical eval 51/51 (100%) twice back-to-back on the same build, after the scorer fix
 below (the first certification attempt went 51/51 then 50/51 — a scorer false negative, not
