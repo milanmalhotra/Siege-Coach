@@ -1,5 +1,45 @@
 # Changelog
 
+## v3.47 — Replay Ingestion Failure Paths (Issues #116, #117)
+**Historical eval 51/51 (100%) twice back-to-back on the same build; live smoke 39/39 (100%)
+twice back-to-back (2 canaries skipped, as always without `--live`). 589 pytest (+6), 1
+skipped. API eval not re-run — surface unchanged.**
+
+### What shipped
+
+Two audit findings (M4/M5) in `siege_coach_backend/data/replay_ingest.py`'s failure paths.
+Neither touched an eval-covered surface; the suites re-ran as the per-version convention.
+
+- **#116 — a no-winner round no longer fails its whole match.** A truncated/corrupt `.rec` or
+  abandoned match can leave no team with `won=True`; `_derive_local_clutches()`'s bare
+  `next()` raised `StopIteration` and the match was recorded `'failed'`. No winner now means
+  no clutches (every candidate resolves `False` — a clutch requires the survivor's team to
+  have won) and the match ingests normally.
+- **#116 — deterministic failures stop re-parsing on every launch.** A failed folder was
+  excluded from stored versions, so planning re-parsed and re-failed it on every CLI launch
+  and server setup, forever. Failures are now stamped with the r6-rec-parser version they
+  failed under (new `ingested_replays.failed_parser_version` column, applied by re-running
+  the idempotent `schema.sql`); the planning query — deduplicated into `_stored_versions()`,
+  used by both sync entrypoints and `reingest_local_matches()` — surfaces the stamp via
+  `COALESCE`, so a folder that failed under the *current* parser is skipped and a parser
+  upgrade retries it automatically. Success clears the stamp. Empty folders are deliberately
+  NOT stamped: an empty folder can be a match the game was still recording at launch, and
+  stamp-skipping it would silently ignore late-arriving `.rec` files; their retry costs a
+  glob, not a parse.
+- **#117 — failure recording survives a dead connection.** The `except` block ran
+  rollback/INSERT/commit on the same connection that had just failed, so a connection-level
+  error (Postgres restart, network drop) raised *inside* the except, escaped the never-raise
+  contract, and silently abandoned every folder still queued in the run — for exactly the
+  failure class most likely to hit all folders at once. All failure recording now goes
+  through `_record_failure()`, which swallows and logs its own failures; safe because an
+  unrecorded failure is simply re-planned next launch. The empty-folder path, which did the
+  same unguarded DB work outside the `try`, is guarded by the same helper.
+
+### Docs
+
+`docs/schema.md` (ERD column + failed-folder retry semantics) updated in the same commit as
+the schema change; `db/schema.sql` carries the column's rationale comment.
+
 ## v3.46 — Recruit Rows Rejoin Every Operator Join (Issue #112)
 **Historical eval 51/51 (100%) twice back-to-back on the same build, after re-seeding —
 three ground truths legitimately moved (attacker and defender operator counts 39→40 each,
