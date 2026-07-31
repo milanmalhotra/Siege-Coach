@@ -137,6 +137,11 @@ Notes the diagram can't carry:
   instead (a different, richer prose step — `run_explanation_model()`).
 - Every live/replay agent follows the **never-raise contract**: failures fold into
   `{"error": ...}` or empty rows, never an exception across a boundary (ADR-0005).
+- Third-party strings (enemy gamertags in match-detail play-by-play, r6data-supplied row
+  values) are passed through `agents/prompt_safety.py`'s `sanitize_untrusted()` at
+  prompt-assembly time before reaching the LLM, and both prose system prompts
+  (`MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT`, `NARRATION_SYSTEM_PROMPT`) carry a
+  data-not-instructions fence rule — the raw values are untouched everywhere else (issue #123).
 
 ## 4. One worked example — a historical question
 
