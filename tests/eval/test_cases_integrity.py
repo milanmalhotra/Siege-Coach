@@ -28,6 +28,7 @@ two sides.
 """
 
 import json
+import math
 import re
 from pathlib import Path
 
@@ -425,13 +426,16 @@ def negative_value_violations(cases):
         for row in case.get("expected_answer") or []:
             for col, value in row.items():
                 num = _as_float(value)
-                if num is not None and num < 0:
+                if num is not None and (num < 0 or not math.isfinite(num)):
                     out.append((case["id"], col, num))
     return out
 
 
 # Pinned in the file's usual style: if a rename makes a percentage column stop matching
 # PCT_COLUMN_RE, the range check must fail loudly rather than silently lose coverage.
+# Limitation: the pin only compares against what the regex already caught, so a NEW
+# percentage column that dodges the regex entirely (e.g. 'attacker_share') escapes both --
+# when adding a percentage-valued column, name it to match PCT_COLUMN_RE or extend the regex.
 EXPECTED_PCT_COLUMNS = {
     "attacker_win_rate_pct",
     "dead_pct",
@@ -480,6 +484,14 @@ def test_percentage_check_ignores_non_rate_columns():
 def test_negative_value_detected():
     bad = [{"id": "synthetic", "expected_answer": [{"count": -1}]}]
     assert negative_value_violations(bad) == [("synthetic", "count", -1.0)]
+
+
+def test_non_finite_value_detected():
+    """A 'NaN' string parses to nan, and nan < 0 is False -- without an explicit finiteness
+    guard it would slip this check while (asymmetrically) tripping the pct range check."""
+    bad = [{"id": "synthetic", "expected_answer": [{"count": "NaN"}]}]
+    violations = negative_value_violations(bad)
+    assert len(violations) == 1 and violations[0][:2] == ("synthetic", "count")
 
 
 # ------------------------------------------------------- cross-case consistency (#160)
