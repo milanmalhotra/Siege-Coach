@@ -169,6 +169,13 @@ CREATE TABLE IF NOT EXISTS ingested_replays (
     processed_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Issue #116: the r6-rec-parser version a 'failed' folder failed under. Planning skips a
+-- failed folder whose stamp matches the current parser version (same parser -> same
+-- deterministic failure), and retries it automatically on a parser upgrade. NULL means
+-- "retry next launch": pre-#116 failures, failures where recording itself died (issue #117),
+-- and empty folders (deliberately unstamped -- their .rec files may simply not exist YET).
+ALTER TABLE ingested_replays ADD COLUMN IF NOT EXISTS failed_parser_version TEXT;
+
 -- One row per ingested match (not per round -- see replay_operator_round_stats for that).
 CREATE TABLE IF NOT EXISTS replay_matches (
     match_id        TEXT PRIMARY KEY,

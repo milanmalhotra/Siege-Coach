@@ -232,6 +232,7 @@ erDiagram
         text status "success, failed, skipped_backlog"
         text match_id "not a real FK -- plain text"
         timestamptz processed_at
+        text failed_parser_version "parser version a failed folder failed under"
     }
 
     replay_matches {
@@ -290,6 +291,13 @@ erDiagram
 **Not a real FK:** `ingested_replays.match_id` is a plain `TEXT` column populated after a
 successful upload, not a foreign-key constraint — the row exists (with `match_id = NULL`) even
 when ingestion fails.
+
+**Failed-folder retry semantics (issue #116):** `failed_parser_version` stamps the r6-rec-parser
+version a failed folder failed under. Ingestion planning skips a failed folder whose stamp
+matches the current parser version (same parser, same deterministic failure) and retries it
+automatically on a parser upgrade. `NULL` means "retry next launch" — empty folders (whose
+`.rec` files may not exist yet) are deliberately left unstamped, as are failures where recording
+itself died (issue #117). A later success clears the stamp.
 
 **This project's only view.** `replay_match_player_summary` is `CREATE OR REPLACE VIEW`, the
 only view in the whole schema — everything else is `CREATE TABLE IF NOT EXISTS`, with

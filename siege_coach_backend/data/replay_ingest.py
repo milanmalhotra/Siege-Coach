@@ -326,31 +326,74 @@ def _insert_derived_rows_local(cur, match_id: str, match_json: dict) -> int:
     return inserted
 
 
+def _stored_versions(cur) -> Dict[str, Optional[str]]:
+    """The {folder_name: stored parser_version} map plan_ingestion() plans against. Success
+    rows report the version their match was derived with (via replay_matches); failed rows
+    report the version they failed under (failed_parser_version, issue #116) -- so a folder
+    that keeps failing under the CURRENT parser is skipped instead of re-parsed-and-re-failed
+    on every launch, while a parser upgrade mismatches the stamp and retries it. Unstamped
+    failures (empty folders, recording-died cases, pre-#116 rows) surface as None: always
+    re-planned."""
+    cur.execute(
+        """
+        SELECT ir.folder_name, COALESCE(rm.parser_version, ir.failed_parser_version)
+        FROM ingested_replays ir
+        LEFT JOIN replay_matches rm ON rm.match_id = ir.match_id
+        """
+    )
+    return {row[0]: row[1] for row in cur.fetchall()}
+
+
+def _record_failure(conn, cur, folder_name: str, stamp_version: bool) -> None:
+    """Rolls back and records folder_name as status='failed'. stamp_version=True stamps
+    failed_parser_version with the current r6-rec-parser version, so planning skips the
+    folder until a parser upgrade gives a reason to retry (issue #116); False (empty
+    folders, whose .rec files may simply not exist YET) leaves it NULL, keeping the folder
+    retried on every launch.
+
+    Never raises (issue #117): if the original ingest failure was connection-level, every
+    DB call here raises again on the same dead connection -- swallowed, because escaping
+    would abort every folder still queued in this sync run. Safe to swallow: with no
+    'failed' row written, the folder is simply re-planned next launch."""
+    try:
+        conn.rollback()
+        failed_version = rec_parser_client.current_parser_version() if stamp_version else None
+        cur.execute(
+            """
+            INSERT INTO ingested_replays (folder_name, status, failed_parser_version)
+            VALUES (%s, 'failed', %s)
+            ON CONFLICT (folder_name) DO UPDATE
+                SET status = EXCLUDED.status, match_id = NULL,
+                    failed_parser_version = EXCLUDED.failed_parser_version,
+                    processed_at = now()
+            """,
+            (folder_name, failed_version),
+        )
+        conn.commit()
+    except Exception:
+        logger.exception(
+            "_record_failure could not record failure for folder=%s -- connection likely "
+            "dead; folder will be re-planned next launch", folder_name,
+        )
+
+
 def _ingest_one_folder(conn, folder: Path) -> int:
     """
     Parses one match folder locally with r6-rec-parser, derives, and persists it. Issue #66:
     replaces the previous r6data-upload-based implementation entirely (full replacement, not
     hybrid -- see the design spec). The entire body after the empty-folder check is wrapped
     in one try/except -- not just the parse call -- so a malformed match dict or a DB error
-    partway through inserting rows also gets caught, rolled back, and recorded as 'failed' (so
-    it's retried next launch), rather than propagating out and silently aborting every other
-    folder still queued in this run.
+    partway through inserting rows also gets caught, rolled back, and recorded as 'failed'
+    (version-stamped, so it's retried on a parser upgrade rather than every launch -- see
+    _record_failure), rather than propagating out and silently aborting every other folder
+    still queued in this run.
     Returns the number of replay_operator_round_stats rows inserted (0 on the empty-folder
     and exception paths), so callers can report cumulative "rounds ingested" progress.
     """
     cur = conn.cursor()
     round_files = sorted(folder.glob("*.rec"))
     if not round_files:
-        cur.execute(
-            """
-            INSERT INTO ingested_replays (folder_name, status)
-            VALUES (%s, 'failed')
-            ON CONFLICT (folder_name) DO UPDATE
-                SET status = EXCLUDED.status, match_id = NULL, processed_at = now()
-            """,
-            (folder.name,),
-        )
-        conn.commit()
+        _record_failure(conn, cur, folder.name, stamp_version=False)
         return 0
 
     inserted = 0
@@ -386,7 +429,8 @@ def _ingest_one_folder(conn, folder: Path) -> int:
             INSERT INTO ingested_replays (folder_name, status, match_id)
             VALUES (%s, 'success', %s)
             ON CONFLICT (folder_name) DO UPDATE
-                SET status = EXCLUDED.status, match_id = EXCLUDED.match_id, processed_at = now()
+                SET status = EXCLUDED.status, match_id = EXCLUDED.match_id,
+                    failed_parser_version = NULL, processed_at = now()
             """,
             (folder.name, match_id),
         )
@@ -395,17 +439,7 @@ def _ingest_one_folder(conn, folder: Path) -> int:
     except Exception:
         logger.exception("_ingest_one_folder failed for folder=%s match_id=%s",
                           folder.name, match_id)
-        conn.rollback()
-        cur.execute(
-            """
-            INSERT INTO ingested_replays (folder_name, status)
-            VALUES (%s, 'failed')
-            ON CONFLICT (folder_name) DO UPDATE
-                SET status = EXCLUDED.status, match_id = NULL, processed_at = now()
-            """,
-            (folder.name,),
-        )
-        conn.commit()
+        _record_failure(conn, cur, folder.name, stamp_version=True)
         return 0
 
 
@@ -437,17 +471,7 @@ def sync_replays_with_progress(replay_dir_str: Optional[str], progress_cb) -> No
         conn = get_conn()
         try:
             cur = conn.cursor()
-            # Deliberately excludes status='failed' -- a failed folder must be retried on a
-            # future launch (network blip, transient error), not treated as "has a version".
-            cur.execute(
-                """
-                SELECT ir.folder_name, rm.parser_version
-                FROM ingested_replays ir
-                LEFT JOIN replay_matches rm ON rm.match_id = ir.match_id
-                WHERE ir.status != 'failed'
-                """
-            )
-            stored_versions = {row[0]: row[1] for row in cur.fetchall()}
+            stored_versions = _stored_versions(cur)
 
             plan = plan_ingestion(
                 folders, stored_versions, rec_parser_client.current_parser_version(),
@@ -549,15 +573,7 @@ def reingest_local_matches(replay_dir_str: str) -> dict:
     try:
         folders = scan_match_folders(Path(replay_dir_str))
         cur = conn.cursor()
-        cur.execute(
-            """
-            SELECT ir.folder_name, rm.parser_version
-            FROM ingested_replays ir
-            LEFT JOIN replay_matches rm ON rm.match_id = ir.match_id
-            WHERE ir.status != 'failed'
-            """
-        )
-        stored_versions = {row[0]: row[1] for row in cur.fetchall()}
+        stored_versions = _stored_versions(cur)
         plan = plan_ingestion(folders, stored_versions, rec_parser_client.current_parser_version())
 
         for item in plan:
