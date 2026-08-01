@@ -145,6 +145,10 @@ def test_load_ranks_fetches_all_six_versions(monkeypatch):
         def execute(self, *a, **k):
             pass
 
+        def fetchone(self):
+            # load_ranks() chains into load_rank_tiers(), which counts the seeded tiers (#169)
+            return (9,)
+
     fake_execute_values_calls = []
     monkeypatch.setattr(
         enc_loader.psycopg2.extras,

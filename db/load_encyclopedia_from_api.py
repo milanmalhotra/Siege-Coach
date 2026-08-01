@@ -279,6 +279,36 @@ def load_ranks(cur):
         rows,
     )
     print(f"  ranks: {len(rows)} rows")
+    load_rank_tiers(cur)
+
+
+# Issue #169: the tier ("Gold") that a rank division ("Gold 3") belongs to. Derived from the
+# already-loaded `ranks` rows rather than hardcoded, so a future rank-system version that adds a
+# tier (as v6 added Emerald) picks it up for free. Needs no API call, which is why it is also
+# callable standalone from scripts/backfill_rank_tiers.py.
+RANK_DIVISION_SUFFIX = r' \d+$'
+
+
+def load_rank_tiers(cur):
+    cur.execute(
+        f"""
+        INSERT INTO rank_tiers (name, sort_order)
+        SELECT regexp_replace(name, '{RANK_DIVISION_SUFFIX}', '') AS tier, MIN(min_mmr)
+        FROM ranks
+        GROUP BY tier
+        ON CONFLICT (name) DO UPDATE SET sort_order = EXCLUDED.sort_order
+        """
+    )
+    cur.execute(
+        f"""
+        UPDATE ranks r SET tier_id = rt.id
+        FROM rank_tiers rt
+        WHERE rt.name = regexp_replace(r.name, '{RANK_DIVISION_SUFFIX}', '')
+          AND r.tier_id IS DISTINCT FROM rt.id
+        """
+    )
+    cur.execute("SELECT count(*) FROM rank_tiers")
+    print(f"  rank_tiers: {cur.fetchone()[0]} rows")
 
 
 def _map_season_row(api_row):

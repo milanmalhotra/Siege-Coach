@@ -337,3 +337,57 @@ DROP INDEX IF EXISTS idx_rors_username;
 CREATE INDEX IF NOT EXISTS idx_rors_username_lower ON replay_operator_round_stats(LOWER(username));
 CREATE INDEX IF NOT EXISTS idx_re_player_a_lower ON replay_engagements(LOWER(player_a));
 CREATE INDEX IF NOT EXISTS idx_re_player_b_lower ON replay_engagements(LOWER(player_b));
+
+-- Issue #169: `map` (above) stored r6-rec-parser's raw output verbatim -- an internal map code
+-- ("BorderY10", "ConsulateY7"), or a literal "Map(<numeric id>)" fallback string for ids missing
+-- from recparser.ids.MAPS at parse time. Neither is a map name, and the weakest_map coaching
+-- signal reads the column straight out, so users were told their weakest map was "BorderY10".
+-- `map` now holds the resolved maps.name (raw parser output remains in raw_response), and map_id
+-- carries the FK. map_id is NULL for real maps absent from the encyclopedia catalog -- the
+-- retired Stadium 2020 is the only live example -- which keeps `map` readable without aliasing
+-- it onto a different, similarly-named map. Existing rows are backfilled from raw_response by
+-- scripts/backfill_replay_map.py.
+ALTER TABLE replay_matches ADD COLUMN IF NOT EXISTS map_id INTEGER REFERENCES maps(id);
+CREATE INDEX IF NOT EXISTS idx_rm_map_id ON replay_matches(map_id);
+
+-- Issue #169: round_performance.skillrank could never join ranks.name. The two model different
+-- granularities from different sources: `ranks` is r6data's per-VERSION list of rank DIVISIONS
+-- (21 rows in v1-v3, 37 in v6 -- "Gold 3", with an MMR band), while skillrank comes from the
+-- Season 5 ranked dump, which only ever recorded the bare TIER ("Gold"). The subdivision was
+-- never in the source data, so nothing can be recovered by parsing.
+--
+-- A direct FK is impossible -- "Gold" identifies 3-5 ranks rows, not one -- and the string join
+-- docs/schema.md used to imply is worse than a no-op: "Unranked" matches 6 ranks rows (one per
+-- version) and "Diamond" 4 (the versions where Diamond was undivided), so it silently fans out
+-- the only rows it appears to work for. rank_tiers is the missing shared entity: skillrank
+-- references it by natural key, and each ranks division points at its parent tier.
+--
+-- The FK is on the existing TEXT column deliberately -- referencing a UNIQUE natural key gives
+-- full referential integrity with no 4M-row rewrite, whose 18 MB payoff would not survive the
+-- MVCC bloat of the UPDATE. Issue #170 owns swapping it for a 2-byte id, as one pass over all
+-- 19 enum-like columns rather than a second rewrite for this one.
+CREATE TABLE IF NOT EXISTS rank_tiers (
+    id          SMALLSERIAL PRIMARY KEY,
+    name        TEXT NOT NULL UNIQUE,
+    sort_order  INTEGER            -- lowest min_mmr seen for the tier; Emerald sorts itself
+);
+
+ALTER TABLE ranks ADD COLUMN IF NOT EXISTS tier_id SMALLINT REFERENCES rank_tiers(id);
+
+-- Guarded rather than unconditional: schema.sql must stay safe to run against a database whose
+-- rank_tiers has not been seeded yet (db/load_encyclopedia_from_api.py::load_rank_tiers, or
+-- scripts/backfill_rank_tiers.py). Once seeded, a later re-run adds the constraint.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_rp_skillrank')
+       AND EXISTS (SELECT 1 FROM rank_tiers)
+       AND NOT EXISTS (
+           SELECT 1 FROM round_performance rp
+           LEFT JOIN rank_tiers rt ON rt.name = rp.skillrank
+           WHERE rp.skillrank IS NOT NULL AND rt.name IS NULL
+       )
+    THEN
+        ALTER TABLE round_performance
+            ADD CONSTRAINT fk_rp_skillrank FOREIGN KEY (skillrank) REFERENCES rank_tiers(name);
+    END IF;
+END $$;

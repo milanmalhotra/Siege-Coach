@@ -31,7 +31,7 @@ load_dotenv()
 # Must match the tables scripts/embed_schema.py's CHUNKS list actually documents for the
 # historical text-to-SQL path -- update both together.
 AGENT_READABLE_TABLES = [
-    "operators", "weapons", "operator_weapons", "maps", "ranks", "seasons",
+    "operators", "weapons", "operator_weapons", "maps", "ranks", "rank_tiers", "seasons",
     "round_performance",
 ]
 

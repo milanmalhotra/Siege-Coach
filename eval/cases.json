@@ -323,7 +323,7 @@
   },
   {
     "id": "rank_tier_distinct_count",
-    "question": "How many distinct rank tier names are defined in the ranks table?",
+    "question": "How many distinct rank division names are defined in the ranks table?",
     "difficulty": "easy",
     "expected_sql": "SELECT COUNT(DISTINCT name) AS count FROM ranks",
     "expected_answer": [
@@ -331,7 +331,19 @@
         "count": 38
       }
     ],
-    "notes": "First eval case touching the ranks table; ranks has multiple rows per name across game versions, so DISTINCT matters"
+    "notes": "First eval case touching the ranks table; ranks has multiple rows per name across game versions, so DISTINCT matters. Asks for DIVISION names deliberately (issue #169): ranks.name holds divisions ('Gold 3'), not tiers -- there are only 9 tiers, in rank_tiers. The original wording said 'rank tier names', which both encoded that misconception and collided with the rank_tiers table once it existed, sending the agent there for a correct-but-different answer of 9."
+  },
+  {
+    "id": "rank_tier_count",
+    "question": "How many rank tiers are there?",
+    "difficulty": "easy",
+    "expected_sql": "SELECT COUNT(*) AS count FROM rank_tiers",
+    "expected_answer": [
+      {
+        "count": 9
+      }
+    ],
+    "notes": "Covers rank_tiers (issue #169), which is LLM-readable and documented in a RAG chunk but otherwise untested. Distinguishing this from rank_tier_distinct_count above is the point: tiers (9) vs divisions across versions (38)."
   },
   {
     "id": "map_border_location",

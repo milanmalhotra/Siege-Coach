@@ -172,7 +172,9 @@ CenteredPrompt, the chart primitives under `components/charts/`) do what their n
   its cases change (issue #159). Plus fixture capture tooling. Per-version scores are
   recorded in CHANGELOG.md.
 - **`scripts/`** — dev-server launchers and one-time utilities (`embed_schema.py`
-  populates `schema_embeddings`).
+  populates `schema_embeddings`; `backfill_replay_map.py` and `backfill_rank_tiers.py`
+  apply issue #169's map-name resolution and rank-tier bridge to existing rows). The
+  backfills are safely re-runnable.
 - **`tests/`** — pytest; mirrors `siege_coach_backend/`'s package structure
   (`tests/agents/`, `tests/clients/`, `tests/data/`, ...). Frontend logic tests are
   vitest, colocated as `*.test.js` next to their modules.

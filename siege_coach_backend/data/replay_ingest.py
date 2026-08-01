@@ -9,9 +9,10 @@ does real DB/filesystem/API work.
 
 import logging
 import math
+import re
 from collections import Counter
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import psycopg2
 import psycopg2.extras
@@ -45,6 +46,85 @@ POSITIONING_SWING_MIN_SCORE = 15.0
 
 
 SIDE_BY_TEAM_ROLE = {"Attack": "Attacker", "Defense": "Defender"}
+
+
+# Issue #169: r6-rec-parser reports a map as its own internal code, not a map name --
+# "BorderY10", "ClubHouseY10", "ConsulateY7" -- and falls back to a literal "Map(<numeric id>)"
+# string for ids missing from its hand-maintained recparser.ids.MAPS table. Both forms were being
+# stored verbatim in replay_matches.map and read straight back out by the weakest_map coaching
+# signal, which is how a user could be told their weakest map was "BorderY10" or
+# "Map(419965653950)". Resolution is intentionally done at ingestion (and backfilled) rather than
+# at read time so every consumer of the column benefits, including LLM-visible rows.
+#
+# NOTE recparser.ids.MAPS grows by hand (MANUAL_MAP_SUPPLEMENT) WITHOUT a PARSER_VERSION bump, so
+# a stored "Map(<id>)" is not evidence the id is unknowable today -- all 11 such rows found in
+# 2026-07 resolved cleanly against a later table. parser_version cannot be used to detect this.
+_MAP_PLACEHOLDER_RE = re.compile(r"Map\((\d+)\)")
+_MAP_SEASON_SUFFIX_RE = re.compile(r"(y\d+|20\d\d)$")
+
+
+def _rec_parser_map_names() -> Dict[int, str]:
+    """recparser's {numeric id: map code} table, or {} when the optional dep isn't installed.
+
+    Unlike rec_parser_client's lazy imports this never raises: failing to name a map should
+    degrade the map to NULL, not break ingestion or the backfill (ADR-0005).
+    """
+    try:
+        from recparser.ids import MAPS
+    except ImportError:
+        logger.debug("recparser not importable -- numeric map placeholders cannot be resolved")
+        return {}
+    return MAPS
+
+
+def _map_lookup_key(raw: Optional[str]) -> str:
+    """Fold a map name/code to maps.safename's alphanumeric-lowercase form."""
+    return re.sub(r"[^a-z0-9]", "", (raw or "").lower())
+
+
+def _prettify_map_code(code: str) -> str:
+    """'Stadium2020' -> 'Stadium 2020'. Only for codes with no `maps` row, so the user sees
+    something readable instead of a parser identifier."""
+    return re.sub(r"(?<=[a-z])(?=[A-Z0-9])", " ", code).strip()
+
+
+def load_map_lookup(cur) -> Dict[str, Tuple[int, str]]:
+    """{maps.safename: (maps.id, maps.name)} -- the lookup resolve_replay_map() matches against."""
+    cur.execute("SELECT safename, id, name FROM maps")
+    return {safename: (map_id, name) for safename, map_id, name in cur.fetchall()}
+
+
+def resolve_replay_map(
+    raw_name: Optional[str],
+    raw_map_id: Optional[int],
+    map_by_safe: Dict[str, Tuple[int, str]],
+) -> Tuple[Optional[int], Optional[str]]:
+    """Turn one r6-rec-parser map value into (maps.id, display name).
+
+    Accepts either form the parser emits -- a code ("BorderY10") or a placeholder
+    ("Map(419965653950)"), with raw_map_id as the authoritative numeric id when present -- and
+    resolves it by stripping the season/year suffix and matching maps.safename.
+
+    Three outcomes, all non-raising:
+      (id, name)      resolved -- name is maps.name, so casing follows the encyclopedia
+      (None, pretty)  a real map the `maps` catalog doesn't list (e.g. the retired Stadium 2020).
+                      Deliberately NOT aliased onto a similarly-named map: guessing 'Stadium
+                      Alpha' here would reintroduce exactly the wrong-map-name bug this fixes.
+      (None, None)    unnameable -- callers store NULL so it's filtered out rather than shown
+    """
+    code = raw_name or None
+    placeholder = _MAP_PLACEHOLDER_RE.search(raw_name or "")
+    if placeholder or raw_map_id is not None:
+        numeric_id = int(placeholder.group(1)) if placeholder else int(raw_map_id)
+        code = _rec_parser_map_names().get(numeric_id) or (None if placeholder else code)
+    if not code:
+        return None, None
+
+    key = _map_lookup_key(code)
+    hit = map_by_safe.get(key) or map_by_safe.get(_MAP_SEASON_SUFFIX_RE.sub("", key))
+    if hit:
+        return hit
+    return None, _prettify_map_code(code)
 
 
 def _derive_local_clutches(round_json: dict) -> Dict[str, bool]:
@@ -404,19 +484,24 @@ def _ingest_one_folder(conn, folder: Path) -> int:
         match_id = match_json["matchID"]
         rounds = match_json["rounds"]
         first_round = rounds[0] if rounds else {}
+        raw_map = first_round.get("map", {})
+        map_id, map_name = resolve_replay_map(
+            raw_map.get("name"), raw_map.get("id"), load_map_lookup(cur)
+        )
         cur.execute(
             """
             INSERT INTO replay_matches
-                (match_id, played_at, map, mode, match_type, rounds_count, raw_response,
+                (match_id, played_at, map, map_id, mode, match_type, rounds_count, raw_response,
                  parser_version, source)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'rec-parser')
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'rec-parser')
             ON CONFLICT (match_id) DO UPDATE SET
-                map = EXCLUDED.map, mode = EXCLUDED.mode, match_type = EXCLUDED.match_type,
+                map = EXCLUDED.map, map_id = EXCLUDED.map_id, mode = EXCLUDED.mode,
+                match_type = EXCLUDED.match_type,
                 rounds_count = EXCLUDED.rounds_count, raw_response = EXCLUDED.raw_response,
                 parser_version = EXCLUDED.parser_version, source = EXCLUDED.source
             """,
             (match_id, first_round.get("timestamp") or None,
-             first_round.get("map", {}).get("name"), first_round.get("gamemode", {}).get("name"),
+             map_name, map_id, first_round.get("gamemode", {}).get("name"),
              first_round.get("matchType", {}).get("name"),
              len(rounds), psycopg2.extras.Json(match_json), match_json.get("parserVersion")),
         )
@@ -593,6 +678,58 @@ def backfill_match_type(match_ids: Optional[List[str]] = None) -> dict:
             cur.execute(
                 "UPDATE replay_matches SET match_type = %s WHERE match_id = %s",
                 (match_type, match_id),
+            )
+            summary["updated"] += 1
+        conn.commit()
+        return summary
+    finally:
+        conn.close()
+
+
+def backfill_replay_map(match_ids: Optional[List[str]] = None) -> dict:
+    """
+    One-time (safely re-runnable) backfill for issue #169: re-resolves replay_matches.map for
+    every row, replacing r6-rec-parser's raw output -- an internal code ("BorderY10") or a
+    "Map(<numeric id>)" placeholder -- with the real map name, and populating map_id.
+
+    Unlike backfill_match_type() this cannot use an `IS NULL` predicate to find its work: the
+    bad values are present and wrong, not absent. Every row is re-resolved and only written when
+    the result actually differs, so a second run reports updated=0. It also does not require a
+    stored raw_response -- a placeholder string embeds its own numeric id, so rows predating
+    raw_response are still recoverable; raw_response's id is merely preferred when present.
+
+    Returns {"updated": int, "unchanged": int, "unresolved": int}, where unresolved counts rows
+    left NULL because no name could be determined. Never raises past a connection failure.
+    """
+    summary = {"updated": 0, "unchanged": 0, "unresolved": 0}
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        map_by_safe = load_map_lookup(cur)
+        id_filter = " WHERE match_id = ANY(%s)" if match_ids is not None else ""
+        params = (match_ids,) if match_ids is not None else ()
+
+        cur.execute(
+            "SELECT match_id, map, map_id, raw_response->'rounds'->0->'map'->>'id' "
+            "FROM replay_matches" + id_filter + " ORDER BY match_id",
+            params,
+        )
+
+        for match_id, stored_map, stored_map_id, raw_map_id in cur.fetchall():
+            resolved_id, resolved_name = resolve_replay_map(
+                stored_map, int(raw_map_id) if raw_map_id else None, map_by_safe
+            )
+            if resolved_name is None:
+                summary["unresolved"] += 1
+                logger.warning(
+                    "backfill_replay_map: could not name map %r for match %s", stored_map, match_id
+                )
+            if (resolved_name, resolved_id) == (stored_map, stored_map_id):
+                summary["unchanged"] += 1
+                continue
+            cur.execute(
+                "UPDATE replay_matches SET map = %s, map_id = %s WHERE match_id = %s",
+                (resolved_name, resolved_id, match_id),
             )
             summary["updated"] += 1
         conn.commit()
