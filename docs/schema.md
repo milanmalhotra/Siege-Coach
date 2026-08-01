@@ -239,11 +239,12 @@ erDiagram
         text match_id PK
         timestamptz played_at
         text map
-        text mode
+        text mode "gamemode.name -- objective type (Bomb, SecureArea, Hostage)"
         int rounds_count
         timestamptz ingested_at
         int blue_score "added v3.18, future ingestions only"
         int orange_score "added v3.18, future ingestions only"
+        text match_type "matchType.name -- playlist (Ranked, QuickMatch, Standard...)"
     }
 
     replay_operator_round_stats {
@@ -285,6 +286,7 @@ erDiagram
         bigint shots_fired
         bigint shots_hit
         numeric shot_accuracy_pct
+        text match_type
     }
 ```
 
@@ -298,6 +300,14 @@ matches the current parser version (same parser, same deterministic failure) and
 automatically on a parser upgrade. `NULL` means "retry next launch" — empty folders (whose
 `.rec` files may not exist yet) are deliberately left unstamped, as are failures where recording
 itself died (issue #117). A later success clears the stamp.
+
+**`mode` vs. `match_type`:** two distinct r6-rec-parser fields, easy to conflate. `mode` is
+`gamemode.name` — the objective type (Bomb, SecureArea, Hostage). `match_type` is
+`matchType.name` — the matchmaking playlist (Ranked, QuickMatch, Standard, Unranked,
+CustomGameLocal, CustomGameOnline; see `r6-rec-parser/recparser/ids.py`'s `MATCH_TYPES`). A
+"last ranked match"-style question filters on `match_type`, never on `mode` — an earlier version
+filtered playlist questions against `mode`, which could never match since no gamemode name
+contains a playlist name.
 
 **This project's only view.** `replay_match_player_summary` is `CREATE OR REPLACE VIEW`, the
 only view in the whole schema — everything else is `CREATE TABLE IF NOT EXISTS`, with

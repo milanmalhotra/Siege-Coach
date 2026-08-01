@@ -1,5 +1,26 @@
 # Changelog
 
+## v3.50 — Match-History Playlist Filter Fix (Issue #174)
+**Live smoke 39/39 (100%) twice back-to-back on the same build. Historical eval and narration
+eval not re-run — neither suite's covered surface changed. API eval not re-run — surface
+unchanged (server.py untouched). 629 pytest (+3), 1 skipped.**
+
+### What shipped
+
+- **#174 — "last ranked match"-style questions always reported no ingested history, even for
+  players with real ingested Ranked matches.** r6-rec-parser's raw output has two distinct
+  fields that were being conflated: `gamemode.name` (the objective type — Bomb, SecureArea,
+  Hostage) and `matchType.name` (the actual matchmaking playlist — Ranked, QuickMatch, Standard,
+  Unranked, CustomGameLocal, CustomGameOnline). Ingestion only ever stored `gamemode.name` into
+  `replay_matches.mode`, and `get_match_history()`'s playlist filter (ranked/quick-match/
+  standard/event/arcade/dual-front) matched against that same column — but the string "ranked"
+  never appears in any `gamemode.name` value, so the filter could never match, for any player,
+  regardless of what was actually ingested. Fixed by adding `replay_matches.match_type`
+  (captured at ingestion, backfilled for all previously-ingested matches from stored
+  `raw_response` via `scripts/backfill_match_type.py`) and pointing the filter at it instead.
+  `docs/schema.md` and `docs/api-contract.md` updated (the latter's `replay_match_history`/
+  `replay_match_detail` examples had wrongly implied `mode` itself held playlist values).
+
 ## v3.49 — Follow-up Cap + Prompt Sanitization + Narration Guard & Eval (Issues #121, #122, #123)
 **Historical eval 51/51 (100%) twice back-to-back on the same build. Live smoke 39/39 (100%)
 twice back-to-back on the same build. NEW fourth suite, narration eval: 8/8 (100%) twice

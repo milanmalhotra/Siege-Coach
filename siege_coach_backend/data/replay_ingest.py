@@ -407,16 +407,17 @@ def _ingest_one_folder(conn, folder: Path) -> int:
         cur.execute(
             """
             INSERT INTO replay_matches
-                (match_id, played_at, map, mode, rounds_count, raw_response, parser_version,
-                 source)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, 'rec-parser')
+                (match_id, played_at, map, mode, match_type, rounds_count, raw_response,
+                 parser_version, source)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'rec-parser')
             ON CONFLICT (match_id) DO UPDATE SET
-                map = EXCLUDED.map, mode = EXCLUDED.mode, rounds_count = EXCLUDED.rounds_count,
-                raw_response = EXCLUDED.raw_response, parser_version = EXCLUDED.parser_version,
-                source = EXCLUDED.source
+                map = EXCLUDED.map, mode = EXCLUDED.mode, match_type = EXCLUDED.match_type,
+                rounds_count = EXCLUDED.rounds_count, raw_response = EXCLUDED.raw_response,
+                parser_version = EXCLUDED.parser_version, source = EXCLUDED.source
             """,
             (match_id, first_round.get("timestamp") or None,
              first_round.get("map", {}).get("name"), first_round.get("gamemode", {}).get("name"),
+             first_round.get("matchType", {}).get("name"),
              len(rounds), psycopg2.extras.Json(match_json), match_json.get("parserVersion")),
         )
 
@@ -546,6 +547,55 @@ def rederive_stored_matches(match_ids: Optional[List[str]] = None) -> dict:
                 logger.exception("re-derivation failed for match_id=%s -- rolled back", match_id)
                 conn.rollback()
                 summary["failed"] += 1
+        return summary
+    finally:
+        conn.close()
+
+
+def backfill_match_type(match_ids: Optional[List[str]] = None) -> dict:
+    """
+    One-time (safely re-runnable) backfill for matches ingested before match_type existed as a
+    column: for every replay_matches row with match_type IS NULL and a stored raw_response
+    (optionally restricted to match_ids), extracts the first round's matchType.name
+    (r6-rec-parser's matchmaking-playlist field -- Ranked/QuickMatch/Standard/Unranked/
+    CustomGameLocal/CustomGameOnline, distinct from `mode`, which is the objective type) and
+    stores it. Matches with no stored raw_response (pre-v3.18 ingestions) cannot be backfilled
+    locally and are only counted.
+
+    Returns {"updated": int, "skipped_no_raw": int}. Never raises past a connection failure.
+    """
+    summary = {"updated": 0, "skipped_no_raw": 0}
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        id_filter = " AND match_id = ANY(%s)" if match_ids is not None else ""
+        params = (match_ids,) if match_ids is not None else ()
+
+        cur.execute(
+            "SELECT count(*) FROM replay_matches WHERE match_type IS NULL "
+            "AND raw_response IS NULL" + id_filter,
+            params,
+        )
+        summary["skipped_no_raw"] = cur.fetchone()[0]
+
+        cur.execute(
+            "SELECT match_id, raw_response FROM replay_matches "
+            "WHERE match_type IS NULL AND raw_response IS NOT NULL" + id_filter
+            + " ORDER BY match_id",
+            params,
+        )
+        todo = cur.fetchall()
+
+        for match_id, raw_response in todo:
+            rounds = raw_response.get("rounds") or []
+            first_round = rounds[0] if rounds else {}
+            match_type = first_round.get("matchType", {}).get("name")
+            cur.execute(
+                "UPDATE replay_matches SET match_type = %s WHERE match_id = %s",
+                (match_type, match_id),
+            )
+            summary["updated"] += 1
+        conn.commit()
         return summary
     finally:
         conn.close()
@@ -870,6 +920,15 @@ def get_coaching_signals(username: str) -> Optional[dict]:
         return None
 
 
+# classify_intent()'s "mode" values (router.py) are canonical playlist names -- ranked,
+# quick-match, standard, event, arcade, dual-front. These filter against replay_matches.
+# match_type (r6-rec-parser's matchType.name, the matchmaking playlist -- see
+# recparser/ids.py's MATCH_TYPES: QuickMatch, Ranked, CustomGameLocal, CustomGameOnline,
+# Standard, Unranked), NOT `mode` (that column is gamemode.name, the objective type -- Bomb,
+# SecureArea, Hostage -- and never encodes a playlist; a prior version of this filter matched
+# against `mode` and could never find a "ranked" match no matter how many were ingested).
+# event/arcade/dual-front have no known match_type mapping yet -- local replays haven't
+# surfaced one -- so those filters are no-ops until real data proves out an id for them.
 MODE_PATTERNS = {
     "ranked": "%ranked%",
     "quick-match": "%quick%",
@@ -886,10 +945,11 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str]) -> L
     first: {"match_id", "played_at", "map", "mode", "blue_score", "orange_score",
     "rounds_played", "kills", "deaths", "shots_fired", "shots_hit", "shot_accuracy_pct"}.
     `n` limits to the most recent N matches when a positive int, otherwise returns all ingested
-    matches for this player. `mode` filters via MODE_PATTERNS when it's a recognized key; an
-    unrecognized or None mode applies no filter at all -- a typo or an unmapped mode string
-    should never silently zero-out the answer. Never raises: returns [] on no matches or any DB
-    error, matching every other live-data function's contract in this codebase.
+    matches for this player. `mode` (the playlist the question named, e.g. "ranked") filters via
+    MODE_PATTERNS against match_type when it's a recognized key; an unrecognized or None mode
+    applies no filter at all -- a typo or an unmapped mode string should never silently zero-out
+    the answer. Never raises: returns [] on no matches or any DB error, matching every other
+    live-data function's contract in this codebase.
     """
     try:
         conn = get_conn()
@@ -905,7 +965,7 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str]) -> L
 
             pattern = MODE_PATTERNS.get(mode) if mode else None
             if pattern:
-                query += " AND mode ILIKE %s"
+                query += " AND match_type ILIKE %s"
                 params.append(pattern)
 
             query += " ORDER BY played_at DESC"
