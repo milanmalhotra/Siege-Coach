@@ -10,8 +10,10 @@ replaces.
 
 ## 1. Encyclopedia + historical dataset (Phase 0–1)
 
-`operators`/`weapons`/`maps`/`ranks`/`seasons` are small reference tables loaded from Kaggle
-CSVs. `round_performance` is the Season 5 ranked dump — one row per player per round, ~20 GB
+`operators`/`weapons`/`maps`/`ranks`/`seasons` are small reference tables, loaded from r6data's
+live catalog by `db/load_encyclopedia_from_api.py` (which superseded the stale Kaggle CSV
+snapshot `db/load.py` still carries). `rank_tiers` is derived from `ranks` by the same loader.
+`round_performance` is the Season 5 ranked dump — one row per player per round, ~20 GB
 across 22 files (only 1 loaded by default).
 
 ```mermaid
@@ -20,6 +22,8 @@ erDiagram
     weapons ||--o{ operator_weapons : has
     operators ||--o{ round_performance : "played as"
     maps ||--o{ round_performance : "played on"
+    rank_tiers ||--o{ round_performance : "ranked at"
+    rank_tiers ||--o{ ranks : "divided into"
 
     operators {
         int id PK
@@ -67,12 +71,19 @@ erDiagram
         text map_reworked
     }
 
+    rank_tiers {
+        int id PK
+        text name UK "Copper..Champion + Unranked"
+        int sort_order "ascending skill"
+    }
+
     ranks {
         int id PK
-        text name
+        text name "a division, e.g. Gold 3"
         int min_mmr
         int max_mmr
         text version
+        int tier_id FK
     }
 
     seasons {
@@ -128,9 +139,30 @@ erDiagram
     }
 ```
 
-**Not shown as relationships (no FK constraint exists):** `ranks` and `seasons` are standalone
-lookup tables — `round_performance.skillrank` and any season reference are plain text columns
-matched by string, not enforced foreign keys. `loaded_ranked_files` is also standalone — it
+### Rank tiers vs rank divisions (issue #169)
+
+`ranks` and `round_performance.skillrank` describe rank at **two different granularities**, from
+two different sources, and an earlier version of this document wrongly implied they could be
+joined ("matched by string, not enforced foreign keys"):
+
+- `ranks` comes from r6data's catalog, one row per **division** per rank-system version — `Gold 3`
+  with an MMR band. 21 rows in v1–v3, 37 in v6 (which added Emerald and took Gold to 5 divisions).
+- `round_performance.skillrank` comes from the Season 5 ranked dump, which only ever recorded the
+  bare **tier** — `Gold`. The division was never in the source data and cannot be recovered.
+
+So `rp.skillrank = ranks.name` was never usable: 5 of 7 tiers (3,343,919 of 4,000,000 rows) had no
+exact match at all, and the two that appeared to match were worse than useless — `Unranked` matches
+6 `ranks` rows (one per version) and `Diamond` 4, silently fanning out those rows on join.
+
+`rank_tiers` is the shared entity that makes the relationship expressible: `skillrank` is a real FK
+to `rank_tiers.name`, and every `ranks` division points at its parent tier via `tier_id`. The join
+is now 1:1 across all 4M rows. The FK deliberately references the unique natural key rather than a
+surrogate id — that buys full referential integrity with no 4M-row rewrite, whose ~18 MB payoff
+would not survive the MVCC bloat of the `UPDATE`. Issue #170 owns the id swap, as one pass over all
+19 enum-like columns rather than a second rewrite for this one.
+
+**Not shown as relationships (no FK constraint exists):** `seasons` is a standalone lookup table —
+any season reference is a plain text column matched by string. `loaded_ranked_files` is also standalone — it
 tracks which ranked CSV filenames have been ingested into `round_performance` (added issue
 #111) so re-running `db/load.py` or bumping `--ranked-files` skips already-loaded files instead
 of re-inserting them; it has no FK relationship to `round_performance`.
@@ -238,13 +270,14 @@ erDiagram
     replay_matches {
         text match_id PK
         timestamptz played_at
-        text map
+        text map "resolved maps.name, NOT the raw parser code"
         text mode "gamemode.name -- objective type (Bomb, SecureArea, Hostage)"
         int rounds_count
         timestamptz ingested_at
         int blue_score "added v3.18, future ingestions only"
         int orange_score "added v3.18, future ingestions only"
         text match_type "matchType.name -- playlist (Ranked, QuickMatch, Standard...)"
+        int map_id FK "NULL for maps absent from the encyclopedia"
     }
 
     replay_operator_round_stats {
@@ -308,6 +341,22 @@ CustomGameLocal, CustomGameOnline; see `r6-rec-parser/recparser/ids.py`'s `MATCH
 "last ranked match"-style question filters on `match_type`, never on `mode` — an earlier version
 filtered playlist questions against `mode`, which could never match since no gamemode name
 contains a playlist name.
+
+**`map` holds a resolved map name, not parser output (issue #169).** r6-rec-parser reports a map
+as its own internal code — `BorderY10`, `ConsulateY7` — and falls back to a literal
+`Map(<numeric id>)` string for ids missing from its hand-maintained `recparser.ids.MAPS` table.
+Both forms were stored verbatim and read straight back out by the `weakest_map` coaching signal,
+so users were told their weakest map was `BorderY10`. Ingestion now resolves the value against
+`maps` (strip the season/year suffix, match `safename`) and stores `maps.name` plus a `map_id` FK;
+the raw parser output remains in `raw_response`. `scripts/backfill_replay_map.py` re-resolves
+existing rows and is safely re-runnable.
+
+Two consequences worth knowing. `map_id` is NULL for a real map the encyclopedia catalog doesn't
+list — the retired Stadium 2020 is the only live example — which keeps `map` readable rather than
+aliasing it onto a different, similarly-named map (`Stadium Alpha`). And a stored `Map(<id>)` is
+**not** evidence the id is unknowable today: `recparser.ids.MAPS` grows by hand without a
+`PARSER_VERSION` bump, and all 11 such rows found in 2026-07 resolved cleanly against a later
+table. `parser_version` cannot be used to detect this staleness.
 
 **This project's only view.** `replay_match_player_summary` is `CREATE OR REPLACE VIEW`, the
 only view in the whole schema — everything else is `CREATE TABLE IF NOT EXISTS`, with

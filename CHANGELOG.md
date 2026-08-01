@@ -1,5 +1,82 @@
 # Changelog
 
+## v3.51 — Map-Name Resolution + rank_tiers Bridge (Issue #169)
+**Historical eval 52/52 (100%) twice back-to-back on the same build — the case count rose from 51
+to 52 (one case reworded, one added; see below). Live smoke 39/39 (100%) twice back-to-back.
+Narration eval 8/8 (100%) twice back-to-back. API eval not re-run — surface unchanged (server.py
+untouched). 659 pytest (+30), 1 skipped.**
+
+### What shipped
+
+Both halves of #169 turned out to be larger than the 2026-07-31 DB audit that filed them
+described. The audit's numbers and its proposed fixes are corrected on the issue itself.
+
+- **#169 Part A — every ingested match stored a parser identifier instead of a map name, and the
+  weakest-map coaching answer read it out verbatim.** r6-rec-parser reports a map as its own
+  internal code (`BorderY10`, `ConsulateY7`), falling back to a literal `Map(<numeric id>)` string
+  for ids missing from its hand-maintained `recparser.ids.MAPS` table. Both forms were written
+  straight into `replay_matches.map`, which `answer_coaching_signal()`'s `weakest_map` query
+  groups on — so a user asking which map they were weakest on could be told **"BorderY10"** or
+  **"Map(419965653950)"**. The audit flagged only the 11 placeholder rows (31%); in fact all 35
+  were wrong, and the most common value was the less obviously broken `BorderY10`. A related
+  effect: one real map ingested under two codes (`ConsulateY7`/`ConsulateY10`) grouped separately,
+  splitting round counts against `MIN_ROUNDS_PER_MAP`.
+
+  Fixed with `resolve_replay_map()` in `data/replay_ingest.py` — resolve a numeric placeholder via
+  `recparser.ids.MAPS`, strip the season/year suffix, match `maps.safename` — applied at ingestion
+  and backfilled over existing rows by `scripts/backfill_replay_map.py`. `map` now holds
+  `maps.name` (raw parser output is retained in `raw_response`) plus a new `map_id` FK. All 35 rows
+  resolved; 34 got an FK. The retired **Stadium 2020** has no encyclopedia row and is deliberately
+  left `map_id` NULL with a readable `"Stadium 2020"` name rather than aliased onto `Stadium Alpha`
+  — guessing a similar map would reintroduce the exact class of bug being fixed.
+
+  The audit's proposed fix (build an id→safename mapping) was unnecessary: that mapping already
+  exists upstream, and all 8 placeholder ids resolve against it *today*. The stored placeholders
+  were stale, not unresolvable — and `parser_version` reads `0.2.0` for both stale and correct
+  rows, so it cannot detect this. Filed upstream as r6-rec-parser#19.
+
+- **#169 Part B — `round_performance.skillrank` could not join `ranks`, and the audit's doc-only
+  fix would have left that true.** The two model different granularities from different sources:
+  `ranks` is r6data's per-version list of **divisions** (`Gold 3`, with an MMR band — 21 rows in
+  v1–v3, 37 in v6), while `skillrank` comes from the Season 5 ranked dump, which only ever recorded
+  the bare **tier** (`Gold`). The division was never in the source data.
+
+  The audit reported that only Diamond and Unranked matched, implying those 656K rows were fine.
+  They weren't: `Unranked` matches 6 `ranks` rows (one per version) and `Diamond` 4, so the join
+  silently **fans out** precisely the rows it appears to work for. It was unusable for 100% of the
+  table, not 83.6%.
+
+  Shipped a `rank_tiers` bridge table (9 tiers, `sort_order` derived from MMR so Emerald sorts
+  itself between Platinum and Diamond). `skillrank` is now a real FK to `rank_tiers.name` and each
+  `ranks` division carries `tier_id`. Verified 1:1 — the join returns exactly 4,000,000 rows for a
+  4,000,000-row table, and the FK rejects unknown tiers.
+
+  **The FK deliberately references the unique natural key, not a surrogate id.** That buys full
+  referential integrity with no 4M-row rewrite. Normalizing `skillrank` to a `SMALLINT` would save
+  18 MB of a 1,341 MB heap (1.3%), and only if the TEXT column were dropped and the table
+  repacked — add-alongside, which is what ADR-0008's no-down-migration stance and #170's own plan
+  prescribe, is storage-*negative*. Issue #170 owns the id swap as a single pass over all 19
+  enum-like columns; doing it here would mean rewriting 4M rows twice. #170's stated 300-400 MB
+  estimate is unachievable via its own proposed approach and has been corrected on that issue.
+
+- **Two latent problems found in passing.** The `table_ranks` RAG chunk told the LLM "Rank names in
+  order: Copper, Bronze, Silver, Gold, Platinum, Diamond" — wrong twice, since `ranks.name` holds
+  divisions and Emerald/Champion were absent, so LLM-generated `WHERE name = 'Gold'` would match
+  nothing. Rewritten, with a new `table_rank_tiers` chunk and `rank_tiers` added to
+  `AGENT_READABLE_TABLES`. And eval case `rank_tier_distinct_count` encoded the same misconception
+  ("rank tier names" for a count of 38 divisions); once `rank_tiers` existed the agent answered 9
+  from the new table — arguably the better answer to the question as written. Reworded to "rank
+  division names", with a new `rank_tier_count` case covering `rank_tiers` itself. That is the
+  51→52 case-count change.
+
+### Worth remembering
+
+**The eval suite could not have caught the Part A bug by construction.**
+`live_weakest_map_greasyjam` re-derives its ground truth from the same `rm.map` column the agent
+reads, so before the fix expected and actual were both `"LairY10"` — the case passed at 39/39 while
+the user-facing answer displayed a parser identifier. Ground truth derived from the column under
+test can only validate a value, never its format.
+
 ## v3.50 — Match-History Playlist Filter Fix (Issue #174)
 **Live smoke 39/39 (100%) twice back-to-back on the same build. Historical eval and narration
 eval not re-run — neither suite's covered surface changed. API eval not re-run — surface

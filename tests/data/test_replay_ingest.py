@@ -600,7 +600,8 @@ def test_ingest_one_folder_local_persists_derived_rows(tmp_path, monkeypatch, db
         # mode (gamemode.name) and match_type (matchType.name) are captured independently --
         # this fixture deliberately gives them unrelated values to prove neither is derived from
         # the other.
-        assert cur.fetchone() == ("BorderY10", "QuickMatchBomb", "Ranked", 1)
+        # issue #169: the fixture's raw parser code "BorderY10" is resolved at ingestion
+        assert cur.fetchone() == ("Border", "QuickMatchBomb", "Ranked", 1)
 
         cur.execute(
             "SELECT shots_fired, shots_hit, shot_accuracy_pct, kills, deaths "
@@ -1327,7 +1328,7 @@ def test_ingest_one_folder_local_preserves_existing_blue_orange_score_on_conflic
         )
         blue, orange, map_name = cur.fetchone()
         assert (blue, orange) == (7, 3)      # preserved, not clobbered to NULL
-        assert map_name == "BorderY10"       # other columns still update normally
+        assert map_name == "Border"          # other columns still update normally (#169: resolved)
     finally:
         _cleanup_test_rows(db_conn, folder.name)
 
@@ -2102,3 +2103,197 @@ def test_backfill_match_type_is_rerunnable_noop_once_populated(db_conn):
         assert second == {"updated": 0, "skipped_no_raw": 0}
     finally:
         _cleanup_rederive_rows(db_conn, [BACKFILL_MT_ID])
+
+
+# --- resolve_replay_map (issue #169: leaked map placeholders + parser map codes) --------------
+
+# r6-rec-parser emits internal map codes ("BorderY10"), not map names, and falls back to
+# "Map(<numeric id>)" for ids its hand-maintained table doesn't know yet.
+MAP_BY_SAFE_FIXTURE = {
+    "border": (3, "Border"),
+    "clubhouse": (17, "Clubhouse"),
+    "calypsocasino": (84, "Calypso Casino"),
+    "kafedostoyevsky": (18, "Kafe Dostoyevsky"),
+    "stadiumalpha": (19, "Stadium Alpha"),
+    "stadiumbravo": (20, "Stadium Bravo"),
+}
+
+REC_PARSER_MAPS_FIXTURE = {
+    419965653950: "CalypsoCasino",
+    405306299908: "Stadium2020",
+}
+
+
+@pytest.fixture
+def _stub_rec_parser_maps(monkeypatch):
+    monkeypatch.setattr(
+        replay_ingest, "_rec_parser_map_names", lambda: dict(REC_PARSER_MAPS_FIXTURE)
+    )
+
+
+@pytest.mark.parametrize(
+    "raw_name,expected",
+    [
+        # already a clean name -- normalizes straight onto maps.safename
+        ("Border", (3, "Border")),
+        # the common real case: a season-suffixed parser code
+        ("BorderY10", (3, "Border")),
+        # camelCase parser code, and maps.name casing wins over the parser's
+        ("ClubHouseY10", (17, "Clubhouse")),
+        ("KafeDostoyevskyY10", (18, "Kafe Dostoyevsky")),
+    ],
+)
+def test_resolve_replay_map_normalizes_parser_codes(raw_name, expected, _stub_rec_parser_maps):
+    assert replay_ingest.resolve_replay_map(raw_name, None, MAP_BY_SAFE_FIXTURE) == expected
+
+
+def test_resolve_replay_map_resolves_numeric_placeholder(_stub_rec_parser_maps):
+    """'Map(419965653950)' is a stale parser fallback -- recparser.ids.MAPS knows it now."""
+    assert replay_ingest.resolve_replay_map(
+        "Map(419965653950)", 419965653950, MAP_BY_SAFE_FIXTURE
+    ) == (84, "Calypso Casino")
+
+
+def test_resolve_replay_map_prefers_raw_id_when_name_is_placeholder(_stub_rec_parser_maps):
+    """The numeric id from raw_response is usable even if the stored name string is unparseable."""
+    assert replay_ingest.resolve_replay_map(
+        "Map(garbled", 419965653950, MAP_BY_SAFE_FIXTURE
+    ) == (84, "Calypso Casino")
+
+
+def test_resolve_replay_map_never_guesses_a_different_map(_stub_rec_parser_maps):
+    """Stadium 2020 is a retired map absent from `maps`; aliasing it to Alpha/Bravo would be a
+    fabricated answer in the exact code path this fix exists to de-garble. Keep a readable
+    display name, leave map_id NULL."""
+    map_id, display = replay_ingest.resolve_replay_map(
+        "Stadium2020", 405306299908, MAP_BY_SAFE_FIXTURE
+    )
+    assert map_id is None
+    assert display == "Stadium 2020"
+
+
+def test_resolve_replay_map_unknown_placeholder_yields_nothing(_stub_rec_parser_maps):
+    """An id recparser still can't name must not reach the user as 'Map(123)'."""
+    assert replay_ingest.resolve_replay_map("Map(123)", 123, MAP_BY_SAFE_FIXTURE) == (None, None)
+
+
+@pytest.mark.parametrize("raw_name", [None, ""])
+def test_resolve_replay_map_handles_missing_input(raw_name, _stub_rec_parser_maps):
+    assert replay_ingest.resolve_replay_map(raw_name, None, MAP_BY_SAFE_FIXTURE) == (None, None)
+
+
+def test_resolve_replay_map_degrades_without_rec_parser(monkeypatch):
+    """recparser is an optional dependency -- placeholder resolution degrades, never raises."""
+    monkeypatch.setattr(replay_ingest, "_rec_parser_map_names", dict)
+    assert replay_ingest.resolve_replay_map(
+        "Map(419965653950)", 419965653950, MAP_BY_SAFE_FIXTURE
+    ) == (None, None)
+    # a plain code still resolves -- it never needed recparser's table
+    assert replay_ingest.resolve_replay_map("BorderY10", None, MAP_BY_SAFE_FIXTURE) == (3, "Border")
+
+
+# --- backfill_replay_map (issue #169) ---------------------------------------------------------
+
+BACKFILL_MAP_CODE_ID = "test-169-code"
+BACKFILL_MAP_PLACEHOLDER_ID = "test-169-placeholder"
+BACKFILL_MAP_NORAW_ID = "test-169-noraw"
+BACKFILL_MAP_UNCATALOGUED_ID = "test-169-uncatalogued"
+
+
+def _insert_match_with_map(conn, match_id, stored_map, raw_map=None):
+    """A replay_matches row holding whatever the parser wrote into `map`, pre-#169."""
+    cur = conn.cursor()
+    raw = None
+    if raw_map is not None:
+        raw = psycopg2.extras.Json({"matchID": match_id, "rounds": [{"map": raw_map}]})
+    cur.execute(
+        """
+        INSERT INTO replay_matches
+            (match_id, played_at, map, mode, rounds_count, raw_response, source)
+        VALUES (%s, '2026-01-01T00:00:00Z', %s, 'Bomb', 1, %s, 'rec-parser')
+        """,
+        (match_id, stored_map, raw),
+    )
+    conn.commit()
+
+
+def _stored_map(conn, match_id):
+    cur = conn.cursor()
+    cur.execute("SELECT map, map_id FROM replay_matches WHERE match_id = %s", (match_id,))
+    return cur.fetchone()
+
+
+def test_backfill_replay_map_resolves_parser_code(db_conn):
+    """'BorderY10' is what 12 of 35 real rows held -- it must become 'Border'."""
+    _cleanup_rederive_rows(db_conn, [BACKFILL_MAP_CODE_ID])
+    _insert_match_with_map(
+        db_conn, BACKFILL_MAP_CODE_ID, "BorderY10",
+        raw_map={"id": 407987100456, "name": "BorderY10"},
+    )
+    try:
+        summary = replay_ingest.backfill_replay_map(match_ids=[BACKFILL_MAP_CODE_ID])
+        assert summary["updated"] == 1
+        assert _stored_map(db_conn, BACKFILL_MAP_CODE_ID) == ("Border", 3)
+    finally:
+        _cleanup_rederive_rows(db_conn, [BACKFILL_MAP_CODE_ID])
+
+
+def test_backfill_replay_map_resolves_numeric_placeholder(db_conn):
+    _cleanup_rederive_rows(db_conn, [BACKFILL_MAP_PLACEHOLDER_ID])
+    _insert_match_with_map(
+        db_conn, BACKFILL_MAP_PLACEHOLDER_ID, "Map(419965653950)",
+        raw_map={"id": 419965653950, "name": "Map(419965653950)"},
+    )
+    try:
+        summary = replay_ingest.backfill_replay_map(match_ids=[BACKFILL_MAP_PLACEHOLDER_ID])
+        assert summary["updated"] == 1
+        name, map_id = _stored_map(db_conn, BACKFILL_MAP_PLACEHOLDER_ID)
+        assert name == "Calypso Casino"
+        assert map_id is not None
+    finally:
+        _cleanup_rederive_rows(db_conn, [BACKFILL_MAP_PLACEHOLDER_ID])
+
+
+def test_backfill_replay_map_works_without_raw_response(db_conn):
+    """Unlike match_type, the map is recoverable from the stored string alone -- a placeholder
+    embeds its own numeric id, so pre-raw_response rows are still fixable."""
+    _cleanup_rederive_rows(db_conn, [BACKFILL_MAP_NORAW_ID])
+    _insert_match_with_map(db_conn, BACKFILL_MAP_NORAW_ID, "Map(419965653950)", raw_map=None)
+    try:
+        summary = replay_ingest.backfill_replay_map(match_ids=[BACKFILL_MAP_NORAW_ID])
+        assert summary["updated"] == 1
+        assert _stored_map(db_conn, BACKFILL_MAP_NORAW_ID)[0] == "Calypso Casino"
+    finally:
+        _cleanup_rederive_rows(db_conn, [BACKFILL_MAP_NORAW_ID])
+
+
+def test_backfill_replay_map_keeps_uncatalogued_map_readable(db_conn):
+    """Stadium 2020 has no `maps` row -- it must stay named, with a NULL FK, not be aliased."""
+    _cleanup_rederive_rows(db_conn, [BACKFILL_MAP_UNCATALOGUED_ID])
+    _insert_match_with_map(
+        db_conn, BACKFILL_MAP_UNCATALOGUED_ID, "Stadium2020",
+        raw_map={"id": 405306299908, "name": "Stadium2020"},
+    )
+    try:
+        replay_ingest.backfill_replay_map(match_ids=[BACKFILL_MAP_UNCATALOGUED_ID])
+        assert _stored_map(db_conn, BACKFILL_MAP_UNCATALOGUED_ID) == ("Stadium 2020", None)
+    finally:
+        _cleanup_rederive_rows(db_conn, [BACKFILL_MAP_UNCATALOGUED_ID])
+
+
+def test_backfill_replay_map_is_rerunnable_noop(db_conn):
+    """Re-running must report zero updates -- the column is already correct, unlike match_type
+    this cannot lean on an `IS NULL` predicate to detect 'already done'."""
+    _cleanup_rederive_rows(db_conn, [BACKFILL_MAP_CODE_ID])
+    _insert_match_with_map(
+        db_conn, BACKFILL_MAP_CODE_ID, "BorderY10",
+        raw_map={"id": 407987100456, "name": "BorderY10"},
+    )
+    try:
+        first = replay_ingest.backfill_replay_map(match_ids=[BACKFILL_MAP_CODE_ID])
+        second = replay_ingest.backfill_replay_map(match_ids=[BACKFILL_MAP_CODE_ID])
+        assert first["updated"] == 1
+        assert second["updated"] == 0
+        assert second["unchanged"] == 1
+    finally:
+        _cleanup_rederive_rows(db_conn, [BACKFILL_MAP_CODE_ID])

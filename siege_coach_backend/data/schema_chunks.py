@@ -84,9 +84,29 @@ CHUNKS = [
         "id": "table_ranks",
         "content": (
             "Table: ranks\n"
-            "Stores rank tier definitions with MMR thresholds.\n"
-            "Columns: id, name, min_mmr, max_mmr, version\n"
-            "Rank names in order: Copper, Bronze, Silver, Gold, Platinum, Diamond"
+            "One row per rank DIVISION per rank-system version, with its MMR band.\n"
+            "Columns: id, name, min_mmr, max_mmr, version, tier_id\n"
+            "Name holds a DIVISION, not a bare tier: 'Gold 1'..'Gold 5', 'Platinum 3'. The\n"
+            "  only undivided names are 'Unranked', 'Champion', and 'Diamond' before v5, so\n"
+            "  filtering name = 'Gold' matches nothing -- join rank_tiers instead.\n"
+            "Version is v1..v6, and the same tier has different divisions and MMR bands in\n"
+            "  each (v6 added Emerald and moved Gold to 5 divisions), so a query spanning\n"
+            "  versions double-counts. Filter to one version unless asked otherwise.\n"
+            "Tier_id is the FK to rank_tiers."
+        ),
+    },
+    {
+        "id": "table_rank_tiers",
+        "content": (
+            "Table: rank_tiers\n"
+            "The nine rank TIERS, version-independent: Unranked, Copper, Bronze, Silver, Gold,\n"
+            "  Platinum, Emerald, Diamond, Champion.\n"
+            "Columns: id, name, sort_order\n"
+            "Sort_order ascends with skill (Unranked is NULL); use it, never alphabetical\n"
+            "  order, to rank tiers.\n"
+            "This is the bridge between round_performance.skillrank (which stores a bare tier\n"
+            "  name like 'Gold') and ranks (which stores divisions like 'Gold 3').\n"
+            "Join round_performance to it on rank_tiers.name = round_performance.skillrank."
         ),
     },
     {
