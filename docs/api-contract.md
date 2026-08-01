@@ -208,7 +208,7 @@ renders one radar card per operator breakdown. Scoring itself is 100% determinis
 ```jsonc
 {
   "sql": null,
-  "rows": [ { "map": "Chalet", "mode": "ranked", "blue_score": 4, "orange_score": 2,
+  "rows": [ { "map": "Chalet", "mode": "Bomb", "blue_score": 4, "orange_score": 2,
               "kills": 9, "deaths": 5, "shot_accuracy_pct": 34.2 } ],
   "error": null, "retries": 0,
   "source": "replay_match_history",
@@ -218,6 +218,10 @@ renders one radar card per operator breakdown. Scoring itself is 100% determinis
 
 Viz: summary tiles (matches/kills/deaths/K/D) + a per-match table. 100% local Postgres —
 never touches the r6data API.
+
+`mode` here is the objective type (Bomb, SecureArea, Hostage), not the playlist. A "last ranked
+match"-style question filters internally on `replay_matches.match_type` (Ranked, QuickMatch,
+Standard, ...) but that field isn't itself part of the row shape.
 
 ### 2e. `source: "replay_match_detail"` — one match, round by round
 
@@ -230,7 +234,7 @@ last game?").
   "rows": [],                          // always empty on this variant
   "match_detail": {
     "match_id": "...", "played_at": "2026-07-23T21:40:00Z",
-    "map": "Clubhouse", "mode": "ranked", "blue_score": 4, "orange_score": 3,
+    "map": "Clubhouse", "mode": "Bomb", "blue_score": 4, "orange_score": 3,
     "rounds": [ { "round_number": 0, "side": "Attacker", "operator": "Ash",
                   "primary_weapon": "R4-C", "kills": 2, "deaths": 1,
                   "headshot_pct": 50.0, "shot_accuracy_pct": 28.4,

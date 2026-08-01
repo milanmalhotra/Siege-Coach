@@ -197,6 +197,16 @@ ALTER TABLE replay_matches ADD COLUMN IF NOT EXISTS orange_score INTEGER;
 -- replay-upload quota. Populated for future ingestions only; existing matches are not backfilled.
 ALTER TABLE replay_matches ADD COLUMN IF NOT EXISTS raw_response JSONB;
 
+-- `mode` (above) is r6-rec-parser's gamemode.name -- the OBJECTIVE type (Bomb, SecureArea,
+-- Hostage, or "QuickMatchBomb" for the casual bomb variant). It never encodes the matchmaking
+-- playlist, so filtering by "ranked"/"standard"/etc against `mode` can never match anything
+-- (confirmed bug: a player's real Ranked matches were being reported as not found). matchType
+-- (r6-rec-parser/recparser/ids.py's MATCH_TYPES: QuickMatch, Ranked, CustomGameLocal,
+-- CustomGameOnline, Standard, Unranked) is the correct field for that filter and is stored here
+-- separately. Populated for future ingestions; existing rows are backfilled from raw_response by
+-- scripts/backfill_match_type.py since raw_response already holds it for every row that has one.
+ALTER TABLE replay_matches ADD COLUMN IF NOT EXISTS match_type TEXT;
+
 -- One row per player per round. shot_accuracy_pct is NULL (not 0) when shots_fired is 0 --
 -- "fired zero shots" is not the same as "fired shots and hit none".
 CREATE TABLE IF NOT EXISTS replay_operator_round_stats (
@@ -269,6 +279,8 @@ ALTER TABLE replay_engagements ADD COLUMN IF NOT EXISTS headshot BOOLEAN;
 -- metadata with an aggregate over that player's rounds. Backs get_match_history() in
 -- siege_coach_backend/data/replay_ingest.py -- the view does the join/aggregation once; only that function
 -- queries it (never exposed to LLM-generated SQL).
+-- CREATE OR REPLACE VIEW can only append new output columns, not insert them mid-list --
+-- match_type is appended at the end rather than next to `mode`, where it conceptually belongs.
 CREATE OR REPLACE VIEW replay_match_player_summary AS
 SELECT
     m.match_id,
@@ -285,10 +297,12 @@ SELECT
     SUM(r.shots_hit) AS shots_hit,
     CASE WHEN SUM(r.shots_fired) > 0
          THEN ROUND(SUM(r.shots_hit)::numeric / SUM(r.shots_fired) * 100, 2)
-         ELSE NULL END AS shot_accuracy_pct
+         ELSE NULL END AS shot_accuracy_pct,
+    m.match_type
 FROM replay_matches m
 JOIN replay_operator_round_stats r ON r.match_id = m.match_id
-GROUP BY m.match_id, m.played_at, m.map, m.mode, m.blue_score, m.orange_score, r.username;
+GROUP BY m.match_id, m.played_at, m.map, m.mode, m.blue_score, m.orange_score, r.username,
+         m.match_type;
 
 -- Issue #66 (r6-rec-parser ingestion): distinguishes which parser produced a match's rows.
 -- parser_version alone is ambiguous between the two systems' version strings (r6data's are

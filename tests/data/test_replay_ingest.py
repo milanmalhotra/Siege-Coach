@@ -564,6 +564,7 @@ def _local_round(overrides=None):
         "timestamp": "2026-01-01T00:00:00Z",
         "map": {"name": "BorderY10", "id": 407987100456},
         "gamemode": {"name": "QuickMatchBomb", "id": 400168582901},
+        "matchType": {"name": "Ranked", "id": 2},
     }
     if overrides:
         round_json.update(overrides)
@@ -593,9 +594,13 @@ def test_ingest_one_folder_local_persists_derived_rows(tmp_path, monkeypatch, db
         assert cur.fetchone() == ("success", TEST_MATCH_ID)
 
         cur.execute(
-            "SELECT map, mode, rounds_count FROM replay_matches WHERE match_id = %s", (TEST_MATCH_ID,)
+            "SELECT map, mode, match_type, rounds_count FROM replay_matches WHERE match_id = %s",
+            (TEST_MATCH_ID,),
         )
-        assert cur.fetchone() == ("BorderY10", "QuickMatchBomb", 1)
+        # mode (gamemode.name) and match_type (matchType.name) are captured independently --
+        # this fixture deliberately gives them unrelated values to prove neither is derived from
+        # the other.
+        assert cur.fetchone() == ("BorderY10", "QuickMatchBomb", "Ranked", 1)
 
         cur.execute(
             "SELECT shots_fired, shots_hit, shot_accuracy_pct, kills, deaths "
@@ -1336,16 +1341,17 @@ MATCH_HISTORY_IDS = ["test-mh-1", "test-mh-2", "test-mh-3"]
 
 
 def _insert_match_history_fixture(conn, match_id, played_at, map_name, mode, blue_score,
-                                   orange_score, kills, deaths, shots_fired, shots_hit):
+                                   orange_score, kills, deaths, shots_fired, shots_hit,
+                                   match_type=None):
     cur = conn.cursor()
     cur.execute(
         """
         INSERT INTO replay_matches
-            (match_id, played_at, map, mode, rounds_count, blue_score, orange_score)
-        VALUES (%s, %s, %s, %s, 1, %s, %s)
+            (match_id, played_at, map, mode, match_type, rounds_count, blue_score, orange_score)
+        VALUES (%s, %s, %s, %s, %s, 1, %s, %s)
         ON CONFLICT (match_id) DO NOTHING
         """,
-        (match_id, played_at, map_name, mode, blue_score, orange_score),
+        (match_id, played_at, map_name, mode, match_type, blue_score, orange_score),
     )
     accuracy = round(shots_hit / shots_fired * 100, 2) if shots_fired else None
     cur.execute(
@@ -1369,18 +1375,21 @@ def _cleanup_match_history_rows(conn, match_ids):
 
 @pytest.fixture
 def match_history_fixture(db_conn):
+    # mode is gamemode.name (objective type); match_type is matchType.name (playlist) -- test-mh-2
+    # deliberately has mode="Bomb" (no "ranked" substring anywhere) and match_type="Ranked", to
+    # mirror real r6-rec-parser data and catch a regression back to filtering on `mode`.
     _cleanup_match_history_rows(db_conn, MATCH_HISTORY_IDS)
     _insert_match_history_fixture(
         db_conn, "test-mh-1", "2026-01-01T00:00:00Z", "Oregon", "QuickMatchBomb",
-        4, 3, kills=3, deaths=1, shots_fired=50, shots_hit=25,
+        4, 3, kills=3, deaths=1, shots_fired=50, shots_hit=25, match_type="QuickMatch",
     )
     _insert_match_history_fixture(
-        db_conn, "test-mh-2", "2026-01-02T00:00:00Z", "Chalet", "RankedBomb",
-        5, 2, kills=5, deaths=2, shots_fired=80, shots_hit=40,
+        db_conn, "test-mh-2", "2026-01-02T00:00:00Z", "Chalet", "Bomb",
+        5, 2, kills=5, deaths=2, shots_fired=80, shots_hit=40, match_type="Ranked",
     )
     _insert_match_history_fixture(
         db_conn, "test-mh-3", "2026-01-03T00:00:00Z", "Bank", "QuickMatchBomb",
-        2, 6, kills=1, deaths=4, shots_fired=30, shots_hit=9,
+        2, 6, kills=1, deaths=4, shots_fired=30, shots_hit=9, match_type="QuickMatch",
     )
     yield db_conn
     _cleanup_match_history_rows(db_conn, MATCH_HISTORY_IDS)
@@ -1403,6 +1412,8 @@ def test_get_match_history_limits_to_n(match_history_fixture):
 
 
 def test_get_match_history_filters_by_known_mode(match_history_fixture):
+    # Regression: test-mh-2's `mode` column is "Bomb" (no "ranked" substring) -- this must match
+    # via match_type="Ranked", not by accidentally matching against `mode`.
     rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME, None, "ranked")
     assert [r["match_id"] for r in rows] == ["test-mh-2"]
 
@@ -2023,3 +2034,71 @@ def test_rederive_stored_matches_dispatches_to_local_derivation_for_rec_parser_s
         assert cur.fetchone() == ("0.2.0",)
     finally:
         _cleanup_rederive_rows(db_conn, [REDERIVE_LOCAL_ID])
+
+
+# The tests below exercise backfill_match_type() against the REAL local Postgres, reusing the
+# db_conn fixture and _insert_match_with_raw()/_cleanup_rederive_rows() above. Own match IDs,
+# always restricted via match_ids so these tests never touch real ingested matches.
+
+BACKFILL_MT_ID = "test-backfill-mt-1"
+BACKFILL_MT_NORAW_ID = "test-backfill-mt-noraw"
+
+
+@pytest.mark.skipif(
+    not os.path.exists(REC_PARSER_FIXTURE_PATH), reason="_rec_parser_response.json not generated"
+)
+def test_backfill_match_type_populates_from_raw_response(db_conn):
+    _cleanup_rederive_rows(db_conn, [BACKFILL_MT_ID])
+    round0 = _load_local_round0()  # matchType.name == "QuickMatch"
+    _insert_match_with_raw(
+        db_conn, BACKFILL_MT_ID,
+        {"parserVersion": "0.2.0", "matchID": BACKFILL_MT_ID, "rounds": [round0]},
+    )
+    try:
+        summary = replay_ingest.backfill_match_type(match_ids=[BACKFILL_MT_ID])
+
+        assert summary == {"updated": 1, "skipped_no_raw": 0}
+
+        cur = db_conn.cursor()
+        cur.execute("SELECT match_type FROM replay_matches WHERE match_id = %s", (BACKFILL_MT_ID,))
+        assert cur.fetchone() == ("QuickMatch",)
+    finally:
+        _cleanup_rederive_rows(db_conn, [BACKFILL_MT_ID])
+
+
+def test_backfill_match_type_skips_null_raw_response(db_conn):
+    _cleanup_rederive_rows(db_conn, [BACKFILL_MT_NORAW_ID])
+    _insert_match_with_raw(db_conn, BACKFILL_MT_NORAW_ID, None)
+    try:
+        summary = replay_ingest.backfill_match_type(match_ids=[BACKFILL_MT_NORAW_ID])
+
+        assert summary == {"updated": 0, "skipped_no_raw": 1}
+
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT match_type FROM replay_matches WHERE match_id = %s", (BACKFILL_MT_NORAW_ID,)
+        )
+        assert cur.fetchone() == (None,)
+    finally:
+        _cleanup_rederive_rows(db_conn, [BACKFILL_MT_NORAW_ID])
+
+
+@pytest.mark.skipif(
+    not os.path.exists(REC_PARSER_FIXTURE_PATH), reason="_rec_parser_response.json not generated"
+)
+def test_backfill_match_type_is_rerunnable_noop_once_populated(db_conn):
+    _cleanup_rederive_rows(db_conn, [BACKFILL_MT_ID])
+    round0 = _load_local_round0()
+    _insert_match_with_raw(
+        db_conn, BACKFILL_MT_ID,
+        {"parserVersion": "0.2.0", "matchID": BACKFILL_MT_ID, "rounds": [round0]},
+    )
+    try:
+        first = replay_ingest.backfill_match_type(match_ids=[BACKFILL_MT_ID])
+        second = replay_ingest.backfill_match_type(match_ids=[BACKFILL_MT_ID])
+
+        assert first == {"updated": 1, "skipped_no_raw": 0}
+        # already populated -- match_type IS NULL no longer matches, so nothing left to do
+        assert second == {"updated": 0, "skipped_no_raw": 0}
+    finally:
+        _cleanup_rederive_rows(db_conn, [BACKFILL_MT_ID])
