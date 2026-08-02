@@ -1,6 +1,6 @@
 // src/vizFormat.test.js
 import { describe, it, expect } from 'vitest'
-import { prettyLabel, fmtNumber, kdRatio } from '../../src/utils/vizFormat.js'
+import { prettyLabel, fmtNumber, kdRatio, fmtClock } from '../../src/utils/vizFormat.js'
 
 describe('vizFormat', () => {
   it('prettyLabel uppercases and de-underscores', () => {
@@ -18,5 +18,19 @@ describe('vizFormat', () => {
     expect(kdRatio(130, 124)).toBe(1.05)
     expect(kdRatio(3, 0)).toBe(3)
     expect(kdRatio(0, 0)).toBe(0)
+  })
+})
+
+describe('fmtClock', () => {
+  it('formats countdown seconds as m:ss', () => {
+    expect(fmtClock(81)).toBe('1:21')
+    expect(fmtClock(9)).toBe('0:09')
+    expect(fmtClock(0)).toBe('0:00')
+    expect(fmtClock(113)).toBe('1:53')
+  })
+
+  it('returns a dash for a missing or non-numeric timestamp', () => {
+    expect(fmtClock(null)).toBe('—')
+    expect(fmtClock(undefined)).toBe('—')
   })
 })

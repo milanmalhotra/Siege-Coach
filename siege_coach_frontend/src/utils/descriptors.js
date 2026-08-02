@@ -1,6 +1,6 @@
 // src/descriptors.js
 import { tierFromRankPoints } from './rankTiers.js'
-import { fmtNumber, kdRatio, prettyLabel } from './vizFormat.js'
+import { fmtNumber, kdRatio, prettyLabel, fmtClock } from './vizFormat.js'
 
 // Helper: build a tile, or null when the row lacks the field (nulls are filtered out
 // by the caller so a missing field shrinks the row instead of rendering a dash tile).
@@ -195,64 +195,89 @@ function matchHistoryCards(question, result) {
   return cards
 }
 
+const SCOREBOARD_COLUMNS = ['PLAYER', 'OPERATOR', 'K/D', 'HS%', 'ACC%', 'WEAPON']
+
+function scoreboardRow(p) {
+  return [
+    String(p.username ?? '—'),
+    String(p.operator ?? '—'),
+    `${p.kills ?? 0}/${p.deaths ?? 0}`,
+    p.headshot_pct != null ? `${Math.round(p.headshot_pct)}%` : '—',
+    p.shot_accuracy_pct != null ? `${p.shot_accuracy_pct}%` : '—',
+    String(p.primary_weapon ?? '—'),
+  ]
+}
+
+// rounds[] carries the whole lobby now, so the summary tiles and the K/D chart have to pick
+// the asked player back out -- otherwise they'd sum all ten players and report a lobby total
+// as the player's own line.
+function askedPlayerRounds(d) {
+  const target = String(d.username ?? '').toLowerCase()
+  if (!target) return []
+  const out = []
+  for (const rnd of d.rounds) {
+    for (const side of ['attack', 'defense']) {
+      for (const row of rnd[side] ?? []) {
+        if (String(row.username ?? '').toLowerCase() === target) {
+          out.push({ ...row, round_number: rnd.round_number })
+        }
+      }
+    }
+  }
+  return out.sort((a, b) => (a.round_number ?? 0) - (b.round_number ?? 0))
+}
+
 function matchDetailCards(question, result) {
   const d = result.match_detail
   if (!d || !Array.isArray(d.rounds) || !d.rounds.length) return [null]
-  const rounds = d.rounds
-  const kills = rounds.reduce((s, r) => s + (r.kills ?? 0), 0)
-  const deaths = rounds.reduce((s, r) => s + (r.deaths ?? 0), 0)
-  const fired = rounds.reduce((s, r) => s + (r.shots_fired ?? 0), 0)
-  const hit = rounds.reduce((s, r) => s + (r.shots_hit ?? 0), 0)
-  const clutches = rounds.filter((r) => r.is_clutch).length
-  const accuracy = fired > 0 ? Math.round((hit / fired) * 1000) / 10 : 0
 
-  const cards = [
-    tilesCard(`${String(d.map ?? '')} · ${String(d.mode ?? '')}`, [
+  const cards = []
+  const mine = askedPlayerRounds(d)
+
+  // No username to scope by means no honest player-level summary -- show the lobby
+  // scoreboard alone rather than tiles that silently total the whole team.
+  if (mine.length) {
+    const kills = mine.reduce((s, r) => s + (r.kills ?? 0), 0)
+    const deaths = mine.reduce((s, r) => s + (r.deaths ?? 0), 0)
+    const fired = mine.reduce((s, r) => s + (r.shots_fired ?? 0), 0)
+    const hit = mine.reduce((s, r) => s + (r.shots_hit ?? 0), 0)
+    const clutches = mine.filter((r) => r.is_clutch).length
+    const accuracy = fired > 0 ? Math.round((hit / fired) * 1000) / 10 : 0
+
+    cards.push(tilesCard(`${String(d.map ?? '')} · ${String(d.mode ?? '')}`, [
       tile('FINAL', `${d.blue_score ?? '—'}–${d.orange_score ?? '—'}`),
       tile('K/D', `${kills}/${deaths}`),
       tile('ACCURACY', `${accuracy}%`),
       tile('CLUTCHES', fmtNumber(clutches)),
-    ]),
-    {
+    ]))
+    cards.push({
       kind: 'bars',
       title: 'KILLS VS DEATHS BY ROUND',
-      x: rounds.map((r) => `R${r.round_number + 1}`),
+      x: mine.map((r) => `R${(r.round_number ?? 0) + 1}`),
       series: [
-        { name: 'Kills', values: rounds.map((r) => r.kills ?? 0) },
-        { name: 'Deaths', values: rounds.map((r) => r.deaths ?? 0) },
+        { name: 'Kills', values: mine.map((r) => r.kills ?? 0) },
+        { name: 'Deaths', values: mine.map((r) => r.deaths ?? 0) },
       ],
-    },
-  ]
-
-  if (Array.isArray(d.engagements) && d.engagements.length) {
-    const counts = new Map()
-    for (const e of d.engagements) {
-      if (!e.outcome) continue
-      counts.set(e.outcome, (counts.get(e.outcome) ?? 0) + 1)
-    }
-    cards.push(tilesCard('ENGAGEMENT OUTCOMES',
-      [...counts].map(([outcome, n]) => tile(prettyLabel(outcome), fmtNumber(n)))))
+    })
   }
 
   cards.push({
-    kind: 'table',
-    title: 'ROUND DETAIL',
-    columns: ['ROUND', 'SIDE', 'OPERATOR', 'WEAPON', 'K/D', 'HS%', 'ACC%', 'CLUTCH'],
-    rows: rounds.map((r) => [
-      `R${r.round_number + 1}`,
-      r.side === 'Attacker' ? 'ATK' : 'DEF',
-      String(r.operator ?? '—'),
-      String(r.primary_weapon ?? '—'),
-      `${r.kills ?? 0}/${r.deaths ?? 0}`,
-      r.headshot_pct != null ? `${Math.round(r.headshot_pct)}%` : '—',
-      r.shot_accuracy_pct != null ? `${r.shot_accuracy_pct}%` : '—',
-      r.is_clutch ? '✓' : '—',
-    ]),
+    kind: 'round-tabs',
+    title: 'ROUNDS',
+    wide: true,
+    columns: SCOREBOARD_COLUMNS,
+    rounds: d.rounds.map((r) => ({
+      label: `R${(r.round_number ?? 0) + 1}`,
+      attack: (r.attack ?? []).map(scoreboardRow),
+      defense: (r.defense ?? []).map(scoreboardRow),
+      killFeed: (r.kill_feed ?? []).map((e) => ({
+        type: e.type,
+        text: e.text,
+        clock: fmtClock(e.time_in_seconds),
+      })),
+    })),
   })
 
-  if (Array.isArray(d.play_by_play) && d.play_by_play.length) {
-    cards.push({ kind: 'feed', title: 'PLAY-BY-PLAY', items: d.play_by_play })
-  }
   return cards
 }
 

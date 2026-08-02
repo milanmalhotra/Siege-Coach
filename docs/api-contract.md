@@ -233,16 +233,25 @@ last game?").
   "sql": null,
   "rows": [],                          // always empty on this variant
   "match_detail": {
-    "match_id": "...", "played_at": "2026-07-23T21:40:00Z",
+    "match_id": "...", "username": "GreasyJam", "played_at": "2026-07-23T21:40:00Z",
     "map": "Clubhouse", "mode": "Bomb", "blue_score": 4, "orange_score": 3,
-    "rounds": [ { "round_number": 0, "side": "Attacker", "operator": "Ash",
-                  "primary_weapon": "R4-C", "kills": 2, "deaths": 1,
-                  "headshot_pct": 50.0, "shot_accuracy_pct": 28.4,
-                  "shots_fired": 74, "shots_hit": 21, "is_clutch": false } ],
-    "engagements": [ { "round_number": 0, "player_a": "...", "player_b": "...",
-                       "first_shooter": "...", "winner": "...", "outcome": "...",
-                       "is_trade": false } ],   // per-kill detail; UI currently ignores these
-    "play_by_play": [ "GreasyJam killed Foe1", "..." ]   // strings; empty for pre-feature ingests
+    "rounds": [                          // every captured player, grouped by side
+      {
+        "round_number": 0,
+        "attack": [ { "username": "GreasyJam", "operator": "Ace",
+                      "kills": 2, "deaths": 1, "shots_fired": 74, "shots_hit": 21,
+                      "shot_accuracy_pct": 28.4, "headshots": 1, "headshot_pct": 50.0,
+                      "primary_weapon": "R4-C", "secondary_weapon": "M45 MEUSOC",
+                      "is_clutch": false } ],   // no "side" key -- the grouping is the side
+        "defense": [ /* same shape; empty on solo/local recordings */ ],
+        "kill_feed": [                   // ordered chronologically; the clock counts DOWN
+          { "type": "death",  "text": "Mxagic died",                "time_in_seconds": 113.0 },
+          { "type": "kill",   "text": "GreasyJam killed Xquiset",   "time_in_seconds": 81.0 },
+          { "type": "plant",  "text": "GreasyJam planted the bomb", "time_in_seconds": 63.0 },
+          { "type": "defuse", "text": "MeanBarrel defused the bomb","time_in_seconds": 20.0 }
+        ]
+      }
+    ]
   },
   "explanation": "...",                // LLM match summary, or null
   "error": null, "retries": 0,
@@ -250,8 +259,14 @@ last game?").
 }
 ```
 
-Chat bubble shows `explanation`; viz renders match tiles, a per-round table, and (when
-present) a play-by-play feed.
+Chat bubble shows `explanation`; viz renders match tiles and a kills-vs-deaths bar chart (both
+scoped to `username`), plus a round-tabs card carrying both sides' scoreboards and that round's
+kill feed. `username` is echoed back precisely so the tiles can stay player-scoped now that
+`rounds[]` holds the whole lobby.
+
+The flat `engagements` and `play_by_play` fields were removed in v3.53 (issue #60) rather than
+kept alongside the per-round shape -- single consumer, no external API contract to preserve.
+`replay_engagements` the table still exists and still backs the coaching-signal path.
 
 ### 2f. `source: "replay_coaching_signal"` — weakest map / gunfight / positioning
 
