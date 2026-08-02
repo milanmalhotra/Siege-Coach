@@ -282,22 +282,27 @@ kept alongside the per-round shape -- single consumer, no external API contract 
 
 ### 2f. `source: "replay_coaching_signal"` — weakest map / gunfight / positioning
 
-One row, whose keys depend on `stat_type`:
+One row, whose keys depend on `stat_type` (never itself present in the payload — the frontend
+descriptor keys on which fields are present instead):
 
 ```jsonc
 // weakest_map
 { "rows": [ { "map": "Kafe Dostoyevsky", "accuracy": 21.4, "rounds": 18 } ], ... }
 // first_shooter_win_rate
-{ "rows": [ { "shot_first_win_rate": 0.71, "shot_first_engagements": 84,
-              "not_shot_first_win_rate": 0.38, "not_shot_first_engagements": 66 } ], ... }
+{ "rows": [ { "shot_first_win_rate": 71.43, "shot_first_engagements": 84,
+              "not_shot_first_win_rate": 38.2, "not_shot_first_engagements": 66 } ], ... }
 // positioning_approach
-{ "rows": [ { "holding_win_rate": 0.55, "holding_engagements": 40,
-              "swinging_win_rate": 0.44, "swinging_engagements": 71 } ], ... }
+{ "rows": [ { "holding_win_rate": 55.0, "holding_engagements": 40,
+              "swinging_win_rate": 44.0, "swinging_engagements": 71 } ], ... }
 ```
 
+Win rates are 0-100 scale, not 0-1 fractions.
+
 Envelope is otherwise identical to 2d (`sql: null`, `retries: 0`, plus `narration`).
-No dedicated viz descriptor — rows render via the generic fallback cards. 100% local
-Postgres (added v3.36 — these questions previously misrouted to evaluation).
+`weakest_map` renders as a `tiles` card (MAP / ACCURACY / ROUNDS). The two paired-rate shapes
+render as a `rate-comparison` card: two horizontal bars (percent + sample-size sub-label) plus a
+one-line verdict naming the higher-rate side and the delta. 100% local Postgres (added v3.36 —
+these questions previously misrouted to evaluation; dedicated viz added v3.59, issue #137).
 
 ### 2g. `source: "out_of_scope"`
 
