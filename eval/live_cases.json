@@ -551,6 +551,18 @@
     "notes": "v3.19's hand-verified end-to-end flow ('How did I do in my last match?' + signed-in gamertag), now routes to the rich match-detail path instead of the old thin per-match summary (match_count==1, no mode named, per the match-detail-replay-derivation feature). Deliberately does not pin an exact map/round count, since the local replay DB is expected to keep growing from normal use (same lesson as v3.22's local_db re-seed) -- checks structure (a real match_detail dict with >=1 round) instead of exact values."
   },
   {
+    "id": "live_my_last_ranked_match_detail",
+    "question": "How did I perform in my last ranked match?",
+    "mode": "local_db",
+    "default_username": "GreasyJam",
+    "expected_intent": "live_player",
+    "expected_source": "replay_match_detail",
+    "expect_error": false,
+    "check_match_detail": true,
+    "expected_min_rounds": 1,
+    "notes": "v3.54, issue #176: a playlist qualifier on a single-match question must still reach the rich match-detail path -- before the fix this exact phrasing fell through to replay_match_history (the source assertion alone fails pre-fix, which is the regression pin). Structure-only checks like live_my_last_match_backfill, deliberately not pinning which match, but this case additionally depends on the local DB holding at least one match_type=Ranked replay for GreasyJam (true since 2026-07-18's Chalet match); if ranked replays are ever purged, this seeds an expect_error case instead."
+  },
+  {
     "id": "live_named_player_beats_backfill",
     "question": "What rank is Xquiset?",
     "mode": "snapshot",

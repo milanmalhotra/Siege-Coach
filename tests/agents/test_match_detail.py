@@ -169,9 +169,18 @@ def test_answer_match_detail_happy_path():
     assert result["match_detail"] == DETAIL_RESULT
     assert result["explanation"] == "Nice win!"
     assert result["rows"] == []
-    mock_get.assert_called_once_with("GreasyJam")
+    mock_get.assert_called_once_with("GreasyJam", mode=None)
     mock_explain.assert_called_once_with("How did I do in my last match?", DETAIL_RESULT,
                                           "GreasyJam")
+
+
+def test_answer_match_detail_passes_mode_to_get_match_detail():
+    with patch.object(match_detail, "get_match_detail", return_value=DETAIL_RESULT) as mock_get, \
+         patch.object(match_detail, "_explain_match_detail", return_value="Nice win!"):
+        match_detail.answer_match_detail("How did my last ranked match go?", "GreasyJam",
+                                          "ranked")
+
+    mock_get.assert_called_once_with("GreasyJam", mode="ranked")
 
 
 def test_answer_match_detail_no_data_is_an_error():
@@ -184,6 +193,16 @@ def test_answer_match_detail_no_data_is_an_error():
     mock_explain.assert_not_called()
 
 
+def test_answer_match_detail_no_data_error_names_the_mode():
+    # A player with no ranked matches asking about "my last ranked match" should be told the
+    # mode is what came up empty, mirroring answer_match_history()'s mode_note.
+    with patch.object(match_detail, "get_match_detail", return_value=None):
+        result = match_detail.answer_match_detail("How did my last ranked match go?",
+                                                   "NobodyReal", "ranked")
+
+    assert result["error"] == "No ingested match history found for NobodyReal in ranked."
+
+
 def test_answer_match_history_dispatches_to_detail_when_match_count_is_one():
     with patch.object(match_detail, "answer_match_detail", return_value={"source": "replay_match_detail"}) as mock_fn, \
          patch.object(match_detail, "get_match_history") as mock_history:
@@ -192,21 +211,24 @@ def test_answer_match_history_dispatches_to_detail_when_match_count_is_one():
         )
 
     assert result == {"source": "replay_match_detail"}
-    mock_fn.assert_called_once_with("How did I do in my last match?", "GreasyJam")
+    mock_fn.assert_called_once_with("How did I do in my last match?", "GreasyJam", None)
     mock_history.assert_not_called()
 
 
-def test_answer_match_history_does_not_dispatch_to_detail_when_mode_is_also_named():
-    # match_count=1 combined with a mode filter keeps today's thin-list behavior, since
-    # get_match_detail() has no mode filter of its own -- avoids silently dropping the filter.
-    with patch.object(match_detail, "answer_match_detail") as mock_detail, \
-         patch.object(match_detail, "get_match_history", return_value=MATCH_ROWS) as mock_history:
-        match_detail.answer_match_history(
+def test_answer_match_history_dispatches_to_detail_with_mode_when_mode_is_also_named():
+    # Issue #176: "how did i perform in my last ranked match" must get the rich detail view,
+    # with the mode filter threaded through rather than silently dropped or downgraded to the
+    # thin one-row list.
+    with patch.object(match_detail, "answer_match_detail",
+                      return_value={"source": "replay_match_detail"}) as mock_detail, \
+         patch.object(match_detail, "get_match_history") as mock_history:
+        result = match_detail.answer_match_history(
             "How did my last ranked match go?", _classification(match_count=1, mode="ranked"),
         )
 
-    mock_detail.assert_not_called()
-    mock_history.assert_called_once_with("GreasyJam", 1, "ranked")
+    assert result == {"source": "replay_match_detail"}
+    mock_detail.assert_called_once_with("How did my last ranked match go?", "GreasyJam", "ranked")
+    mock_history.assert_not_called()
 
 
 def test_answer_match_history_still_dispatches_to_list_for_multiple_matches():

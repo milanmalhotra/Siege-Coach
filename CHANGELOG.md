@@ -1,5 +1,38 @@
 # Changelog
 
+## v3.54 — Mode-Qualified Last-Match Questions Reach Match Detail (Issue #176)
+**Live smoke 40/40 (100%) twice back-to-back on the same build (case count 39 -> 40, one new
+regression case). Historical eval and narration eval not re-run -- neither suite's covered
+surface changed (this fix touched the match-history dispatch gate and get_match_detail(), not
+the SQL path or narrate_rows()). API eval not re-run -- surface unchanged (server.py
+untouched). 677 pytest (+5), 1 skipped.**
+
+### What shipped
+
+- **#176 -- "how did i perform in my last ranked match" returned the flat one-row history table
+  instead of v3.53's round-tabs detail card.** The classifier extracted the question correctly
+  (`match_count=1, mode="ranked"`), but `answer_match_history()` only dispatched to
+  `answer_match_detail()` when `n == 1 and mode is None` -- a deliberate v3.19-era punt
+  (its own test comment: "get_match_detail() has no mode filter of its own -- avoids silently
+  dropping the filter") that v3.53's richer detail view turned into a visible downgrade.
+  `get_match_detail()` now takes an optional `mode` and narrows its most-recent-match lookup
+  with `get_match_history()`'s exact semantics (MODE_PATTERNS against `match_type`, so
+  "ranked" matches match_type="Ranked" and never the objective-type `mode` column;
+  unrecognized/None applies no filter). The gate relaxed to `n == 1` with `mode` threaded
+  through, which also corrects match *selection*: "last ranked match" now picks the most
+  recent ranked match, not the most recent match overall. The no-data error names the mode
+  ("... found for X in ranked."), mirroring the history path's mode note.
+  New live smoke case `live_my_last_ranked_match_detail` pins the regression -- its
+  `expected_source: replay_match_detail` assertion alone fails pre-fix. `docs/api-contract.md`
+  updated (2d's stale "last ranked match" example, 2e's mode-narrowing note).
+
+### Notes
+
+- Found post-v3.53-merge by asking the app the question above; the browser answer for the same
+  question now renders the Chalet ranked match (correct selection) with full round tabs.
+- The affected history row surfaced a separate observation recorded on #176: that match's
+  `blue_score`/`orange_score` are null (the score tile renders dashes). Not addressed here.
+
 ## v3.53 — Match Detail: Round Tabs + Full-Lobby Scoreboards (Issue #60)
 **Live smoke 39/39 (100%) twice back-to-back on the same build. Historical eval and narration
 eval not re-run -- neither suite's covered surface changed (this branch touched the match-detail

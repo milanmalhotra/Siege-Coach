@@ -1187,10 +1187,14 @@ def _build_kill_feed(round_data: dict) -> list:
     return feed
 
 
-def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[dict]:
+def get_match_detail(username: str, match_id: Optional[str] = None,
+                     mode: Optional[str] = None) -> Optional[dict]:
     """
     Rich round-by-round detail for one match: the given match_id, or username's most recent
-    ingested match if match_id is None. Returns None if no matching match exists.
+    ingested match if match_id is None. `mode` narrows the most-recent lookup to that playlist
+    with get_match_history()'s exact semantics (MODE_PATTERNS against match_type; unrecognized
+    or None applies no filter); it is ignored when match_id is given. Returns None if no
+    matching match exists.
     {"match_id", "username", "played_at", "map", "mode", "blue_score", "orange_score",
      "rounds": [{"round_number",
                  "attack":  [{"username", "operator", "primary_weapon", "secondary_weapon",
@@ -1212,14 +1216,17 @@ def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[
             cur = conn.cursor()
 
             if match_id is None:
-                cur.execute(
-                    """
+                query = """
                     SELECT match_id FROM replay_match_player_summary
                     WHERE LOWER(username) = LOWER(%s)
-                    ORDER BY played_at DESC LIMIT 1
-                    """,
-                    (username,),
-                )
+                """
+                params = [username]
+                pattern = MODE_PATTERNS.get(mode) if mode else None
+                if pattern:
+                    query += " AND match_type ILIKE %s"
+                    params.append(pattern)
+                query += " ORDER BY played_at DESC LIMIT 1"
+                cur.execute(query, params)
                 row = cur.fetchone()
                 if not row:
                     return None
