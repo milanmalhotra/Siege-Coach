@@ -62,7 +62,12 @@ def test_rank_tiers_name_is_unique():
 
 
 def test_skillrank_foreign_key_is_attached():
-    assert _scalar("SELECT 1 FROM pg_constraint WHERE conname = 'fk_rp_skillrank'") == 1
+    """#169 attached this to the TEXT column; #170's rebuild replaced it with a surrogate FK on
+    round_performance_data.skillrank_id. Either satisfies the invariant that skillrank is a real,
+    enforced reference to rank_tiers -- but exactly one of them should exist, not neither."""
+    natural_key = _scalar("SELECT 1 FROM pg_constraint WHERE conname = 'fk_rp_skillrank'")
+    surrogate = _scalar("SELECT 1 FROM pg_constraint WHERE conname = 'fk_rpd_skillrank'")
+    assert (natural_key or surrogate) == 1
 
 
 def test_every_skillrank_value_resolves_to_a_tier():
@@ -104,3 +109,88 @@ def test_replay_matches_map_agrees_with_its_fk():
         "SELECT COUNT(*) FROM replay_matches rm JOIN maps m ON m.id = rm.map_id "
         "WHERE m.name IS DISTINCT FROM rm.map"
     ) == 0
+
+
+# --- issue #170: round_performance normalization -----------------------------------------------
+
+RP_VIEW_COLUMNS = [
+    "id", "dateid", "platform", "gamemode", "mapname_raw", "map_id", "matchid", "roundnumber",
+    "objectivelocation", "winrole", "endroundreason", "roundduration", "clearancelevel",
+    "skillrank", "role", "team", "haswon", "operator_raw", "operator_id", "nbkills", "isdead",
+    "primaryweapon", "primaryweapontype", "primarysight", "primarygrip", "primaryunderbarrel",
+    "primarybarrel", "secondaryweapon", "secondaryweapontype", "secondarysight", "secondarygrip",
+    "secondaryunderbarrel", "secondarybarrel", "secondarygadget",
+]
+
+
+def test_round_performance_is_a_view_over_the_normalized_table():
+    assert _scalar("SELECT relkind::text FROM pg_class WHERE relname = 'round_performance'") == "v"
+    assert _scalar(
+        "SELECT relkind::text FROM pg_class WHERE relname = 'round_performance_data'"
+    ) == "r"
+
+
+def test_view_preserves_every_original_column_name():
+    """The whole point of the view: schema_chunks.py documents these names to the LLM and
+    eval/cases.json queries them, so LLM-generated SQL must keep working verbatim."""
+    for col in RP_VIEW_COLUMNS:
+        assert _column_exists("round_performance", col), f"view lost column {col}"
+
+
+def test_normalized_columns_are_gone_from_the_physical_table():
+    """If a TEXT column survived the rebuild, the storage win didn't actually happen."""
+    for col in ["skillrank", "gamemode", "endroundreason", "primaryweapon", "winrole"]:
+        assert not _column_exists("round_performance_data", col), f"{col} still stored as TEXT"
+        assert _column_exists("round_performance_data", f"{col}_id")
+
+
+def test_unused_haswon_index_is_gone():
+    """49/51 selectivity; the planner chose a Seq Scan over it for every query shape."""
+    assert _scalar("SELECT 1 FROM pg_class WHERE relname = 'idx_rp_haswon'") is None
+    assert _scalar("SELECT 1 FROM pg_class WHERE relname = 'idx_rpd_haswon'") is None
+
+
+def test_no_row_lost_a_value_in_the_rebuild():
+    """Coverage regression guard: a normalized column may only be NULL where it was NULL before.
+    db/CLAUDE.md records an 18.8%-silently-NULL incident from this class of name matching."""
+    assert _scalar(
+        """
+        SELECT COUNT(*) FROM round_performance_data
+        WHERE skillrank_id IS NULL OR gamemode_id IS NULL OR endroundreason_id IS NULL
+           OR winrole_id IS NULL OR role_id IS NULL OR platform_id IS NULL
+        """
+    ) == 0
+
+
+def test_lookup_join_is_eliminated_when_unused():
+    """The view carries 19 LEFT JOINs; queries that don't reference them must not pay for them."""
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("EXPLAIN SELECT COUNT(*) FROM round_performance WHERE haswon")
+        plan = "\n".join(r[0] for r in cur.fetchall())
+        for lookup in ["rp_weapons", "rp_sights", "rp_barrels", "rp_end_round_reasons"]:
+            assert lookup not in plan, f"{lookup} join was not eliminated"
+    finally:
+        conn.close()
+
+
+def test_agent_role_can_read_the_view_but_not_the_physical_table():
+    """The grant lived on the dropped table; setup_agent_role.py must be re-run after the rebuild.
+    Keeping the _id table ungranted means LLM SQL cannot reach the surrogate keys."""
+    import os
+
+    import psycopg2
+
+    conn = psycopg2.connect(os.environ["AGENT_DATABASE_URL"])
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT skillrank FROM round_performance LIMIT 1")
+        assert cur.fetchone() is not None
+        try:
+            cur.execute("SELECT 1 FROM round_performance_data LIMIT 1")
+            assert False, "agent role should not be able to read round_performance_data"
+        except psycopg2.errors.InsufficientPrivilege:
+            conn.rollback()
+    finally:
+        conn.close()

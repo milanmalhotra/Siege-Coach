@@ -23,3 +23,4 @@ as the change they describe.
 | [0010](0010-local-rec-parsing.md) | Replays are parsed locally via r6-rec-parser, not uploaded |
 | [0011](0011-warning-vs-error-in-live-payload.md) | `warning` vs `error` in the live-data answer payload |
 | [0012](0012-natural-key-fk-for-rank-tiers.md) | A tier bridge table with a natural-key FK, not a surrogate-id normalization |
+| [0013](0013-rebuild-and-swap-for-bulk-normalization.md) | Rebuild-and-swap for bulk normalization, behind a name-preserving view |

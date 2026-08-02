@@ -20,10 +20,12 @@ across 22 files (only 1 loaded by default).
 erDiagram
     operators ||--o{ operator_weapons : has
     weapons ||--o{ operator_weapons : has
-    operators ||--o{ round_performance : "played as"
-    maps ||--o{ round_performance : "played on"
-    rank_tiers ||--o{ round_performance : "ranked at"
+    operators ||--o{ round_performance_data : "played as"
+    maps ||--o{ round_performance_data : "played on"
+    rank_tiers ||--o{ round_performance_data : "ranked at"
     rank_tiers ||--o{ ranks : "divided into"
+    rp_weapons ||--o{ round_performance_data : "primary/secondary"
+    weapons ||--o| rp_weapons : "catalogued as"
 
     operators {
         int id PK
@@ -95,41 +97,47 @@ erDiagram
         date start_date
     }
 
-    round_performance {
+    round_performance_data {
         bigint id PK
         int dateid
-        text platform
-        text gamemode
         text mapname_raw "e.g. CLUB_HOUSE"
         int map_id FK
         bigint matchid
         int roundnumber
         text objectivelocation
-        text winrole "Attacker or Defender"
-        text endroundreason
         int roundduration "seconds"
         int clearancelevel
-        text skillrank "e.g. Gold, Platinum"
-        text role "Attacker or Defender"
         int team
         boolean haswon
         text operator_raw "e.g. SWAT-CASTLE"
         int operator_id FK
         int nbkills
         boolean isdead
-        text primaryweapon
-        text primaryweapontype
-        text primarysight
-        text primarygrip
-        text primaryunderbarrel
-        text primarybarrel
-        text secondaryweapon
-        text secondaryweapontype
-        text secondarysight
-        text secondarygrip
-        text secondaryunderbarrel
-        text secondarybarrel
-        text secondarygadget
+        smallint platform_id FK
+        smallint gamemode_id FK
+        smallint winrole_id FK
+        smallint role_id FK
+        smallint endroundreason_id FK
+        smallint skillrank_id FK
+        smallint primaryweapon_id FK
+        smallint primaryweapontype_id FK
+        smallint primarysight_id FK
+        smallint primarygrip_id FK
+        smallint primaryunderbarrel_id FK
+        smallint primarybarrel_id FK
+        smallint secondaryweapon_id FK
+        smallint secondaryweapontype_id FK
+        smallint secondarysight_id FK
+        smallint secondarygrip_id FK
+        smallint secondaryunderbarrel_id FK
+        smallint secondarybarrel_id FK
+        smallint secondarygadget_id FK
+    }
+
+    rp_weapons {
+        smallint id PK
+        text name UK
+        int weapon_id FK "nullable link to the weapons encyclopedia"
     }
 
     loaded_ranked_files {
@@ -138,6 +146,38 @@ erDiagram
         timestamptz loaded_at
     }
 ```
+
+### `round_performance` is a view; `round_performance_data` is the table (issue #170)
+
+Every query in this codebase, and every LLM-generated query, reads **`round_performance`** — a view
+that presents the original 34 columns exactly as they were before v3.52. Nothing needs to know the
+storage changed.
+
+Underneath, `round_performance_data` stores the 19 enum-like columns as `SMALLINT` foreign keys
+into 12 small lookup tables (`rp_weapons`, `rp_sights`, `rp_barrels`, `rp_sides`,
+`rp_end_round_reasons`, …, plus `rank_tiers` from #169). Primary/secondary pairs share a lookup
+where they share a domain — barrels overlap in 7 of 8 values, sights 5 of 7, `winrole`/`role` are
+identical.
+
+As TEXT those columns were 614 MB of a 1,341 MB heap. The rebuild took the table from **1,673 MB to
+840 MB total** (heap 1,341 → 622, indexes 331 → 219) with data proven byte-identical.
+
+Three things worth knowing before touching this:
+
+- **The view exists to protect the column names.** They are documented to the LLM in
+  `schema_chunks.py` and queried by name throughout `eval/cases.json`. Postgres eliminates a
+  `LEFT JOIN` to a unique key when the column isn't referenced, so a query touching none of them
+  plans exactly as it did before — there is no cost to the indirection.
+- **The view is not writable.** A 19-join view is not auto-updatable, so `db/load.py` writes to
+  `round_performance_data` and resolves each value to its lookup id, inserting genuinely new values
+  as it encounters them.
+- **`db/setup_agent_role.py` must be re-run after a rebuild.** The grant lived on the old table.
+  `round_performance_data` is intentionally left ungranted, so LLM-generated SQL can reach the view
+  but never the surrogate keys.
+
+`haswon` has no index: it is 49/51 selectivity and the planner chose a sequential scan over the old
+`idx_rp_haswon` for every representative query shape. Rationale and the rejected alternatives are in
+`docs/adr/0013-rebuild-and-swap-for-bulk-normalization.md`.
 
 ### Rank tiers vs rank divisions (issue #169)
 

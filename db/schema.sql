@@ -79,50 +79,128 @@ CREATE TABLE IF NOT EXISTS seasons (
     start_date      DATE
 );
 
--- One row = one player in one round of the Season 5 ranked dataset.
-CREATE TABLE IF NOT EXISTS round_performance (
-    id                      BIGSERIAL PRIMARY KEY,
-    dateid                  INTEGER,
-    platform                TEXT,
-    gamemode                TEXT,
-    mapname_raw             TEXT,              -- original CSV value e.g. CLUB_HOUSE
-    map_id                  INTEGER REFERENCES maps(id),
-    matchid                 BIGINT,
-    roundnumber             INTEGER,
-    objectivelocation       TEXT,
-    winrole                 TEXT,              -- 'Attacker' or 'Defender'
-    endroundreason          TEXT,
-    roundduration           INTEGER,           -- seconds
-    clearancelevel          INTEGER,
-    skillrank               TEXT,              -- e.g. 'Gold', 'Platinum'
-    role                    TEXT,              -- 'Attacker' or 'Defender'
-    team                    INTEGER,
-    haswon                  BOOLEAN,
-    operator_raw            TEXT,              -- original CSV value e.g. SWAT-CASTLE
-    operator_id             INTEGER REFERENCES operators(id),
-    nbkills                 INTEGER,
-    isdead                  BOOLEAN,
-    primaryweapon           TEXT,
-    primaryweapontype       TEXT,
-    primarysight            TEXT,
-    primarygrip             TEXT,
-    primaryunderbarrel      TEXT,
-    primarybarrel           TEXT,
-    secondaryweapon         TEXT,
-    secondaryweapontype     TEXT,
-    secondarysight          TEXT,
-    secondarygrip           TEXT,
-    secondaryunderbarrel    TEXT,
-    secondarybarrel         TEXT,
-    secondarygadget         TEXT
+-- Issue #170: the Season 5 ranked dump's 19 enum-like TEXT columns are normalized into SMALLINT
+-- foreign keys against the small lookup tables below. As stored TEXT they were 614 MB of a
+-- 1341 MB heap; the rebuild took the table from 1673 MB to 840 MB total (-50%).
+--
+-- `round_performance` is a VIEW (further down) that reproduces every original column name by
+-- joining these back. That is load-bearing, not cosmetic: those column names are documented to
+-- the LLM in siege_coach_backend/data/schema_chunks.py and appear throughout eval/cases.json, so
+-- LLM-generated SQL has to keep working verbatim. Postgres eliminates a LEFT JOIN to a unique key
+-- when the column isn't referenced, so queries that don't touch these columns pay nothing.
+--
+-- Primary/secondary pairs share a lookup where they share a domain (barrels overlap 7 of 8 values,
+-- sights 5 of 7, sides are identical). skillrank uses rank_tiers from issue #169.
+-- rank_tiers (issue #169) is one of these lookups and is defined here rather than with `ranks`
+-- further down, because round_performance_data references it. sort_order is the lowest min_mmr
+-- seen for the tier, so Emerald sorts itself between Platinum and Diamond.
+CREATE TABLE IF NOT EXISTS rank_tiers (
+    id          SMALLSERIAL PRIMARY KEY,
+    name        TEXT NOT NULL UNIQUE,
+    sort_order  INTEGER
 );
 
-CREATE INDEX IF NOT EXISTS idx_rp_operator_id ON round_performance(operator_id);
-CREATE INDEX IF NOT EXISTS idx_rp_map_id      ON round_performance(map_id);
-CREATE INDEX IF NOT EXISTS idx_rp_skillrank   ON round_performance(skillrank);
-CREATE INDEX IF NOT EXISTS idx_rp_haswon      ON round_performance(haswon);
-CREATE INDEX IF NOT EXISTS idx_rp_matchid     ON round_performance(matchid);
-CREATE INDEX IF NOT EXISTS idx_rp_gamemode    ON round_performance(gamemode);
+CREATE TABLE IF NOT EXISTS rp_weapons           (id SMALLSERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS rp_weapon_types      (id SMALLSERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS rp_sights            (id SMALLSERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS rp_grips             (id SMALLSERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS rp_underbarrels      (id SMALLSERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS rp_barrels           (id SMALLSERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS rp_sides             (id SMALLSERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS rp_gadgets           (id SMALLSERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS rp_gamemodes         (id SMALLSERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS rp_platforms         (id SMALLSERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS rp_end_round_reasons (id SMALLSERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+
+-- Nullable link to the real weapons encyclopedia, populated where a name resolves (60 of 62).
+-- 'Shield' has no encyclopedia row at all and 'HK417' does not match by name; both are left NULL
+-- rather than aliased onto a near-neighbour -- the same refusal-to-guess as issue #169's
+-- Stadium 2020.
+ALTER TABLE rp_weapons ADD COLUMN IF NOT EXISTS weapon_id INTEGER REFERENCES weapons(id);
+
+-- One row = one player in one round of the Season 5 ranked dataset.
+CREATE TABLE IF NOT EXISTS round_performance_data (
+    id                       BIGSERIAL PRIMARY KEY,
+    dateid                   INTEGER,
+    mapname_raw              TEXT,              -- original CSV value e.g. CLUB_HOUSE
+    map_id                   INTEGER REFERENCES maps(id),
+    matchid                  BIGINT,
+    roundnumber              INTEGER,
+    objectivelocation        TEXT,
+    roundduration            INTEGER,           -- seconds
+    clearancelevel           INTEGER,
+    team                     INTEGER,
+    haswon                   BOOLEAN,
+    operator_raw             TEXT,              -- original CSV value e.g. SWAT-CASTLE
+    operator_id              INTEGER REFERENCES operators(id),
+    nbkills                  INTEGER,
+    isdead                   BOOLEAN,
+    platform_id              SMALLINT REFERENCES rp_platforms(id),
+    gamemode_id              SMALLINT REFERENCES rp_gamemodes(id),
+    winrole_id               SMALLINT REFERENCES rp_sides(id),
+    role_id                  SMALLINT REFERENCES rp_sides(id),
+    endroundreason_id        SMALLINT REFERENCES rp_end_round_reasons(id),
+    skillrank_id             SMALLINT REFERENCES rank_tiers(id),
+    primaryweapon_id         SMALLINT REFERENCES rp_weapons(id),
+    primaryweapontype_id     SMALLINT REFERENCES rp_weapon_types(id),
+    primarysight_id          SMALLINT REFERENCES rp_sights(id),
+    primarygrip_id           SMALLINT REFERENCES rp_grips(id),
+    primaryunderbarrel_id    SMALLINT REFERENCES rp_underbarrels(id),
+    primarybarrel_id         SMALLINT REFERENCES rp_barrels(id),
+    secondaryweapon_id       SMALLINT REFERENCES rp_weapons(id),
+    secondaryweapontype_id   SMALLINT REFERENCES rp_weapon_types(id),
+    secondarysight_id        SMALLINT REFERENCES rp_sights(id),
+    secondarygrip_id         SMALLINT REFERENCES rp_grips(id),
+    secondaryunderbarrel_id  SMALLINT REFERENCES rp_underbarrels(id),
+    secondarybarrel_id       SMALLINT REFERENCES rp_barrels(id),
+    secondarygadget_id       SMALLINT REFERENCES rp_gadgets(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_rpd_operator_id ON round_performance_data(operator_id);
+CREATE INDEX IF NOT EXISTS idx_rpd_map_id      ON round_performance_data(map_id);
+CREATE INDEX IF NOT EXISTS idx_rpd_skillrank   ON round_performance_data(skillrank_id);
+CREATE INDEX IF NOT EXISTS idx_rpd_matchid     ON round_performance_data(matchid);
+CREATE INDEX IF NOT EXISTS idx_rpd_gamemode    ON round_performance_data(gamemode_id);
+-- No index on haswon: it is 49/51 selectivity and the planner chose a Seq Scan over the old
+-- idx_rp_haswon for every representative query shape (issue #170). Win-rate queries aggregate it
+-- via SUM(CASE WHEN ...) over rows already narrowed by an indexed predicate.
+
+-- The public interface. Reproduces the pre-#170 column set and order exactly, so every existing
+-- query -- including LLM-generated SQL -- is unaffected. The agent role is granted SELECT on this
+-- view only, never on round_performance_data, so generated SQL cannot reach the _id columns.
+-- NOTE: db/setup_agent_role.py must be re-run after the rebuild -- the grant lived on the old
+-- table, and the view is a different object.
+CREATE OR REPLACE VIEW round_performance AS
+SELECT rp.id, rp.dateid, pl.name AS platform, gm.name AS gamemode, rp.mapname_raw, rp.map_id,
+       rp.matchid, rp.roundnumber, rp.objectivelocation, wr.name AS winrole,
+       er.name AS endroundreason, rp.roundduration, rp.clearancelevel, rt.name AS skillrank,
+       ro.name AS role, rp.team, rp.haswon, rp.operator_raw, rp.operator_id, rp.nbkills,
+       rp.isdead,
+       pw.name AS primaryweapon, pwt.name AS primaryweapontype, ps.name AS primarysight,
+       pg.name AS primarygrip, pu.name AS primaryunderbarrel, pb.name AS primarybarrel,
+       sw.name AS secondaryweapon, swt.name AS secondaryweapontype, ss.name AS secondarysight,
+       sg.name AS secondarygrip, su.name AS secondaryunderbarrel, sb.name AS secondarybarrel,
+       sga.name AS secondarygadget
+FROM round_performance_data rp
+LEFT JOIN rp_platforms          pl  ON pl.id  = rp.platform_id
+LEFT JOIN rp_gamemodes          gm  ON gm.id  = rp.gamemode_id
+LEFT JOIN rp_sides              wr  ON wr.id  = rp.winrole_id
+LEFT JOIN rp_sides              ro  ON ro.id  = rp.role_id
+LEFT JOIN rp_end_round_reasons  er  ON er.id  = rp.endroundreason_id
+LEFT JOIN rank_tiers            rt  ON rt.id  = rp.skillrank_id
+LEFT JOIN rp_weapons            pw  ON pw.id  = rp.primaryweapon_id
+LEFT JOIN rp_weapon_types       pwt ON pwt.id = rp.primaryweapontype_id
+LEFT JOIN rp_sights             ps  ON ps.id  = rp.primarysight_id
+LEFT JOIN rp_grips              pg  ON pg.id  = rp.primarygrip_id
+LEFT JOIN rp_underbarrels       pu  ON pu.id  = rp.primaryunderbarrel_id
+LEFT JOIN rp_barrels            pb  ON pb.id  = rp.primarybarrel_id
+LEFT JOIN rp_weapons            sw  ON sw.id  = rp.secondaryweapon_id
+LEFT JOIN rp_weapon_types       swt ON swt.id = rp.secondaryweapontype_id
+LEFT JOIN rp_sights             ss  ON ss.id  = rp.secondarysight_id
+LEFT JOIN rp_grips              sg  ON sg.id  = rp.secondarygrip_id
+LEFT JOIN rp_underbarrels       su  ON su.id  = rp.secondaryunderbarrel_id
+LEFT JOIN rp_barrels            sb  ON sb.id  = rp.secondarybarrel_id
+LEFT JOIN rp_gadgets            sga ON sga.id = rp.secondarygadget_id;
 
 -- Tracks which ranked-dump CSV files have been loaded into round_performance, so re-running
 -- db/load.py (or bumping --ranked-files) skips files already ingested instead of re-inserting
@@ -366,28 +444,13 @@ CREATE INDEX IF NOT EXISTS idx_rm_map_id ON replay_matches(map_id);
 -- full referential integrity with no 4M-row rewrite, whose 18 MB payoff would not survive the
 -- MVCC bloat of the UPDATE. Issue #170 owns swapping it for a 2-byte id, as one pass over all
 -- 19 enum-like columns rather than a second rewrite for this one.
-CREATE TABLE IF NOT EXISTS rank_tiers (
-    id          SMALLSERIAL PRIMARY KEY,
-    name        TEXT NOT NULL UNIQUE,
-    sort_order  INTEGER            -- lowest min_mmr seen for the tier; Emerald sorts itself
-);
-
+-- rank_tiers itself is created further up, alongside the other round_performance lookups, because
+-- round_performance_data references it.
 ALTER TABLE ranks ADD COLUMN IF NOT EXISTS tier_id SMALLINT REFERENCES rank_tiers(id);
 
--- Guarded rather than unconditional: schema.sql must stay safe to run against a database whose
--- rank_tiers has not been seeded yet (db/load_encyclopedia_from_api.py::load_rank_tiers, or
--- scripts/backfill_rank_tiers.py). Once seeded, a later re-run adds the constraint.
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_rp_skillrank')
-       AND EXISTS (SELECT 1 FROM rank_tiers)
-       AND NOT EXISTS (
-           SELECT 1 FROM round_performance rp
-           LEFT JOIN rank_tiers rt ON rt.name = rp.skillrank
-           WHERE rp.skillrank IS NOT NULL AND rt.name IS NULL
-       )
-    THEN
-        ALTER TABLE round_performance
-            ADD CONSTRAINT fk_rp_skillrank FOREIGN KEY (skillrank) REFERENCES rank_tiers(name);
-    END IF;
-END $$;
+-- ISSUE #170 SUPERSEDES #169's natural-key FK here. #169 attached
+-- `FOREIGN KEY (skillrank) REFERENCES rank_tiers(name)` to the TEXT column deliberately, to get
+-- referential integrity without a 4M-row rewrite (ADR-0012). #170's rebuild made that rewrite
+-- worthwhile for all 19 enum-like columns at once, so skillrank is now skillrank_id SMALLINT with
+-- a conventional surrogate FK declared on round_performance_data above. ADR-0012's "the id swap
+-- is deferred to #170" consequence is discharged; see ADR-0013.

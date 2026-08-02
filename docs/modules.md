@@ -173,8 +173,10 @@ CenteredPrompt, the chart primitives under `components/charts/`) do what their n
   recorded in CHANGELOG.md.
 - **`scripts/`** — dev-server launchers and one-time utilities (`embed_schema.py`
   populates `schema_embeddings`; `backfill_replay_map.py` and `backfill_rank_tiers.py`
-  apply issue #169's map-name resolution and rank-tier bridge to existing rows). The
-  backfills are safely re-runnable.
+  apply issue #169's map-name resolution and rank-tier bridge to existing rows;
+  `normalize_round_performance.py` performs issue #170's rebuild-and-swap of
+  `round_performance` into a normalized table behind a view, per ADR-0013). All three
+  are safely re-runnable and no-op once applied.
 - **`tests/`** — pytest; mirrors `siege_coach_backend/`'s package structure
   (`tests/agents/`, `tests/clients/`, `tests/data/`, ...). Frontend logic tests are
   vitest, colocated as `*.test.js` next to their modules.
