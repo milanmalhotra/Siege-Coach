@@ -47,13 +47,26 @@ function radarOption(card, palette) {
 
 function barsRowsOption(card, palette) {
   const base = baseGrid(palette)
+  const hasIcons = card.rows.some((r) => r.icon)
+  const rich = {}
+  if (hasIcons) {
+    card.rows.forEach((r, i) => {
+      if (r.icon) rich[`icon${i}`] = { height: 16, backgroundColor: { image: r.icon }, align: 'center' }
+    })
+  }
+  const axisLabel = hasIcons
+    ? {
+        ...axisText(palette),
+        rich,
+        formatter: (value, index) => (card.rows[index]?.icon ? `{icon${index}| } ${value}` : value),
+      }
+    : axisText(palette)
   return {
     ...base,
     grid: { ...base.grid, right: 40 },
     xAxis: { type: 'value', axisLabel: axisText(palette),
       splitLine: { lineStyle: { color: palette.border } } },
-    yAxis: { type: 'category', data: card.rows.map((r) => r.label),
-      inverse: true, axisLabel: axisText(palette) },
+    yAxis: { type: 'category', data: card.rows.map((r) => r.label), inverse: true, axisLabel },
     series: [{
       type: 'bar',
       data: card.rows.map((r) => r.value),
