@@ -57,6 +57,124 @@ def test_derive_local_round_stats_kills_deaths_from_matchfeedback():
     assert by_username["bob"]["deaths"] == 1
 
 
+# --- issue #177: final match score -----------------------------------------------------------
+
+def _scored_round(your_score, enemy_score, your_start=0, enemy_start=0, your_first=True):
+    your = {"name": "YOUR TEAM", "startingScore": your_start, "score": your_score,
+            "won": False, "role": "Attack"}
+    enemy = {"name": "ENEMY TEAM", "startingScore": enemy_start, "score": enemy_score,
+             "won": False, "role": "Defense"}
+    return {"teams": [your, enemy] if your_first else [enemy, your]}
+
+
+def test_final_score_reads_the_last_round_not_the_first():
+    # teams[].score is the score AFTER that round, so only the last round carries the final.
+    match_json = {"rounds": [
+        _scored_round(0, 1), _scored_round(1, 1), _scored_round(5, 4, 4, 4),
+    ]}
+    assert replay_ingest._final_score(match_json) == (5, 4)
+
+
+def test_final_score_maps_by_team_name_not_array_position():
+    # Verified live: the teams array order is NOT stable across matches (Chalet lists YOUR
+    # TEAM first, Consulate and Calypso list ENEMY TEAM first). Indexing would silently swap
+    # the scoreboard on over half the matches.
+    your_first = {"rounds": [_scored_round(5, 3, your_first=True)]}
+    enemy_first = {"rounds": [_scored_round(5, 3, your_first=False)]}
+    assert replay_ingest._final_score(your_first) == (5, 3)
+    assert replay_ingest._final_score(enemy_first) == (5, 3)
+
+
+def test_final_score_accepts_a_scoreless_partial_recording():
+    # 12 of 35 live matches are single-round captures whose scores don't sum to the round
+    # count (custom games sitting at 0-0, or a mid-match round). 0-0 is the honest recorded
+    # score and must not be rejected as "missing".
+    assert replay_ingest._final_score({"rounds": [_scored_round(0, 0)]}) == (0, 0)
+
+
+def test_final_score_returns_none_when_the_expected_team_names_are_absent():
+    # Rather than guess by position when the parser's vocabulary changes.
+    match_json = {"rounds": [{"teams": [
+        {"name": "TEAM A", "score": 5}, {"name": "TEAM B", "score": 3}]}]}
+    assert replay_ingest._final_score(match_json) == (None, None)
+
+
+def test_final_score_returns_none_for_missing_or_empty_rounds():
+    assert replay_ingest._final_score({}) == (None, None)
+    assert replay_ingest._final_score({"rounds": []}) == (None, None)
+    assert replay_ingest._final_score({"rounds": [{}]}) == (None, None)
+
+
+# --- issue #165: teamkills must not count as kills or won engagements -----------------------
+
+LOCAL_ROUND_TEAMKILL = {
+    **LOCAL_ROUND_BASIC,
+    "players": [
+        {"username": "alice", "teamIndex": 0, "operator": {"name": "Ash", "id": 1}},
+        {"username": "carol", "teamIndex": 0, "operator": {"name": "Thermite", "id": 3}},
+        {"username": "bob", "teamIndex": 1, "operator": {"name": "Rook", "id": 2}},
+    ],
+    # alice kills her own teammate carol, then kills the enemy bob
+    "matchFeedback": [
+        _kill_event("alice", "carol", 150.0),
+        _kill_event("alice", "bob", 140.0),
+    ],
+    "hits": [_hit("alice", "bob", 140.0, is_kill=True)],
+    "shots": [_shot("alice", 151.0), _shot("alice", 141.0)],
+    "loadouts": [
+        {"username": "alice", "operator": {"name": "Ash", "id": 1},
+         "primaryWeapon": "R4-C", "secondaryWeapon": "M45 MEUSOC", "gadgets": []},
+        {"username": "carol", "operator": {"name": "Thermite", "id": 3},
+         "primaryWeapon": "556XI", "secondaryWeapon": "M45 MEUSOC", "gadgets": []},
+        {"username": "bob", "operator": {"name": "Rook", "id": 2},
+         "primaryWeapon": "MP5", "secondaryWeapon": "P9", "gadgets": []},
+    ],
+}
+
+
+def test_derive_local_round_stats_excludes_teamkills_from_kills():
+    rows = replay_ingest.derive_local_round_stats(LOCAL_ROUND_TEAMKILL)
+    by_username = {r["username"]: r for r in rows}
+    # alice landed two Kill events but only one was an enemy
+    assert by_username["alice"]["kills"] == 1
+
+
+def test_derive_local_round_stats_keeps_teamkill_as_a_death():
+    # A teamkill death is still a real death -- the victim did die. Only the killer's
+    # credit is withdrawn.
+    rows = replay_ingest.derive_local_round_stats(LOCAL_ROUND_TEAMKILL)
+    by_username = {r["username"]: r for r in rows}
+    assert by_username["carol"]["deaths"] == 1
+    assert by_username["bob"]["deaths"] == 1
+
+
+def test_derive_local_round_stats_counts_kill_when_team_is_unknown():
+    # A killer or victim absent from players[] has no knowable team. Dropping the kill would
+    # lose real data on a guess; keep it and only exclude provable same-team kills.
+    round_json = {
+        **LOCAL_ROUND_TEAMKILL,
+        "matchFeedback": [_kill_event("alice", "ghost", 150.0)],
+    }
+    rows = replay_ingest.derive_local_round_stats(round_json)
+    assert {r["username"]: r for r in rows}["alice"]["kills"] == 1
+
+
+def test_derive_local_engagements_skips_teamkills():
+    # A teamkill is not a gunfight won -- leaving it in inflates first-shooter and
+    # positioning win rates, which is the whole point of these rows.
+    engs = replay_ingest.derive_local_engagements(LOCAL_ROUND_TEAMKILL)
+    assert [(e["player_a"], e["player_b"]) for e in engs] == [("alice", "bob")]
+
+
+def test_derive_local_engagements_keeps_kill_when_team_is_unknown():
+    round_json = {
+        **LOCAL_ROUND_TEAMKILL,
+        "matchFeedback": [_kill_event("alice", "ghost", 150.0)],
+    }
+    engs = replay_ingest.derive_local_engagements(round_json)
+    assert [(e["player_a"], e["player_b"]) for e in engs] == [("alice", "ghost")]
+
+
 def test_derive_local_round_stats_shots_and_accuracy():
     rows = replay_ingest.derive_local_round_stats(LOCAL_ROUND_BASIC)
     alice = {r["username"]: r for r in rows}["alice"]
@@ -1294,14 +1412,15 @@ def test_get_coaching_signals_returns_none_on_db_error(monkeypatch):
     assert replay_ingest.get_coaching_signals("AnyUser") is None
 
 
-def test_ingest_one_folder_local_preserves_existing_blue_orange_score_on_conflict(
+def test_ingest_one_folder_local_writes_the_derived_blue_orange_score(
     tmp_path, monkeypatch, db_conn
 ):
-    # r6-rec-parser can't determine blue_score/orange_score (design spec's "Backfill UPDATE
-    # semantics") -- the new INSERT's column list and its ON CONFLICT ... DO UPDATE SET clause
-    # both deliberately omit them, so a pre-existing match's scores must survive a local-parser
-    # re-ingestion untouched instead of getting clobbered to NULL, while other columns (e.g.
-    # map) still update normally.
+    # REWRITTEN for issue #177. This test previously asserted that a re-ingestion left
+    # blue_score/orange_score untouched, on the premise that "r6-rec-parser can't determine
+    # blue_score/orange_score". That premise is false: teams[].score on the last round carries
+    # them, verified across all 35 live matches. The old insert omitted the columns entirely,
+    # which is why every match sat at NULL and the match-detail FINAL tile rendered as a dash.
+    # A derived score now wins over whatever was stored.
     folder = tmp_path / "Match-test-fixture-score"
     folder.mkdir()
     (folder / "Match-test-fixture-score-R01.rec").write_bytes(b"fake")
@@ -1316,7 +1435,7 @@ def test_ingest_one_folder_local_preserves_existing_blue_orange_score_on_conflic
         )
         db_conn.commit()
 
-        fake_match = _local_match([_local_round()])
+        fake_match = _local_match([_local_round()])  # YOUR TEAM 1 - ENEMY TEAM 0
         monkeypatch.setattr(
             replay_ingest.rec_parser_client, "parse_match_local", lambda f: fake_match
         )
@@ -1327,8 +1446,48 @@ def test_ingest_one_folder_local_preserves_existing_blue_orange_score_on_conflic
             (TEST_MATCH_ID,),
         )
         blue, orange, map_name = cur.fetchone()
-        assert (blue, orange) == (7, 3)      # preserved, not clobbered to NULL
+        assert (blue, orange) == (1, 0)      # derived from the last round, replacing the stale 7-3
         assert map_name == "Border"          # other columns still update normally (#169: resolved)
+    finally:
+        _cleanup_test_rows(db_conn, folder.name)
+
+
+def test_ingest_one_folder_local_keeps_existing_score_when_none_can_be_derived(
+    tmp_path, monkeypatch, db_conn
+):
+    # The protective half of the rewritten test above, kept as real tested behavior rather
+    # than a side effect of omitting the columns. When this parse yields no derivable score
+    # (unrecognized team names here), the ON CONFLICT clause COALESCEs, so an existing score
+    # survives instead of being clobbered to NULL.
+    folder = tmp_path / "Match-test-fixture-noscore"
+    folder.mkdir()
+    (folder / "Match-test-fixture-noscore-R01.rec").write_bytes(b"fake")
+
+    _cleanup_test_rows(db_conn, folder.name)
+    try:
+        cur = db_conn.cursor()
+        cur.execute(
+            "INSERT INTO replay_matches (match_id, blue_score, orange_score, source) "
+            "VALUES (%s, 7, 3, 'rec-parser')",
+            (TEST_MATCH_ID,),
+        )
+        db_conn.commit()
+
+        unscorable = _local_round()
+        unscorable["teams"] = [{"name": "TEAM A", "score": 5, "role": "Attack"},
+                               {"name": "TEAM B", "score": 3, "role": "Defense"}]
+        monkeypatch.setattr(
+            replay_ingest.rec_parser_client,
+            "parse_match_local",
+            lambda f: _local_match([unscorable]),
+        )
+        replay_ingest._ingest_one_folder(db_conn, folder)
+
+        cur.execute(
+            "SELECT blue_score, orange_score FROM replay_matches WHERE match_id = %s",
+            (TEST_MATCH_ID,),
+        )
+        assert cur.fetchone() == (7, 3)      # preserved, not clobbered to NULL
     finally:
         _cleanup_test_rows(db_conn, folder.name)
 

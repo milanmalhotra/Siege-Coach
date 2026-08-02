@@ -183,6 +183,79 @@ def _derive_local_clutches(round_json: dict) -> Dict[str, bool]:
     return result
 
 
+_YOUR_TEAM_NAME = "YOUR TEAM"
+_ENEMY_TEAM_NAME = "ENEMY TEAM"
+
+
+def _final_score(match_json: dict) -> tuple:
+    """
+    Returns (blue_score, orange_score) for a match, or (None, None) when it can't be read.
+
+    Issue #177. `blue_score`/`orange_score` were added to the schema in v3.18 with a comment
+    promising they would be "populated for future ingestions", but the insert never carried
+    them -- so every match had NULL scores and the match-detail FINAL tile rendered as a dash.
+    The data was in the stored raw_response the whole time.
+
+    Three things verified against all 35 live matches before writing this:
+
+    - `teams[].score` is the score AFTER that round (Chalet round 0 is 0-1 from 0-0 and round 8
+      is 5-4 from 4-4), so only the LAST round carries the final score.
+    - Teams are matched by NAME, never by array position: the order is not stable across
+      matches (Chalet lists YOUR TEAM first, Consulate and Calypso list ENEMY TEAM first), so
+      indexing would silently swap the scoreboard on over half of them. Both names are present
+      and spelled identically in 35/35 matches, with exactly 2 teams each.
+    - `teams[].won` is NOT used and must not be: it is unreliable, with both teams reporting
+      won=true on some rounds (Chalet rounds 1 and 8). `score` is monotonic and coherent
+      everywhere.
+
+    Deliberately NOT asserted: that the two scores sum to the round count. That holds only for
+    complete recordings -- 12 of 35 live matches are single-round captures where it doesn't
+    (a custom game sitting at 0-0, or one round pulled from the middle of a real match). For
+    those, this returns the score as of the end of what was actually recorded, which is the
+    honest available answer and still strictly better than NULL.
+    """
+    rounds = match_json.get("rounds") or []
+    if not rounds:
+        return (None, None)
+    by_name = {
+        t.get("name"): t.get("score")
+        for t in (rounds[-1].get("teams") or [])
+    }
+    blue, orange = by_name.get(_YOUR_TEAM_NAME), by_name.get(_ENEMY_TEAM_NAME)
+    if blue is None or orange is None:
+        return (None, None)
+    return (blue, orange)
+
+
+def _same_team_predicate(round_json: dict):
+    """
+    Returns is_teamkill(killer, victim) -> bool for one round (issue #165).
+
+    r6-rec-parser's matchFeedback Kill events don't distinguish a teamkill from a real kill, so
+    a teamkill was being credited to the killer and recorded as a won engagement -- inflating
+    kills, first-shooter win rate and positioning win rate. `players[].teamIndex` is already in
+    the parser output, so no parser-side change is needed.
+
+    Only PROVABLE same-team kills are reported. If either name is absent from players[] its
+    team is unknowable, and the kill is kept: dropping a real kill on a guess is the worse
+    error, and the honesty convention throughout this module is to prefer None/keep over a
+    fabricated verdict.
+    """
+    team_by_name = {
+        p["username"]: p.get("teamIndex")
+        for p in (round_json.get("players") or [])
+        if p.get("username")
+    }
+
+    def is_teamkill(killer, victim) -> bool:
+        killer_team = team_by_name.get(killer)
+        victim_team = team_by_name.get(victim)
+        return (killer_team is not None and victim_team is not None
+                and killer_team == victim_team)
+
+    return is_teamkill
+
+
 def derive_local_round_stats(round_json: dict) -> List[dict]:
     """
     Issue #66 (r6-rec-parser ingestion). Given one round's r6-rec-parser dict (matchFeedback,
@@ -209,7 +282,14 @@ def derive_local_round_stats(round_json: dict) -> List[dict]:
     """
     match_feedback = round_json["matchFeedback"]
     kills = [u for u in match_feedback if u["type"]["name"] == "Kill"]
-    kills_by_name = Counter(u["username"] for u in kills if u.get("username"))
+    # Teamkills earn the killer no credit (issue #165), but a teamkill DEATH is still a real
+    # death -- the victim did die -- so deaths_by_name and _derive_local_clutches' aliveness
+    # tracking both stay over the unfiltered kill list.
+    is_teamkill = _same_team_predicate(round_json)
+    kills_by_name = Counter(
+        u["username"] for u in kills
+        if u.get("username") and not is_teamkill(u.get("username"), u.get("target"))
+    )
     deaths_by_name = Counter(u["target"] for u in kills if u.get("target"))
 
     shots_fired = Counter(s["shooter"] for s in round_json["shots"] if s["shooter"])
@@ -294,11 +374,18 @@ def derive_local_engagements(
         if s["shooter"]:
             shots_by_name.setdefault(s["shooter"], []).append(s["timeSecs"])
 
+    # A teamkill is not a gunfight won -- emitting a row for one inflates first-shooter and
+    # positioning win rates, the two signals these rows exist to produce (issue #165).
+    # kill_sequence still enumerates the full feed so it stays the kill's true feed position.
+    is_teamkill = _same_team_predicate(round_json)
+
     engagements = []
     for kill_sequence, event in enumerate(kills):
         killer = event.get("username")
         victim = event.get("target")
         if not killer or not victim:
+            continue
+        if is_teamkill(killer, victim):
             continue
         kill_time = event["timeInSeconds"]
 
@@ -492,18 +579,27 @@ def _ingest_one_folder(conn, folder: Path) -> int:
             """
             INSERT INTO replay_matches
                 (match_id, played_at, map, map_id, mode, match_type, rounds_count, raw_response,
-                 parser_version, source)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'rec-parser')
+                 parser_version, blue_score, orange_score, source)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'rec-parser')
             ON CONFLICT (match_id) DO UPDATE SET
                 map = EXCLUDED.map, map_id = EXCLUDED.map_id, mode = EXCLUDED.mode,
                 match_type = EXCLUDED.match_type,
                 rounds_count = EXCLUDED.rounds_count, raw_response = EXCLUDED.raw_response,
-                parser_version = EXCLUDED.parser_version, source = EXCLUDED.source
+                parser_version = EXCLUDED.parser_version,
+                -- COALESCE, not a plain overwrite: a derived score always wins, but when this
+                -- parse can't produce one (_final_score returns NULLs) an existing score must
+                -- survive rather than being clobbered to NULL. Preserves the protective intent
+                -- of the pre-#177 code, which omitted these columns entirely because the local
+                -- parser was believed to be scoreless.
+                blue_score = COALESCE(EXCLUDED.blue_score, replay_matches.blue_score),
+                orange_score = COALESCE(EXCLUDED.orange_score, replay_matches.orange_score),
+                source = EXCLUDED.source
             """,
             (match_id, first_round.get("timestamp") or None,
              map_name, map_id, first_round.get("gamemode", {}).get("name"),
              first_round.get("matchType", {}).get("name"),
-             len(rounds), psycopg2.extras.Json(match_json), match_json.get("parserVersion")),
+             len(rounds), psycopg2.extras.Json(match_json), match_json.get("parserVersion"),
+             *_final_score(match_json)),
         )
 
         cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
@@ -621,9 +717,14 @@ def rederive_stored_matches(match_ids: Optional[List[str]] = None) -> dict:
                 cur.execute("DELETE FROM replay_engagements WHERE match_id = %s", (match_id,))
                 _insert_derived_rows_local(cur, match_id, raw_response)
                 parser_version = raw_response.get("parserVersion")
+                # blue_score/orange_score are re-read here too (issue #177): they are derived
+                # from the same stored raw_response, so a re-derivation that refreshed the
+                # round stats but left a stale (or NULL) scoreboard would be half a backfill.
+                blue_score, orange_score = _final_score(raw_response)
                 cur.execute(
-                    "UPDATE replay_matches SET parser_version = %s WHERE match_id = %s",
-                    (parser_version, match_id),
+                    "UPDATE replay_matches SET parser_version = %s, blue_score = %s, "
+                    "orange_score = %s WHERE match_id = %s",
+                    (parser_version, blue_score, orange_score, match_id),
                 )
                 conn.commit()
                 summary["rederived"] += 1
