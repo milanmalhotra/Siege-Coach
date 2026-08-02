@@ -7,9 +7,11 @@ the database (issue #124). Two consumers:
 - data/schema_context.py derives STATIC_SCHEMA_FALLBACK from the full list at import time
   (the no-retrieval fallback path), so the fallback can never drift behind the chunks again.
 
-Retrieval pressure warning (see get_schema_context()): top_k is 5 against 11 chunks with
-zero headroom -- adding a chunk or materially growing one can evict a needed chunk on real
-questions. Re-measure retrieval ranks when touching this list, don't assume.
+Retrieval pressure warning (see get_schema_context()): top_k is 5 against 12 chunks, so
+headroom is already negative -- adding a chunk or materially growing one can evict a needed
+chunk on real questions. Re-measure retrieval ranks when touching this list, don't assume.
+eval/retrieval_cases.json (issue #17) asserts specific chunks stay retrievable for pinned
+questions; run eval/run_retrieval_eval.py after any change here.
 """
 
 CHUNKS = [

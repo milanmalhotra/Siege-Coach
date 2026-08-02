@@ -31,7 +31,7 @@ def _fake_conn(rows):
 def test_get_schema_context_returns_joined_chunks_on_success():
     fake_voyage = MagicMock()
     fake_voyage.embed.return_value = MagicMock(embeddings=[[0.1, 0.2]])
-    conn = _fake_conn([("chunk one",), ("chunk two",)])
+    conn = _fake_conn([("table_operators", "chunk one"), ("table_maps", "chunk two")])
 
     with patch.object(schema_context, "_get_voyage", return_value=fake_voyage), \
          patch.object(schema_context, "get_conn", return_value=conn):
@@ -73,3 +73,31 @@ def test_get_schema_context_falls_back_to_static_schema_on_db_failure():
         result = schema_context.get_schema_context("How many operators are attackers?")
 
     assert result == schema_context.STATIC_SCHEMA_FALLBACK
+
+
+def test_retrieve_chunk_ids_returns_ranked_ids_not_content():
+    # Issue #17: the retrieval eval needs a primitive that exposes WHICH chunks were
+    # retrieved, ranked, so a case can assert "chunk X is in/out of the top-k" directly --
+    # get_schema_context alone only returns joined content, with no way to tell which chunk
+    # a paragraph came from or where it ranked.
+    fake_voyage = MagicMock()
+    fake_voyage.embed.return_value = MagicMock(embeddings=[[0.1, 0.2]])
+    conn = _fake_conn([("table_round_performance", "content a"), ("game_notes", "content b")])
+
+    with patch.object(schema_context, "_get_voyage", return_value=fake_voyage), \
+         patch.object(schema_context, "get_conn", return_value=conn):
+        result = schema_context.retrieve_chunk_ids("Who's the strongest operator?")
+
+    assert result == ["table_round_performance", "game_notes"]
+
+
+def test_retrieve_chunk_ids_propagates_failure_instead_of_falling_back():
+    # Unlike get_schema_context, this is the low-level primitive the retrieval eval calls
+    # directly -- a retrieval eval case needs to see a real failure, not a silently
+    # substituted static fallback that would make every case vacuously unscoreable.
+    with patch.object(schema_context, "_get_voyage", side_effect=RuntimeError("Voyage is down")):
+        try:
+            schema_context.retrieve_chunk_ids("How many operators are attackers?")
+            assert False, "expected RuntimeError to propagate"
+        except RuntimeError:
+            pass

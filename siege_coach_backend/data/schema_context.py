@@ -47,9 +47,47 @@ def _get_voyage():
 # 'SecureArea' instead of 'SECURE_AREA', returning 0. In both cases the needed chunk sat at rank
 # exactly 5, so 5 is the smallest value that fixes them. Tuning parameter, not an architecture
 # change -- no ADR.
-# NOTE: headroom is back to 0. With 11 chunks and top_k=5, adding a twelfth chunk (or materially
-# growing an existing one) can evict a needed chunk again. Re-measure retrieval ranks when
-# touching CHUNKS, don't assume.
+# NOTE: issue #169 (rank_tiers bridge) added a twelfth chunk without re-measuring retrieval,
+# so headroom is already negative -- 12 chunks at top_k=5, one slot further underwater than
+# this comment used to claim. Re-measure retrieval ranks when touching CHUNKS, don't assume.
+# Issue #17's retrieval eval (eval/retrieval_cases.json) now catches an eviction directly
+# instead of via mysterious downstream SQL failures.
+def _retrieve(question: str, top_k: int) -> list:
+    """Embed the question and return the top-k (chunk_id, content) pairs from
+    schema_embeddings, ranked nearest-first. No error handling -- callers decide whether a
+    failure should raise (retrieve_chunk_ids, for eval use) or fall back
+    (get_schema_context, for the production SQL-generation path)."""
+    client = _get_voyage()
+    result = client.embed([question], model="voyage-3", input_type="query")
+    q_vec = result.embeddings[0]
+
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            SELECT chunk_id, content
+            FROM schema_embeddings
+            ORDER BY embedding <=> %s::vector
+            LIMIT %s
+            """,
+            (q_vec, top_k),
+        )
+        return cur.fetchall()
+    finally:
+        conn.close()
+
+
+def retrieve_chunk_ids(question: str, top_k: int = 5) -> list:
+    """Embed the question and return the ranked list of chunk_ids retrieved from
+    schema_embeddings, without joining content. Issue #17: the lower-level primitive a
+    retrieval-quality eval calls directly, to assert which chunks were retrieved for a
+    question before the SQL-generation step runs at all. Unlike get_schema_context, this
+    does not fall back on failure -- a broken retrieval must surface as an error, not a
+    silently-passing eval case."""
+    return [row[0] for row in _retrieve(question, top_k)]
+
+
 def get_schema_context(question: str, top_k: int = 5) -> str:
     """Embed the question and retrieve the top-k most relevant schema chunks. Falls back to
     STATIC_SCHEMA_FALLBACK (full prompt-stuffing, no retrieval) if the Voyage embed call or the
@@ -57,25 +95,7 @@ def get_schema_context(question: str, top_k: int = 5) -> str:
     schema_embeddings created but never populated) -- so a Voyage outage or an unseeded table
     degrades the historical path rather than crashing or blanking it."""
     try:
-        client = _get_voyage()
-        result = client.embed([question], model="voyage-3", input_type="query")
-        q_vec = result.embeddings[0]
-
-        conn = get_conn()
-        try:
-            cur = conn.cursor()
-            cur.execute(
-                """
-                SELECT content
-                FROM schema_embeddings
-                ORDER BY embedding <=> %s::vector
-                LIMIT %s
-                """,
-                (q_vec, top_k),
-            )
-            chunks = [row[0] for row in cur.fetchall()]
-        finally:
-            conn.close()
+        chunks = [row[1] for row in _retrieve(question, top_k)]
 
         # Issue #118: an existing-but-empty schema_embeddings table (schema.sql run,
         # embed_schema.py never run or failed midway) is not an exception -- the query
