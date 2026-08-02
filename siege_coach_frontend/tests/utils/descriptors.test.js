@@ -348,6 +348,7 @@ describe('replay_coaching_signal', () => {
     expect(cards).toHaveLength(1)
     expect(cards[0]).toMatchObject({
       kind: 'tiles',
+      title: 'WEAKEST MAP',
       tiles: [
         { label: 'MAP', value: 'Kafe Dostoyevsky', tone: undefined },
         { label: 'ACCURACY', value: '21.4%', tone: undefined },
@@ -373,6 +374,30 @@ describe('replay_coaching_signal', () => {
       ],
       verdict: 'Shooting first wins 33 pts more often, across 150 engagements.',
     })
+  })
+
+  it('verdict delta matches the displayed rounded percentages, not the raw difference', () => {
+    const cards = structuredCards('what is my gunfight win rate?', replayCoaching([
+      {
+        shot_first_win_rate: 71.5, shot_first_engagements: 40,
+        not_shot_first_win_rate: 38.4, not_shot_first_engagements: 40,
+      },
+    ]))
+    // raw diff is 33.1 (rounds to 33), but displayed values are 72% and 38% -- a diff of 34.
+    // The verdict must agree with the displayed numbers, not the raw ones.
+    expect(cards[0].bars[0].display).toBe('72%')
+    expect(cards[0].bars[1].display).toBe('38%')
+    expect(cards[0].verdict).toBe('Shooting first wins 34 pts more often, across 80 engagements.')
+  })
+
+  it('singular "pt" when the delta is exactly 1', () => {
+    const cards = structuredCards('what is my gunfight win rate?', replayCoaching([
+      {
+        shot_first_win_rate: 51.4, shot_first_engagements: 40,
+        not_shot_first_win_rate: 50.2, not_shot_first_engagements: 40,
+      },
+    ]))
+    expect(cards[0].verdict).toBe('Shooting first wins 1 pt more often, across 80 engagements.')
   })
 
   it('positioning_approach: emits a rate-comparison card labeled HELD vs SWUNG', () => {

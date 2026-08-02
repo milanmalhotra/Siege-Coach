@@ -283,16 +283,18 @@ function matchDetailCards(question, result) {
 
 function rateComparisonCard(title, a, b) {
   const total = a.engagements + b.engagements
-  const delta = Math.round(Math.abs(a.win_rate - b.win_rate))
+  const ra = Math.round(a.win_rate)
+  const rb = Math.round(b.win_rate)
+  const delta = Math.abs(ra - rb)
   const verdict = delta === 0
     ? `Even split, across ${total} engagements.`
-    : `${a.win_rate >= b.win_rate ? a.verdictLabel : b.verdictLabel} wins ${delta} pts more often, across ${total} engagements.`
+    : `${a.win_rate >= b.win_rate ? a.verdictLabel : b.verdictLabel} wins ${delta} pt${delta === 1 ? '' : 's'} more often, across ${total} engagements.`
   return {
     kind: 'rate-comparison',
     title,
     bars: [
-      { label: a.label, value: a.win_rate, display: `${Math.round(a.win_rate)}%`, sub: `${a.engagements} fights` },
-      { label: b.label, value: b.win_rate, display: `${Math.round(b.win_rate)}%`, sub: `${b.engagements} fights` },
+      { label: a.label, value: a.win_rate, display: `${ra}%`, sub: `${a.engagements} fights` },
+      { label: b.label, value: b.win_rate, display: `${rb}%`, sub: `${b.engagements} fights` },
     ],
     verdict,
   }
@@ -302,7 +304,7 @@ function coachingSignalCards(question, result) {
   const r = result.rows[0]
   if (!r) return [null]
   if (r.map !== undefined) {
-    return [tilesCard(undefined, [
+    return [tilesCard('WEAKEST MAP', [
       tile('MAP', r.map),
       tile('ACCURACY', r.accuracy != null ? `${r.accuracy}%` : null),
       tile('ROUNDS', r.rounds != null ? fmtNumber(r.rounds) : null),

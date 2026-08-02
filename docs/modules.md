@@ -154,7 +154,7 @@ CenteredPrompt, the chart primitives under `components/charts/`) do what their n
 | `pollState.js` | Pure state machine for the ingest poll loop (continue/finish/error + failure counting) | extracted so the StrictMode-sensitive loop is unit-testable |
 | `vizspec.js` | Turns an answer dict into a viz spec: evaluation → radar cards, else descriptors, else fallback | scans messages newest-first for the latest viz-worthy answer |
 | `descriptors.js` | Per-answer-type card builders, keyed `live:{stat_type}` or `source` | the backend→frontend mapping table lives here |
-| `fallback.js` | Generic cards for rows no descriptor claims (e.g. SQL results, coaching signals) | |
+| `fallback.js` | Generic cards for rows no descriptor claims (e.g. SQL results, replay match-history sub-shapes) | |
 | `vizFormat.js`, `rankTiers.js`, `echartsOptions.js` | Formatting helpers, rank-points → tier mapping, card spec → ECharts options | all pure, all unit-tested |
 | `WelcomeCard.jsx` | The setup flow: field validation display, ingest polling (via `pollState.js`), handoff to chat | proceeds to chat on ingest `done` *or* `error` |
 | `VizPanel.jsx` / `ChatColumn.jsx` | Render the viz spec / the message list + input | |
