@@ -1,5 +1,93 @@
 # Changelog
 
+## v3.56 — Final Match Score, and Teamkills Stop Counting as Kills (Issues #177, #165)
+**Live smoke 40/40 (100%) twice back-to-back on the same build. Historical eval 52/52 (100%).
+Narration eval 8/8 (100%). 754 pytest (+11), 1 skipped. API eval not re-run — surface
+unchanged (`server.py` untouched). Frontend untouched, so vitest not re-run.**
+
+Two replay-pipeline correctness bugs under epic #130, shipped together because both are
+"we derive the wrong thing from `raw_response`" and one backfill run covers both.
+
+### #177 — every match had no final score
+
+`blue_score`/`orange_score` were NULL on **all 35 matches**, so the match-detail FINAL tile
+rendered `—–—` on 100% of answers — including "how did I perform in my last ranked match",
+the app's flagship single-match question.
+
+The cause is a gap between intent and code: v3.18 added the columns with a schema comment
+promising they'd be *"populated for future ingestions"*, and the insert never carried them.
+The data was sitting unread in `raw_response` the entire time.
+
+New `_final_score()` reads the **last** round's `teams[].score`. Three things verified against
+all 35 live matches before writing it:
+
+- `teams[].score` is the score **after** that round (Chalet R0 is 0-1 from 0-0; R8 is 5-4 from
+  4-4), so only the last round holds the final.
+- Teams are matched **by name, never by array position** — the order is not stable (Chalet
+  lists YOUR TEAM first; Consulate and Calypso list ENEMY TEAM first). Both names appear,
+  identically spelled, in 35/35 matches with exactly two teams. Worth noting how easy this
+  trap is: while hand-writing a verification expectation, I read Calypso off array order and
+  got it backwards. The code, which maps by name, got it right.
+- **`teams[].won` is not used and must not be** — both teams report `won=true` on some rounds.
+  `score` is monotonic and coherent everywhere.
+
+**Deliberately not asserted: that the two scores sum to `rounds_count`.** That invariant was
+proposed in #177's own body and is wrong in general — it holds only for complete recordings.
+12 of 35 matches are single-round captures where it fails (a custom game sitting at 0-0, or
+one round pulled from mid-match). Those now store the score as of the end of what was actually
+recorded, which is the honest answer and still strictly better than NULL.
+
+`ON CONFLICT` uses `COALESCE` rather than a plain overwrite, so a parse that yields no
+derivable score can't clobber an existing one — preserving the protective intent of the
+pre-fix code, which omitted the columns entirely.
+
+### #165 — teamkills counted as kills and as won gunfights
+
+`matchFeedback` Kill events don't distinguish a teamkill, so one was credited to the killer
+*and* recorded as a won engagement, inflating first-shooter and positioning win rates — the
+two signals the coaching path exists to produce.
+
+New `_same_team_predicate()` uses `players[].teamIndex`, already present in the parser output
+(no r6-rec-parser change needed). Only **provable** same-team kills are excluded: if either
+name is absent from `players[]` the team is unknowable and the kill is kept, since dropping a
+real kill on a guess is the worse error. Teamkill **deaths** are kept — the victim did die —
+as is clutch aliveness tracking.
+
+### Backfill
+
+`rederive_stored_matches()` already re-derived round stats and engagements from stored
+`raw_response`, so it was extended to refresh the scores too and a single run covered both
+issues. A `pg_dump` of the three affected tables was taken first. Deltas match the predictions
+exactly:
+
+| | before | after | Δ |
+|---|---|---|---|
+| matches with NULL score | 35 | **0** | −35 |
+| `SUM(kills)` | 783 | 780 | **−3** — exactly the 3 teamkills #165 reported |
+| `SUM(deaths)` | 773 | 773 | 0 — TK deaths kept, as specified |
+| `replay_engagements` rows | 780 | 777 | −3 |
+| `replay_operator_round_stats` rows | 1124 | 1124 | 0 |
+
+No negative scores; 23 of 35 matches sum to `rounds_count`, matching the 12 known partial
+recordings. Verified end-to-end: `get_match_detail()` now returns `blue_score=1`/
+`orange_score=4` for the most recent ranked match, so the tile renders `1–4`.
+
+### A test that had locked in the bug
+
+`test_ingest_one_folder_local_preserves_existing_blue_orange_score_on_conflict` asserted that
+scores survive a re-ingestion untouched, on the stated premise that *"r6-rec-parser can't
+determine blue_score/orange_score"*. That premise is false, and the test was holding the bug
+in place — the same pattern as the v3.19 dispatch gate that #176 had to undo. It was
+**rewritten** to assert the new behavior rather than deleted, and its genuinely valuable half
+(don't clobber a good score with NULL) is now a separate test of the `COALESCE` path.
+
+### Doc corrections
+
+`db/schema.sql` and `docs/schema.md` both still carried v3.18's "populated for future
+ingestions only" claim; both now describe what the columns actually hold. Separately,
+`docs/schema.md` claimed `replay_match_player_summary` was "this project's only view" — stale
+since v3.52 made `round_performance` a view too (ADR-0013). Corrected in passing.
+
 ## v3.55 — Backlog Bucket A: Ten Mechanical Fixes (Issues #9, #10, #11, #13, #14, #20, #21, #41, #42, #61)
 **Historical eval 52/52 (100%) twice back-to-back on the same build. Live smoke 40/40 (100%)
 twice. Narration eval 8/8 (100%). API eval 7/7 (100%) -- run because `run_api_eval.py` itself
