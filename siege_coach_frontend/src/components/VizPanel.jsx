@@ -3,6 +3,7 @@ import TileRow from './charts/TileRow.jsx'
 import RankCard from './charts/RankCard.jsx'
 import FeedList from './charts/FeedList.jsx'
 import DataTable from './charts/DataTable.jsx'
+import RoundTabs from './charts/RoundTabs.jsx'
 
 export const RENDERERS = {
   radar: EChart,
@@ -12,6 +13,7 @@ export const RENDERERS = {
   rank: RankCard,
   feed: FeedList,
   table: DataTable,
+  'round-tabs': RoundTabs,
 }
 
 export default function VizPanel({ spec }) {
@@ -26,7 +28,7 @@ export default function VizPanel({ spec }) {
       <div className="viz-grid">
         {spec.cards.map((card, i) => {
           const Renderer = RENDERERS[card.kind]
-          const spanBoth = spec.cards.length === 1 ||
+          const spanBoth = card.wide || spec.cards.length === 1 ||
             (i === spec.cards.length - 1 && i % 2 === 0)
           return (
             <div key={i} className={`viz-card ${spanBoth ? 'viz-card-wide' : ''}`}>

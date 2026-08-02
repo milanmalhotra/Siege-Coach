@@ -567,3 +567,65 @@
   padding: 3px 0;
   color: var(--text-dim);
 }
+
+/* Round tabs (match detail) */
+
+.round-tab-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.round-tab {
+  background: var(--inset);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-family: var(--font-heading);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  padding: 5px 11px;
+}
+
+.round-tab:hover {
+  color: var(--text);
+}
+
+.round-tab-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.round-side + .round-side {
+  margin-top: 16px;
+}
+
+.round-side-label {
+  color: var(--text-dim);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  margin: 0 0 6px;
+}
+
+.round-side-empty {
+  color: var(--text-dim);
+  font-size: var(--font-size-sm);
+  margin: 0;
+}
+
+.kill-feed-clock {
+  color: var(--text-dim);
+  display: inline-block;
+  min-width: 42px;
+}
+
+.kill-feed-icon {
+  color: var(--accent);
+  display: inline-block;
+  min-width: 18px;
+}
