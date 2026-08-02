@@ -1,5 +1,42 @@
 # Changelog
 
+## v3.60 — Operator and Rank Icons (Issue #152)
+**vitest full suite green (`npm run test`), no regressions. No backend changes -- season_id
+already flowed to the frontend on `stats` rows; this is a pure frontend rendering feature.**
+
+Rank tiles and operator bar charts were text-only. Operator icon (82 SVGs) and rank badge
+(two PNG sets) assets were vendored back in July but never wired into the UI -- this closes
+that gap across all three places operator/rank names render as plain text: `RankCard`, the
+operator bar chart's category labels, and the operator stats table.
+
+Two new pure-logic utilities do the lookup work: `operatorIcons.js` normalizes an operator's
+display name (lowercase, Unicode diacritic stripping, plus an explicit `ø`/`Ø` special case
+since NFD normalization doesn't decompose it) and resolves it against the vendored SVG set --
+verified against all 78 real operators in `r6 encyclopedia/operators.csv`, with the only miss
+being generic `"Recruit"` (no generic icon exists, only 5 color variants). `rankIcons.js`
+resolves a season-aware rank badge: `ranked_icons_old` for seasons before Y11S2 "System
+Override" (`season_id < 42`, confirmed against the `seasons` table), `ranked_icons_new` from
+System Override onward, with Champion's real 5-division shape computed from RP (`4500-4599`
+through `4900+`, researched against real tracker.network profiles -- 4900+ RP is real players'
+global leaderboard placement in-game, which this app has no data source for, so it's capped at
+the top division badge rather than inventing a placement number). `Unranked` always uses a
+single badge regardless of season. Every lookup returns `null` on a miss and every render site
+falls back to text-only, never a broken image.
+
+`tierFromRankPoints()`'s Copper-Diamond division math was extracted into a new exported
+`tierAndDivision()` helper so the season-aware path reuses it instead of duplicating it --
+`tierFromRankPoints()`'s own behavior is unchanged (all pre-existing tests still pass).
+
+Also discovered mid-implementation and fixed directly rather than filed as a follow-up:
+`ranked_icons_old` was missing 9 division files (Copper/Emerald/Platinum 2-4) and had no
+`unranked` badge at all -- both gaps closed on disk before wiring the lookup logic against it.
+
+Added `NOTICE.md` at the repo root: neither asset set is from an official Ubisoft source
+(operator SVGs are vectorized from a Fandom-wiki source, rank badges from tracker.gg's CDN),
+so it credits both fan-site sources and disclaims Ubisoft trademark ownership.
+
+Part of the 2026-07-28 follow-up to the #134 visualization coverage review.
+
 ## v3.59 — Dedicated Visualization for Coaching-Signal Answers (Issue #137)
 **vitest full suite green (`npm run test`), no regressions. No backend/eval changes — this is a
 pure frontend rendering fix for an already-correct payload.**
