@@ -4,6 +4,7 @@ import RankCard from './charts/RankCard.jsx'
 import FeedList from './charts/FeedList.jsx'
 import DataTable from './charts/DataTable.jsx'
 import RoundTabs from './charts/RoundTabs.jsx'
+import RateComparison from './charts/RateComparison.jsx'
 
 export const RENDERERS = {
   radar: EChart,
@@ -14,6 +15,7 @@ export const RENDERERS = {
   feed: FeedList,
   table: DataTable,
   'round-tabs': RoundTabs,
+  'rate-comparison': RateComparison,
 }
 
 export default function VizPanel({ spec }) {
