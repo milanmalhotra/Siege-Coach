@@ -2,11 +2,12 @@ import { useState } from 'react'
 
 const KILL_FEED_ICONS = { kill: '×', plant: '▲', defuse: '▼', death: '·' }
 
-// SCOREBOARD_COLUMNS in descriptors.js always puts OPERATOR at index 1 -- fixed,
-// unlike DataTable's dynamic iconColumn, since this scoreboard's column set never varies.
-const OPERATOR_COLUMN = 1
-
 function Scoreboard({ label, columns, rows, icons }) {
+  // Derived from `columns`, not hardcoded -- SCOREBOARD_COLUMNS in descriptors.js happens to
+  // put OPERATOR at index 1 today, but deriving it means a future column reorder (e.g. issue
+  // #179 adding a rank column) can't silently misalign the icon with the wrong cell.
+  const operatorColumn = columns.indexOf('OPERATOR')
+
   return (
     <div className="round-side">
       <p className="rajdhani round-side-label">{label}</p>
@@ -26,7 +27,7 @@ function Scoreboard({ label, columns, rows, icons }) {
               <tr key={i}>
                 {row.map((cell, j) => (
                   <td key={j}>
-                    {j === OPERATOR_COLUMN && icons?.[i] ? (
+                    {j === operatorColumn && icons?.[i] ? (
                       <span className="table-cell-icon">
                         <img className="table-icon" src={icons[i]} alt="" />
                         {cell}

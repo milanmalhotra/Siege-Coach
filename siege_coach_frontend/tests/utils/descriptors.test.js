@@ -324,8 +324,11 @@ describe('matchDetailCards round-tabs', () => {
   it('carries a parallel operator-icon array per side, aligned with the row order', () => {
     const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
     const tabs = cards.find((c) => c.kind === 'round-tabs')
+    expect(tabs.columns[1]).toBe('OPERATOR') // RoundTabs.jsx derives its icon column from this
+    expect(tabs.rounds[0].attackIcons).toHaveLength(tabs.rounds[0].attack.length)
     expect(tabs.rounds[0].attackIcons[0]).toMatch(/ace\.svg/)
     expect(tabs.rounds[0].attackIcons[1]).toMatch(/thermite\.svg/)
+    expect(tabs.rounds[0].defenseIcons).toHaveLength(tabs.rounds[0].defense.length)
     expect(tabs.rounds[0].defenseIcons[0]).toMatch(/bandit\.svg/)
   })
 
@@ -333,6 +336,7 @@ describe('matchDetailCards round-tabs', () => {
     const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
     const tabs = cards.find((c) => c.kind === 'round-tabs')
     expect(tabs.rounds[1].defense).toEqual([])
+    expect(tabs.rounds[1].defenseIcons).toEqual([])
     expect(tabs.rounds[1].killFeed).toEqual([])
   })
 
