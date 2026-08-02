@@ -19,27 +19,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Dict
 
-import psycopg2
-import psycopg2.extras
 from dotenv import load_dotenv
 
-from siege_coach_backend.data.connection import get_conn
+from eval_helpers import json_default, run_sql  # noqa: F401  -- run_sql re-exported for tests
 
 load_dotenv()
 
 ROOT = Path(__file__).parent.parent
 CASES_PATH = ROOT / "eval" / "cases.json"
 RESULTS_DIR = ROOT / "eval" / "results"
-
-
-def run_sql(sql: str) -> List[Dict]:
-    conn = get_conn()
-    try:
-        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        cur.execute(sql)
-        return [dict(r) for r in cur.fetchall()]
-    finally:
-        conn.close()
 
 
 # Tokens too generic to count as evidence that two column names mean the same thing.
@@ -113,7 +101,7 @@ def rows_equal(a: List[Dict], b: List[Dict]) -> bool:
         return True
 
     def norm(v):
-        return json.dumps(v, sort_keys=True, default=str)
+        return json.dumps(v, sort_keys=True, default=json_default)
 
     expected_cols = sorted({c for row in b for c in row})
     agent_cols = sorted({c for row in a for c in row})
@@ -207,7 +195,7 @@ def seed_expected_answers():
 
     # encoding matters on Windows: without it, read/write default to the locale codepage
     # (cp1252), which mojibakes any literal UTF-8 in the file on every seed round-trip.
-    CASES_PATH.write_text(json.dumps(cases, indent=2, default=str), encoding="utf-8")
+    CASES_PATH.write_text(json.dumps(cases, indent=2, default=json_default), encoding="utf-8")
     print(f"\nSeeded {updated}/{len(cases)} cases into {CASES_PATH}")
 
 
@@ -288,7 +276,7 @@ def run_eval():
     RESULTS_DIR.mkdir(exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     out_path = RESULTS_DIR / f"eval_{ts}.json"
-    out_path.write_text(json.dumps({"score": score, "cases": results}, indent=2, default=str),
+    out_path.write_text(json.dumps({"score": score, "cases": results}, indent=2, default=json_default),
                         encoding="utf-8")
     print(f"Results saved to {out_path}")
 

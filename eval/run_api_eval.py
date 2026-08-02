@@ -41,8 +41,9 @@ import siege_coach_backend.server as server  # noqa: E402
 import siege_coach_backend.clients.r6data_client as live_client  # noqa: E402
 import siege_coach_backend.data.live_stats as live_stats  # noqa: E402
 
-from run_live_smoke import (  # noqa: E402  -- same directory (sys.path[0] when run as a script)
-    check_expected_answer, check_required_fields, _load_fixture,
+from eval_helpers import (  # noqa: E402  -- same directory (sys.path[0] when run as a script)
+    check_expected_answer, check_required_fields, _load_fixture, frozen_live_api,
+    json_default,
 )
 
 CASES_PATH = ROOT / "eval" / "api_cases.json"
@@ -151,18 +152,7 @@ def run_ask(case: dict):
     frozen fixtures and the cache check is bypassed (exactly like run_live_smoke.py's
     snapshot mode), but the router/backfill/shaping LLM steps all run for real -- through
     the actual HTTP request path, resolve_followup included (empty history -> zero-LLM skip)."""
-    with patch.object(live_client, "fetch_stats",
-                      lambda u, p, platform_family="pc": _load_fixture(u, "stats")), \
-         patch.object(live_client, "fetch_operator_stats",
-                      lambda u, p: _load_fixture(u, "operator_stats")), \
-         patch.object(live_client, "fetch_account_info",
-                      lambda u, p: _load_fixture(u, "account_info")), \
-         patch.object(live_client, "fetch_is_banned",
-                      lambda u, p: _load_fixture(u, "ban_status")), \
-         patch.object(live_client, "fetch_seasons_stats",
-                      lambda u, p: _load_fixture(u, "season_history")), \
-         patch.object(live_stats, "_get_cached",
-                      lambda username, platform, stat_type: None):
+    with frozen_live_api(live_client, live_stats):
         resp = client.post("/api/ask", json={
             "question": case["question"], "gamertag": case.get("gamertag")})
     result = resp.json()
@@ -208,7 +198,7 @@ def main():
     RESULTS_DIR.mkdir(exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     out_path = RESULTS_DIR / f"api_eval_{ts}.json"
-    out_path.write_text(json.dumps({"score": score, "cases": results}, indent=2, default=str),
+    out_path.write_text(json.dumps({"score": score, "cases": results}, indent=2, default=json_default),
                         encoding="utf-8")
     print(f"Results saved to {out_path}")
 
