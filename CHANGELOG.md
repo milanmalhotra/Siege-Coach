@@ -1,5 +1,42 @@
 # Changelog
 
+## v3.57 — Retrieval Eval: the Fifth Suite (Issue #17)
+**SQL eval 52/52 (100%) twice back-to-back on the same build. Live smoke, narration eval, and
+API eval not re-run — none of their surfaces changed (this fix touched `schema_context.py`'s
+internal retrieval query and the RAG-only test file, not the live-player path, `narrate_rows()`,
+or `server.py`). New retrieval eval 13/13 (100%) twice back-to-back. 756 pytest (+2), 1 skipped.**
+
+Every other suite only checks the *final generated SQL's* correctness — there was no case that
+checked retrieval in isolation, i.e. whether the right schema chunk actually reached the prompt.
+Issue #17 had concrete evidence this gap was real, not hypothetical: fixing #151 grew the
+`win_rate_calculation` chunk from 967 to 4,086 chars, which evicted `table_round_performance`
+from the top-5 retrieved set for "Who's the strongest operator?" and `game_notes` for gamemode
+questions — both surfaced only as confusing downstream SQL failures (hallucinated columns, a
+guessed gamemode literal), diagnosed by hand-comparing retrieval sets.
+
+**`retrieve_chunk_ids(question, top_k=5)`** (`siege_coach_backend/data/schema_context.py`) is
+the new lower-level primitive: it returns the ranked `chunk_id`s from `schema_embeddings`
+without joining content, and — unlike `get_schema_context()` — does not fall back on failure, so
+a broken retrieval surfaces as an eval `ERROR` rather than a silently-passing case. Both
+functions now share one `_retrieve()` helper (one embed call, one `SELECT chunk_id, content`
+query) instead of `get_schema_context()` duplicating the query with only `content` selected.
+
+**`eval/retrieval_cases.json`** pins 13 questions to the `chunk_id`(s) that must appear in their
+top-5 retrieved set, covering all 12 chunks at least once, seeded from real measured retrieval
+(not guessed) via `retrieve_chunk_ids()`. Two cases pin #151's exact regression questions —
+`strongest_operator_regression` and `secure_area_gamemode_regression` — so this suite would have
+caught that eviction directly instead of via mysterious downstream SQL failures. Both currently
+sit at rank 5 with zero headroom, confirming the fragility is still live.
+
+**Stale doc fixed along the way:** `schema_context.py` and `schema_chunks.py` both claimed
+"top_k=5 against 11 chunks" — issue #169 (rank_tiers bridge) added a twelfth chunk without
+updating that comment, so retrieval headroom was already negative and undocumented. Corrected to
+12 chunks; the new eval is now the thing that actually guards this instead of a comment.
+
+`eval/run_retrieval_eval.py` follows the existing runner convention (`PASS`/`FAIL`/`ERROR` per
+case, a score line, timestamped JSON in `eval/results/`). Docs updated in the same commit:
+`CLAUDE.md` (four suites → five), the `eval` skill, `docs/modules.md`.
+
 ## v3.56 — Final Match Score, and Teamkills Stop Counting as Kills (Issues #177, #165)
 **Live smoke 40/40 (100%) twice back-to-back on the same build. Historical eval 52/52 (100%).
 Narration eval 8/8 (100%). 754 pytest (+11), 1 skipped. API eval not re-run — surface

@@ -1,0 +1,70 @@
+[
+  {
+    "id": "op_count_attackers",
+    "question": "How many operators are attackers?",
+    "must_include_chunk_ids": ["table_operators"]
+  },
+  {
+    "id": "ash_weapons",
+    "question": "What weapons can Ash use?",
+    "must_include_chunk_ids": ["table_operator_weapons", "table_weapons"]
+  },
+  {
+    "id": "ak12_operators",
+    "question": "Which operators can use the AK-12?",
+    "must_include_chunk_ids": ["table_operator_weapons", "table_weapons"]
+  },
+  {
+    "id": "strongest_operator_regression",
+    "question": "Who's the strongest operator?",
+    "must_include_chunk_ids": ["table_round_performance"],
+    "notes": "Issue #151's own regression case: win_rate_calculation's growth (967->4086 chars) evicted table_round_performance from the top-5 set for this exact question, and the LLM invented columns (rp.hasdied, rp.assists). As of this eval's seeding, table_round_performance sits at rank 5 -- zero headroom, one chunk-growth away from failing again."
+  },
+  {
+    "id": "secure_area_gamemode_regression",
+    "question": "How many rounds were played on Secure Area mode?",
+    "must_include_chunk_ids": ["game_notes"],
+    "notes": "Issue #151's second regression case: without game_notes in the retrieved set, the LLM guessed the gamemode literal 'SecureArea' instead of the real enum value 'SECURE_AREA' and returned 0 rows."
+  },
+  {
+    "id": "gold_rank_winrate",
+    "question": "What's the win rate for Gold rank players?",
+    "must_include_chunk_ids": ["win_rate_calculation", "table_ranks", "table_rank_tiers"]
+  },
+  {
+    "id": "bank_attacker_winrate",
+    "question": "What's the attacker win rate on Bank?",
+    "must_include_chunk_ids": ["win_rate_by_side_calculation"]
+  },
+  {
+    "id": "chalet_round_count",
+    "question": "How many rounds were played on Chalet?",
+    "must_include_chunk_ids": ["table_maps"]
+  },
+  {
+    "id": "platinum_min_mmr",
+    "question": "What's the min MMR for Platinum 3 in v6?",
+    "must_include_chunk_ids": ["table_ranks", "table_rank_tiers"]
+  },
+  {
+    "id": "season_start_date",
+    "question": "When did Y3S2 start?",
+    "must_include_chunk_ids": ["table_seasons"]
+  },
+  {
+    "id": "compare_operators_winrate",
+    "question": "Compare Ash and Thermite's win rates",
+    "must_include_chunk_ids": ["table_operators", "win_rate_calculation"],
+    "notes": "table_operators sits at rank 5 for this question -- zero headroom, same fragility class as strongest_operator_regression."
+  },
+  {
+    "id": "operator_weapon_join",
+    "question": "How do I join operators to their available weapons?",
+    "must_include_chunk_ids": ["relationships", "table_operator_weapons"]
+  },
+  {
+    "id": "gold_tier_lookup",
+    "question": "What tier is Gold in the rank system?",
+    "must_include_chunk_ids": ["table_rank_tiers"]
+  }
+]

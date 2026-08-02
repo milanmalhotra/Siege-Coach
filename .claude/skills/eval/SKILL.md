@@ -7,18 +7,19 @@ description: Use when running the Siege Coach eval suite, checking the current e
 
 ## Overview
 
-Siege Coach has four eval suites, all run from the project venv at `venv/` (the system Python's `psycopg2` fails with a DLL load error — it's missing the native Postgres client libs the venv has):
+Siege Coach has five eval suites, all run from the project venv at `venv/` (the system Python's `psycopg2` fails with a DLL load error — it's missing the native Postgres client libs the venv has):
 
 | Suite | Command | Covers |
 |---|---|---|
 | SQL eval | `source venv/Scripts/activate && python eval/run_eval.py` | Text-to-SQL cases in `eval/cases.json` |
 | Live smoke | `source venv/Scripts/activate && python eval/run_live_smoke.py` | Live-player path (`router.py` / `live_stats.py` / `live_client.py`) in `eval/live_cases.json` |
 | Narration eval | `source venv/Scripts/activate && python eval/run_narration_eval.py` | Narration prose (`agents/narration.py`) scored against frozen inline rows in `eval/narration_cases.json` -- real `ask_model()` calls, no DB or fixtures (v3.49, issue #121) |
+| Retrieval eval | `source venv/Scripts/activate && python eval/run_retrieval_eval.py` | Schema-chunk retrieval quality (`data/schema_context.py`'s `retrieve_chunk_ids()`) in `eval/retrieval_cases.json` -- pins question -> must-include `chunk_id`(s), real Voyage embed calls, checked before SQL generation runs at all (issue #17) |
 | API eval | `source venv/Scripts/activate && python eval/run_api_eval.py` | FastAPI endpoints (`siege_coach_backend/server.py`) in `eval/api_cases.json` -- TestClient in-process, all external boundaries mocked |
 
-All three print a `PASS`/`FAIL: <reason>` line per case, a final score line, and save a timestamped JSON to `eval/results/`.
+All five print a `PASS`/`FAIL: <reason>` line per case, a final score line, and save a timestamped JSON to `eval/results/`.
 
-The SQL eval, live smoke, and narration eval are the per-version suites. The API eval is **on-demand by design**
+The SQL eval, live smoke, narration eval, and retrieval eval are the per-version suites. The API eval is **on-demand by design**
 (decided in issue #159): it runs only when its surface changes, because `server.py` is stable
 (untouched since the v3.28 restructure) and its two `ask` cases spend real LLM calls. Its absence
 from a version's score line is the convention, not an oversight.
@@ -29,7 +30,8 @@ from a version's score line is the convention, not an oversight.
 - Changed `siege_coach_backend/router.py`, `siege_coach_backend/data/live_stats.py`, `siege_coach_backend/clients/r6data_client.py`, or `eval/live_cases.json` → run live smoke.
 - Changed `siege_coach_backend/server.py` or `eval/api_cases.json` → run the API eval.
 - Changed `siege_coach_backend/agents/narration.py` or `eval/narration_cases.json` → run the narration eval.
-- Unsure, or wrapping up a phase → run the SQL eval, live smoke, and narration eval; add the API eval only if `server.py` or `eval/api_cases.json` changed since it last scored.
+- Changed `siege_coach_backend/data/schema_context.py`, `siege_coach_backend/data/schema_chunks.py`, or `eval/retrieval_cases.json` → run the retrieval eval.
+- Unsure, or wrapping up a phase → run the SQL eval, live smoke, narration eval, and retrieval eval; add the API eval only if `server.py` or `eval/api_cases.json` changed since it last scored.
 - Running any suite from a git worktree: prefix `PYTHONPATH="$PWD"` (from the worktree root) — the venv's editable install otherwise imports the MAIN checkout's `siege_coach_backend`, silently scoring the wrong code. Verify with `python -c "import siege_coach_backend; print(siege_coach_backend.__file__)"`.
 - Only pass `--live` (real API canary cases) if the user explicitly asks — it spends real r6data quota.
 - `--seed` on `run_eval.py` recomputes ground-truth `expected_answer` from `expected_sql` — safe to rerun, but only needed when a case's SQL or the underlying data changed.
