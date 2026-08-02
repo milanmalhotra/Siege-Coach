@@ -219,14 +219,16 @@ renders one radar card per operator breakdown. Scoring itself is 100% determinis
 Viz: summary tiles (matches/kills/deaths/K/D) + a per-match table. 100% local Postgres —
 never touches the r6data API.
 
-`mode` here is the objective type (Bomb, SecureArea, Hostage), not the playlist. A "last ranked
-match"-style question filters internally on `replay_matches.match_type` (Ranked, QuickMatch,
-Standard, ...) but that field isn't itself part of the row shape.
+`mode` here is the objective type (Bomb, SecureArea, Hostage), not the playlist. A "last 3
+ranked matches"-style question filters internally on `replay_matches.match_type` (Ranked,
+QuickMatch, Standard, ...) but that field isn't itself part of the row shape.
 
 ### 2e. `source: "replay_match_detail"` — one match, round by round
 
 Returned when a match-history question is about exactly one match ("how did I do in my
-last game?").
+last game?"). A playlist qualifier narrows which match that is rather than downgrading the
+answer to the 2d list shape: "my last ranked match" selects the most recent match whose
+`match_type` matches the named playlist (issue #176).
 
 ```jsonc
 {

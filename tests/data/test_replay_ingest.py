@@ -1848,6 +1848,26 @@ def test_get_match_detail_defaults_to_most_recent_match(match_detail_fixture):
     assert detail["match_id"] == MATCH_DETAIL_ID
 
 
+def test_get_match_detail_mode_filter_picks_most_recent_match_of_that_mode(match_history_fixture):
+    # test-mh-3 (QuickMatch) is the most recent overall; the ranked filter must skip past it to
+    # test-mh-2. Like get_match_history, the filter matches match_type ("Ranked"), never the
+    # `mode` column (test-mh-2's mode is "Bomb", no "ranked" substring).
+    detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME, mode="ranked")
+    assert detail is not None
+    assert detail["match_id"] == "test-mh-2"
+
+
+def test_get_match_detail_unrecognized_mode_applies_no_filter(match_history_fixture):
+    detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME, mode="banana")
+    assert detail is not None
+    assert detail["match_id"] == "test-mh-3"
+
+
+def test_get_match_detail_mode_with_no_matching_match_returns_none(match_history_fixture):
+    detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME, mode="event")
+    assert detail is None
+
+
 def test_get_match_detail_returns_none_for_unknown_player():
     assert replay_ingest.get_match_detail("NobodyEverPlayedThis") is None
 
