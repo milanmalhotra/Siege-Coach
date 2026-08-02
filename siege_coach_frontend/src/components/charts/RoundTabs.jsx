@@ -2,7 +2,11 @@ import { useState } from 'react'
 
 const KILL_FEED_ICONS = { kill: '×', plant: '▲', defuse: '▼', death: '·' }
 
-function Scoreboard({ label, columns, rows }) {
+// SCOREBOARD_COLUMNS in descriptors.js always puts OPERATOR at index 1 -- fixed,
+// unlike DataTable's dynamic iconColumn, since this scoreboard's column set never varies.
+const OPERATOR_COLUMN = 1
+
+function Scoreboard({ label, columns, rows, icons }) {
   return (
     <div className="round-side">
       <p className="rajdhani round-side-label">{label}</p>
@@ -21,7 +25,14 @@ function Scoreboard({ label, columns, rows }) {
             {rows.map((row, i) => (
               <tr key={i}>
                 {row.map((cell, j) => (
-                  <td key={j}>{cell}</td>
+                  <td key={j}>
+                    {j === OPERATOR_COLUMN && icons?.[i] ? (
+                      <span className="table-cell-icon">
+                        <img className="table-icon" src={icons[i]} alt="" />
+                        {cell}
+                      </span>
+                    ) : cell}
+                  </td>
                 ))}
               </tr>
             ))}
@@ -54,8 +65,8 @@ export default function RoundTabs({ card }) {
         ))}
       </div>
 
-      <Scoreboard label="ATTACK" columns={card.columns} rows={round.attack} />
-      <Scoreboard label="DEFENSE" columns={card.columns} rows={round.defense} />
+      <Scoreboard label="ATTACK" columns={card.columns} rows={round.attack} icons={round.attackIcons} />
+      <Scoreboard label="DEFENSE" columns={card.columns} rows={round.defense} icons={round.defenseIcons} />
 
       {round.killFeed.length > 0 && (
         <div className="round-side">

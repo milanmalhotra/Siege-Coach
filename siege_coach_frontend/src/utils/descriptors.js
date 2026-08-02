@@ -281,6 +281,8 @@ function matchDetailCards(question, result) {
       label: `R${(r.round_number ?? 0) + 1}`,
       attack: (r.attack ?? []).map(scoreboardRow),
       defense: (r.defense ?? []).map(scoreboardRow),
+      attackIcons: (r.attack ?? []).map((p) => operatorIconUrl(p.operator)),
+      defenseIcons: (r.defense ?? []).map((p) => operatorIconUrl(p.operator)),
       killFeed: (r.kill_feed ?? []).map((e) => ({
         type: e.type,
         text: e.text,

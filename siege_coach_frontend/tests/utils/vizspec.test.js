@@ -24,6 +24,7 @@ describe('answerToVizSpec', () => {
     expect(spec.cards[0]).toMatchObject({
       kind: 'radar', title: 'IMPACT SCORE — ACE', total: 72.5 })
     expect(spec.cards[0].axes[0]).toEqual({ label: 'WIN RATE', value: 61.0 })
+    expect(spec.cards[0].titleIcon).toMatch(/ace\.svg/)
   })
 
   it('maps a dual evaluation to two radars and no gauges', () => {

@@ -321,6 +321,14 @@ describe('matchDetailCards round-tabs', () => {
     ])
   })
 
+  it('carries a parallel operator-icon array per side, aligned with the row order', () => {
+    const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
+    const tabs = cards.find((c) => c.kind === 'round-tabs')
+    expect(tabs.rounds[0].attackIcons[0]).toMatch(/ace\.svg/)
+    expect(tabs.rounds[0].attackIcons[1]).toMatch(/thermite\.svg/)
+    expect(tabs.rounds[0].defenseIcons[0]).toMatch(/bandit\.svg/)
+  })
+
   it('keeps an empty side empty rather than inventing rows', () => {
     const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
     const tabs = cards.find((c) => c.kind === 'round-tabs')
