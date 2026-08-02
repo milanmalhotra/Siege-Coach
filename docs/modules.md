@@ -171,6 +171,12 @@ CenteredPrompt, the chart primitives under `components/charts/`) do what their n
   `run_api_eval.py` (FastAPI endpoints, fully mocked) is on-demand, run when `server.py` or
   its cases change (issue #159). Plus fixture capture tooling. Per-version scores are
   recorded in CHANGELOG.md.
+  `eval_helpers.py` holds what the runners share rather than one suite importing another's
+  internals (issue #13): `run_sql`, the `check_*` scorers, `_norm`, `_load_fixture`,
+  `json_default` (Decimal → number, date → ISO, so seeded ground truth is never stringified —
+  issue #10) and `frozen_live_api()`, the context manager that swaps the r6data fetchers for
+  frozen fixtures *and* suppresses the cache/budget writes an eval run must not perform
+  (issue #11).
 - **`scripts/`** — dev-server launchers and one-time utilities (`embed_schema.py`
   populates `schema_embeddings`; `backfill_replay_map.py` and `backfill_rank_tiers.py`
   apply issue #169's map-name resolution and rank-tier bridge to existing rows;
