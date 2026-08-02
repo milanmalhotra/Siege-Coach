@@ -22,6 +22,11 @@ import siege_coach_backend.data.live_stats as live_stats
 import siege_coach_backend.data.replay_ingest as replay_ingest
 import siege_coach_backend.config.logging_config as logging_config
 
+# Runs at import time, and configure_logging() passes force=True -- which unconditionally
+# removes and closes any handlers already attached to the root logger. That is deliberate:
+# pytest pre-attaches its own handler, which would make a plain basicConfig() a silent no-op.
+# Harmless in practice (caplog re-attaches per test), but if intermittent logging-teardown
+# errors ever appear in CI, this is the first place to look (issue #42).
 logging_config.configure_logging()
 logger = logging.getLogger(__name__)
 

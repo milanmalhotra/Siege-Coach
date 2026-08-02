@@ -123,6 +123,30 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
                              total_ms=round((time.monotonic() - start) * 1000))
         return result
 
+    def _narrate_and_log(result, fetch_ms):
+        """
+        The tail every rows-type answer path shares: optionally narrate (timed), then emit the
+        one-line answer summary with all four timings, then hand the result back.
+
+        Extracted because this block was repeated verbatim at four call sites -- the coaching
+        signal, match-history, live and SQL-success paths (issue #41). The logging work that
+        introduced it deliberately avoided a shared abstraction to keep instrumentation a
+        mechanical one-line-per-site diff; that tradeoff stops paying once a change to the
+        narration-timing logic has to be made in four places or the paths silently diverge.
+
+        Closes over question/classification/classify_ms/narrate/start, which are fixed for the
+        whole call; fetch_ms differs per path because each measures its own fetch.
+        """
+        narrate_ms = None
+        if narrate:
+            narrate_start = time.monotonic()
+            result = _attach_narration(question, result)
+            narrate_ms = round((time.monotonic() - narrate_start) * 1000)
+        _log_answer_summary(question, classification, result, classify_ms=classify_ms,
+                             fetch_ms=fetch_ms, narrate_ms=narrate_ms,
+                             total_ms=round((time.monotonic() - start) * 1000))
+        return result
+
     if classification["intent"] == "live_player":
         if verbose:
             print(f"\n[routed to LIVE player lookup] {classification}\n")
@@ -137,38 +161,14 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
         if classification.get("stat_type") in COACHING_SIGNAL_STAT_TYPES:
             signal_result = answer_coaching_signal(question, classification)
             fetch_ms = round((time.monotonic() - fetch_start) * 1000)
-            narrate_ms = None
-            if narrate:
-                narrate_start = time.monotonic()
-                signal_result = _attach_narration(question, signal_result)
-                narrate_ms = round((time.monotonic() - narrate_start) * 1000)
-            _log_answer_summary(question, classification, signal_result, classify_ms=classify_ms,
-                                 fetch_ms=fetch_ms, narrate_ms=narrate_ms,
-                                 total_ms=round((time.monotonic() - start) * 1000))
-            return signal_result
+            return _narrate_and_log(signal_result, fetch_ms)
         if classification.get("stat_type") == "match_history":
             match_result = answer_match_history(question, classification)
             fetch_ms = round((time.monotonic() - fetch_start) * 1000)
-            narrate_ms = None
-            if narrate:
-                narrate_start = time.monotonic()
-                match_result = _attach_narration(question, match_result)
-                narrate_ms = round((time.monotonic() - narrate_start) * 1000)
-            _log_answer_summary(question, classification, match_result, classify_ms=classify_ms,
-                                 fetch_ms=fetch_ms, narrate_ms=narrate_ms,
-                                 total_ms=round((time.monotonic() - start) * 1000))
-            return match_result
+            return _narrate_and_log(match_result, fetch_ms)
         live_result = answer_live(question, classification)
         fetch_ms = round((time.monotonic() - fetch_start) * 1000)
-        narrate_ms = None
-        if narrate:
-            narrate_start = time.monotonic()
-            live_result = _attach_narration(question, live_result)
-            narrate_ms = round((time.monotonic() - narrate_start) * 1000)
-        _log_answer_summary(question, classification, live_result, classify_ms=classify_ms,
-                             fetch_ms=fetch_ms, narrate_ms=narrate_ms,
-                             total_ms=round((time.monotonic() - start) * 1000))
-        return live_result
+        return _narrate_and_log(live_result, fetch_ms)
 
     schema = get_schema_context(question)
     prompt = f"{schema}\n\nQuestion: {question}"
@@ -189,15 +189,7 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
             fetch_ms = round((time.monotonic() - fetch_start) * 1000)
             sql_result = {"sql": generated_sql, "rows": rows, "error": None,
                           "retries": attempt, "source": "sql"}
-            narrate_ms = None
-            if narrate:
-                narrate_start = time.monotonic()
-                sql_result = _attach_narration(question, sql_result)
-                narrate_ms = round((time.monotonic() - narrate_start) * 1000)
-            _log_answer_summary(question, classification, sql_result, classify_ms=classify_ms,
-                                 fetch_ms=fetch_ms, narrate_ms=narrate_ms,
-                                 total_ms=round((time.monotonic() - start) * 1000))
-            return sql_result
+            return _narrate_and_log(sql_result, fetch_ms)
         except Exception as e:
             error = str(e)
             if attempt == max_retries:
