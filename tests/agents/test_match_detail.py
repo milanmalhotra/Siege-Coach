@@ -1,3 +1,4 @@
+import json
 from unittest.mock import patch
 
 import siege_coach_backend.dispatch as dispatch
@@ -112,6 +113,32 @@ def test_explain_match_detail_calls_run_explanation_model():
     assert "GreasyJam killed Bot1" in prompt
     assert "GreasyJam planted the bomb" in prompt
     assert system == match_detail.MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT
+
+
+def test_explain_match_detail_presents_rounds_1_based():
+    """
+    Issue #61: round_number is 0-indexed in the DB and was passed to the prose prompt raw,
+    producing coach-voice narration like "your kill in Round 0". The viz layer already
+    renders round_number + 1; this is the narration half of the same leak. DB rows are
+    untouched -- only the prompt copy is shifted.
+    """
+    with patch.object(match_detail, "run_explanation_model", return_value="ok") as mock_fn:
+        match_detail._explain_match_detail("How did I do?", DETAIL_FIXTURE, "GreasyJam")
+
+    prompt = mock_fn.call_args[0][0]
+    rounds = json.loads(prompt.split("Your rounds:\n")[1].split("\n\nKill feed:")[0])
+    assert rounds, "expected the asked player's rounds in the prompt"
+    # the fixture's only round is round_number 0 -- it must reach the model as round 1
+    assert [r["round"] for r in rounds] == [1]
+    assert all("round_number" not in r for r in rounds), \
+        "0-based round_number must not reach the prose prompt at all"
+
+
+def test_asked_player_rounds_does_not_mutate_the_detail_payload():
+    # The 1-based shift is presentation-only; the payload the frontend also reads must keep
+    # its 0-based round_number.
+    match_detail._asked_player_rounds(DETAIL_FIXTURE, "GreasyJam")
+    assert DETAIL_FIXTURE["rounds"][0]["round_number"] == 0
 
 
 def test_explain_match_detail_returns_none_on_explanation_failure():

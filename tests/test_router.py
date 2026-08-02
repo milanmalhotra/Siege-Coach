@@ -120,6 +120,62 @@ def test_classify_intent_backfills_playlist_from_dual_front_phrasing():
     assert result["playlist"] == "dual-front"
 
 
+def _match_history_response(mode=None, **over):
+    body = {
+        "intent": "live_player",
+        "usernames": ["GreasyJam"],
+        "platform": "uplay",
+        "stat_type": "match_history",
+        "operator": None,
+        "playlist": None,
+        "match_count": 3,
+        "mode": mode,
+    }
+    body.update(over)
+    return json.dumps(body)
+
+
+def test_classify_intent_backfills_mode_from_text_when_llm_returns_null():
+    # Issue #9: `playlist` got a deterministic keyword backfill in v3.20; `mode` carries the
+    # identical LLM-drop risk on match_history questions and had none. A dropped mode applies
+    # no filter at all, so the answer silently widens to every playlist's matches.
+    with patch.object(router, "ask_model", return_value=_match_history_response()):
+        result = router.classify_intent("How did GreasyJam's last 3 ranked games go?")
+
+    assert result["mode"] == "ranked"
+
+
+def test_classify_intent_backfills_mode_from_informal_casual_phrasing():
+    with patch.object(router, "ask_model", return_value=_match_history_response()):
+        result = router.classify_intent("How did my last 3 casual games go?")
+
+    assert result["mode"] == "quick-match"
+
+
+def test_classify_intent_does_not_override_llm_provided_mode():
+    with patch.object(router, "ask_model", return_value=_match_history_response(mode="quick-match")):
+        result = router.classify_intent("How did GreasyJam's last 3 ranked games go?")
+
+    assert result["mode"] == "quick-match"
+
+
+def test_classify_intent_does_not_backfill_mode_for_non_match_history_stat_types():
+    # The prompt scopes `mode` to match_history only; the caller ignores it elsewhere, so
+    # inventing one for a season_history question would be noise at best.
+    with patch.object(router, "ask_model",
+                      return_value=_match_history_response(stat_type="season_history")):
+        result = router.classify_intent("How has GreasyJam done in ranked over the past few seasons?")
+
+    assert result["mode"] is None
+
+
+def test_classify_intent_leaves_mode_null_when_no_keyword_present():
+    with patch.object(router, "ask_model", return_value=_match_history_response()):
+        result = router.classify_intent("How did GreasyJam's last 3 games go?")
+
+    assert result["mode"] is None
+
+
 def test_classify_intent_does_not_override_llm_provided_playlist():
     # When the LLM already extracted a playlist, the deterministic pass must not clobber it,
     # even if the question text also contains a different playlist keyword.

@@ -157,6 +157,13 @@ def test_setup_logs_warning_on_gamertag_validation_failure(caplog, monkeypatch, 
     assert response.json()["ok"] is False
     assert any("gamertag" in r.message.lower() for r in caplog.records)
     assert any("api down" in r.message for r in caplog.records)
+    # Issue #42: this is a deliberately traceback-free warning -- a validation failure is an
+    # expected outcome, not a defect. Without this assertion, someone adding exc_info=True to
+    # the .warning() call would turn every bad gamertag into a stack trace and no test would
+    # notice.
+    warning_records = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert warning_records, "expected at least one WARNING record"
+    assert all(r.exc_info is None for r in warning_records)
 
 
 # --- router.py ------------------------------------------------------------
@@ -169,6 +176,10 @@ def test_classify_intent_logs_warning_on_unparseable_response(caplog):
     assert result["intent"] == "historical"
     assert any("classify_intent" in r.message for r in caplog.records)
     assert any(r.levelno == logging.WARNING for r in caplog.records)
+    # Issue #42: an unparseable classifier response degrades to the historical path by design,
+    # so it warns without a traceback. Pin that so a future exc_info=True can't slip in.
+    warning_records = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert all(r.exc_info is None for r in warning_records)
 
 
 # --- live_stats.py --------------------------------------------------------

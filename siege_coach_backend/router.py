@@ -174,6 +174,19 @@ def classify_intent(question: str) -> dict:
     if playlist is None and result.get("intent") == "live_player":
         playlist = _playlist_from_text(question)
 
+    # Same backfill for "mode" (issue #9), which shares playlist's exact vocabulary. The
+    # failure mode is different but no less real: a dropped mode applies NO filter, so
+    # "my last 3 ranked games" silently widens to the last 3 matches of any playlist.
+    # Scoped to match_history because that is the only stat_type the prompt defines mode for
+    # and the only one whose caller reads it.
+    mode = result.get("mode")
+    if (
+        mode is None
+        and result.get("intent") == "live_player"
+        and result.get("stat_type") == "match_history"
+    ):
+        mode = _playlist_from_text(question)
+
     return {
         "intent": result.get("intent"),
         "usernames": usernames,
@@ -182,5 +195,5 @@ def classify_intent(question: str) -> dict:
         "operator": result.get("operator"),
         "playlist": playlist,
         "match_count": result.get("match_count"),
-        "mode": result.get("mode"),
+        "mode": mode,
     }

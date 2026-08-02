@@ -35,6 +35,11 @@ def _asked_player_rounds(detail: dict, username: str) -> list:
     get_match_detail() returns every captured player now, but narration is about "you" -- so
     the stats half of the prompt stays player-scoped. Side is re-attached here because the
     payload expresses it through the attack/defense grouping rather than a per-row field.
+
+    Rounds are emitted 1-based under the key "round", never the DB's 0-based `round_number`
+    (issue #61): passing the raw index produced coach-voice prose like "your kill in Round 0".
+    The shift is presentation-only -- `detail` itself is not mutated, and the frontend does
+    the equivalent `round_number + 1` at its own descriptor layer.
     """
     target = (username or "").lower()
     player_rounds = []
@@ -42,9 +47,10 @@ def _asked_player_rounds(detail: dict, username: str) -> list:
         for side_key, side_label in (("attack", "Attacker"), ("defense", "Defender")):
             for row in rnd.get(side_key) or []:
                 if (row.get("username") or "").lower() == target:
-                    player_rounds.append(
-                        {**row, "round_number": rnd.get("round_number"), "side": side_label}
-                    )
+                    entry = {**row, "round": (rnd.get("round_number") or 0) + 1,
+                             "side": side_label}
+                    entry.pop("round_number", None)
+                    player_rounds.append(entry)
     return player_rounds
 
 
