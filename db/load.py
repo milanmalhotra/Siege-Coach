@@ -39,11 +39,17 @@ BATCH_SIZE = 10_000
 
 
 def _safe_int(v):
-    if not v or v in ("null", "None", ""):
+    """Coerce a CSV/JSON value to int, or None when it is genuinely absent.
+
+    Tests emptiness explicitly rather than by truthiness: a legitimate 0 is falsy, and the
+    old `if not v` guard silently stored it as NULL (issue #21). That was not hypothetical --
+    r6data returns min_mmr=0 for Unranked, so ranks held ('Unranked', NULL, 999, 'v6').
+    """
+    if v is None or v in ("null", "None", ""):
         return None
     try:
         return int(v)
-    except ValueError:
+    except (TypeError, ValueError):
         return None
 
 

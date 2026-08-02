@@ -162,6 +162,41 @@ def test_load_ranks_fetches_all_six_versions(monkeypatch):
     assert len(fake_execute_values_calls[0]) == 6  # one row per version from the fake
 
 
+def test_map_rank_row_preserves_zero_min_mmr():
+    # Issue #21: Unranked's real min_mmr is 0, and _safe_int's truthiness guard nulled it --
+    # the live ranks table held ('Unranked', NULL, 999, 'v6'). 0 is a legitimate MMR floor.
+    row = enc_loader._map_rank_row({"name": "Unranked", "min_mmr": 0, "max_mmr": 999}, "v6")
+    assert row == ("Unranked", 0, 999, "v6")
+
+
+def test_load_seasons_skips_rows_with_no_code(monkeypatch):
+    # Issue #20: seasons.code is TEXT UNIQUE and Postgres treats NULL != NULL, so a code-less
+    # season never trips ON CONFLICT (code) and inserts a fresh duplicate row on every re-run,
+    # silently inflating season counts. A code-less season can't be meaningfully upserted, so
+    # it is skipped before the insert.
+    monkeypatch.setattr(
+        enc_loader,
+        "_r6_get",
+        lambda path, params=None: [
+            {"name": "Black Ice", "code": "Y1S1", "start_date": "2016-02-02"},
+            {"name": "Empty Code", "code": "", "start_date": None},
+            {"name": "Null Code", "code": None, "start_date": None},
+            {"name": "Missing Code Key", "start_date": None},
+        ],
+    )
+    captured = []
+    monkeypatch.setattr(
+        enc_loader.psycopg2.extras,
+        "execute_values",
+        lambda cur, sql, rows, **k: captured.append(rows),
+    )
+
+    enc_loader.load_seasons(MagicMock())
+
+    assert len(captured) == 1
+    assert [r[3] for r in captured[0]] == ["Y1S1"]
+
+
 def test_map_season_row():
     # r6data's start_date is already ISO (YYYY-MM-DD) -- unlike the old CSV's "%Y-%d-%m"
     # format, this needs no reformatting. Confirmed live: Black Ice's "2016-02-02" matches
