@@ -94,7 +94,7 @@ The full pipeline for every question, regardless of entry point:
 flowchart TD
     Q["user question<br/>(+ history + gamertag when from the UI)"]
     RF["resolve_followup()  [LLM]<br/>rewrite follow-up into a standalone question<br/>(zero LLM calls on a conversation's first turn)"]
-    CI["classify_intent()  [LLM]<br/>one call extracting intent + 7 fields<br/>(falls back to historical on any parse failure)"]
+    CI["classify_intent()  [LLM]<br/>one call extracting intent + 8 fields<br/>(falls back to historical on any parse failure)"]
 
     Q --> RF --> CI
 
@@ -190,9 +190,9 @@ validating the model's output before trusting it. Everything numeric is determin
 | Call site | Module | Job | Guard against bad output |
 |---|---|---|---|
 | `resolve_followup()` | `dispatch.py` | Rewrite a follow-up into a standalone question | Skipped entirely on first turn; output must end in `?` or the original question is used; only the last `FOLLOWUP_MAX_TURNS` (6) turns are sent, each answer clipped to `FOLLOWUP_MAX_ANSWER_CHARS` (200) characters |
-| `classify_intent()` | `router.py` | One JSON call: intent + usernames/platform/stat_type/operator/playlist/match_count/mode | Any parse failure falls back to `historical` (the well-tested SQL path); deterministic regex backfills a dropped `playlist`, and a dropped `mode` on `match_history` questions (issue #9) |
+| `classify_intent()` | `router.py` | One JSON call: intent + usernames/platform/stat_type/operator/playlist/match_count/mode/season_named | Any parse failure falls back to `historical` (the well-tested SQL path); deterministic regex backfills a dropped `playlist`, a dropped `mode` on `match_history` questions (issue #9), and a `season_named` false negative on `stats` questions (issue #154) — the only direction it backfills, since a false negative silently redirects to the career-rollup data source |
 | SQL generation + retry | `agents/sql.py` (driven by `dispatch.py`) | The only place the LLM writes SQL — against the historical dataset only | `run_query()` statement guardrails; retry loop feeds the DB error back; never pointed at replay/live tables |
-| `shape_live_rows()` | `agents/live.py` | Select which already-fetched live rows answer the question | Every returned row is checked against the original set; an invented or altered row discards the whole selection |
+| `shape_live_rows()` | `agents/live.py` | Select which already-fetched live rows answer the question (including a `current_season` vs `career` scope pick for no-season `stats` questions, issue #154) | Every returned row is checked against the original set; an invented or altered row discards the whole selection |
 | `narrate_rows()` | `agents/narration.py` | 1–3 sentences of coach prose over already-fetched rows | Additive and best-effort: empty/overlong output, a number that doesn't trace back to the shown rows/question/row-counts within 0–2dp rounding (issue #121), or any exception → `None`, consumers fall back to raw rows |
 | `run_explanation_model()` | `agents/narration.py` | Richer prose for evaluation + match-detail answers | Never raises; output leaking excluded metric names (KOST etc.) is discarded |
 

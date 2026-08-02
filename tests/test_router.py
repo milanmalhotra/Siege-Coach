@@ -54,6 +54,7 @@ def test_classify_intent_parse_failure_falls_back_with_operator_none():
         "playlist": None,
         "match_count": None,
         "mode": None,
+        "season_named": False,
     }
 
 
@@ -259,3 +260,65 @@ def test_classify_intent_match_history_fields_missing_default_to_none():
 
     assert result["match_count"] is None
     assert result["mode"] is None
+
+
+def _stats_response(season_named=None, usernames=None):
+    resp = {
+        "intent": "live_player",
+        "usernames": usernames or ["GreasyJam"],
+        "platform": None,
+        "stat_type": "stats",
+        "operator": None,
+        "playlist": None,
+    }
+    if season_named is not None:
+        resp["season_named"] = season_named
+    return json.dumps(resp)
+
+
+def test_classify_intent_passes_through_season_named_true():
+    with patch.object(router, "ask_model", return_value=_stats_response(season_named=True)):
+        result = router.classify_intent("What's GreasyJam's rank this season?")
+
+    assert result["season_named"] is True
+
+
+def test_classify_intent_season_named_missing_defaults_to_false():
+    # No "season_named" key at all -- simulates a question that doesn't name a season.
+    with patch.object(router, "ask_model", return_value=_stats_response()):
+        result = router.classify_intent("Who's better, GreasyJam or Xquiset?")
+
+    assert result["season_named"] is False
+
+
+def test_classify_intent_backfills_season_named_from_season_code_when_llm_returns_false():
+    # Issue #154: a false negative here is the dangerous direction -- it would silently
+    # redirect a question that DID name a season to the career rollup instead. Deterministic
+    # recovery mirrors the existing playlist/mode backfill pattern.
+    with patch.object(router, "ask_model", return_value=_stats_response(season_named=False)):
+        result = router.classify_intent("What was GreasyJam's rank in Y8S2?")
+
+    assert result["season_named"] is True
+
+
+def test_classify_intent_backfills_season_named_from_this_season_phrasing():
+    with patch.object(router, "ask_model", return_value=_stats_response(season_named=False)):
+        result = router.classify_intent("What's GreasyJam's rank this season?")
+
+    assert result["season_named"] is True
+
+
+def test_classify_intent_does_not_override_llm_true_season_named():
+    # The model already said true (e.g. "current season" phrasing the text-backfill regex
+    # doesn't cover) -- the backfill must never downgrade it back to false.
+    with patch.object(router, "ask_model", return_value=_stats_response(season_named=True)):
+        result = router.classify_intent("What's GreasyJam's overall rank?")
+
+    assert result["season_named"] is True
+
+
+def test_classify_intent_leaves_season_named_false_when_no_season_keyword_present():
+    with patch.object(router, "ask_model", return_value=_stats_response(season_named=False)):
+        result = router.classify_intent("Who's better, GreasyJam or Xquiset?")
+
+    assert result["season_named"] is False

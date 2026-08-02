@@ -20,9 +20,13 @@ def _fake_fetch(rows, warning=None, error=None):
             "fetched_at": "2026-07-04T00:00:00", "error": error, "warning": warning}
 
 
-def _classification(stat_type="season_history", playlist=None):
+def _classification(stat_type="season_history", playlist=None, season_named=True):
+    # season_named defaults True so existing generic tests (predating issue #154) keep
+    # exercising the single-fetch path they were written for; tests of the career-stats
+    # dual-fetch feature itself pass season_named=False explicitly.
     return {"intent": "live_player", "usernames": ["greasyjam"], "platform": "uplay",
-            "stat_type": stat_type, "operator": None, "playlist": playlist}
+            "stat_type": stat_type, "operator": None, "playlist": playlist,
+            "season_named": season_named}
 
 
 def _run(classification, rows=SEASON_ROWS):
@@ -139,10 +143,72 @@ def test_stale_cache_warning_surfaces_alongside_rows():
     assert "Rate-limit budget exhausted" in result["warning"]
 
 
+def _stat_type_aware_fetch(stats_rows=None, career_rows=None, stats_error=None, career_error=None):
+    def fake_get_live_stats(username, platform, stat_type):
+        if stat_type == "career_stats":
+            return _fake_fetch(career_rows or [], error=career_error)
+        return _fake_fetch(stats_rows or [], error=stats_error)
+    return fake_get_live_stats
+
+
+def test_stats_no_season_named_merges_career_rows_into_candidate_set():
+    # Issue #154: with no season named, both the current-season snapshot AND the career
+    # rollup must reach shape_live_rows -- rank/MMR questions still need the current-season
+    # row, general "who's better" questions need the career row, and only shape_live_rows
+    # (not a fixed rule here) decides which answers a given question.
+    fetch = _stat_type_aware_fetch(
+        stats_rows=[{"rank_points": 3117, "scope": "current_season"}],
+        career_rows=[{"kills": 4028, "wins": 471, "scope": "career"}],
+    )
+    with patch.object(live, "get_live_stats", side_effect=fetch), \
+         patch.object(live, "shape_live_rows", side_effect=lambda q, r: r):
+        result = live.answer_live("who's better", _classification(stat_type="stats", season_named=False))
+
+    scopes = {r["scope"] for r in result["rows"]}
+    assert scopes == {"current_season", "career"}
+
+
+def test_stats_season_named_true_does_not_fetch_career_stats():
+    fetch = _stat_type_aware_fetch(stats_rows=[{"rank_points": 3117, "scope": "current_season"}])
+    with patch.object(live, "get_live_stats", side_effect=fetch) as get_mock, \
+         patch.object(live, "shape_live_rows", side_effect=lambda q, r: r):
+        live.answer_live("what's my rank this season", _classification(stat_type="stats", season_named=True))
+
+    called_stat_types = {call.args[2] for call in get_mock.call_args_list}
+    assert called_stat_types == {"stats"}
+
+
+def test_non_stats_stat_type_never_fetches_career_stats():
+    # The dual-fetch is scoped to stat_type "stats" only -- season_history already has its
+    # own (correct) season-scoped filtering, and other stat_types have no season concept.
+    fetch = _stat_type_aware_fetch(stats_rows=[{"season": 42, "playlist": "ranked", "kd_ratio": 1.0}])
+    with patch.object(live, "get_live_stats", side_effect=fetch) as get_mock, \
+         patch.object(live, "shape_live_rows", side_effect=lambda q, r: r):
+        live.answer_live("how have my seasons gone", _classification(
+            stat_type="season_history", playlist="ranked", season_named=False))
+
+    called_stat_types = {call.args[2] for call in get_mock.call_args_list}
+    assert called_stat_types == {"season_history"}
+
+
+def test_career_stats_fetch_failure_is_a_warning_not_fatal_when_stats_succeeds():
+    fetch = _stat_type_aware_fetch(
+        stats_rows=[{"rank_points": 3117, "scope": "current_season"}],
+        career_error="r6data API error",
+    )
+    with patch.object(live, "get_live_stats", side_effect=fetch), \
+         patch.object(live, "shape_live_rows", side_effect=lambda q, r: r):
+        result = live.answer_live("who's better", _classification(stat_type="stats", season_named=False))
+
+    assert result["error"] is None
+    assert len(result["rows"]) == 1
+    assert "career stats unavailable" in result["warning"]
+
+
 def test_partial_comparison_failure_surfaces_as_warning_with_data():
     classification = {
         "intent": "live_player", "usernames": ["greasyjam", "ghost"], "platform": "uplay",
-        "stat_type": "stats", "operator": None, "playlist": None,
+        "stat_type": "stats", "operator": None, "playlist": None, "season_named": True,
     }
 
     def fake_get_live_stats(username, platform, stat_type):

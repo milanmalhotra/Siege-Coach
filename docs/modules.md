@@ -96,7 +96,7 @@ flowchart TD
 | Module | One job | Key functions | Called by |
 |---|---|---|---|
 | `dispatch.py` | The orchestrator: classify, pick an agent, time it, log one summary line | `answer()`, `resolve_followup()` | `server.py`, `cli.py`, eval runners |
-| `router.py` | The three-intent classifier (one LLM call → intent + 7 extracted fields), with deterministic playlist backfill | `classify_intent()` | `dispatch.py` |
+| `router.py` | The three-intent classifier (one LLM call → intent + 8 extracted fields), with deterministic playlist/mode/season_named backfill | `classify_intent()` | `dispatch.py` |
 | `server.py` | FastAPI delivery: wraps `answer()` behind `/api/ask`, runs the welcome-flow validation + background ingest thread | route handlers `ask()`, `setup()`, `ingest_status()` | uvicorn (the React UI's backend) |
 | `cli.py` | Terminal delivery: one question per invocation, prints per-variant output, verbose mode shows SQL/retries | `main()` | `python -m siege_coach_backend.cli` |
 
@@ -108,7 +108,7 @@ into `{"error": ...}` or empty rows (see ADR-0005).
 | Module | One job | Key functions | Called by |
 |---|---|---|---|
 | `sql.py` | Generate/validate/execute LLM SQL against the historical dataset — the only LLM-SQL path in the project | `extract_sql()`, `validate_generated_sql()` (single SELECT/WITH only), `run_query()` (fresh read-only connection per statement), `build_retry_prompt()` | `dispatch.py` |
-| `live.py` | Live player stats: fetch via `data/live_stats`, then LLM-select the relevant rows | `answer_live()`, `shape_live_rows()` (output validated row-by-row against input) | `dispatch.py` |
+| `live.py` | Live player stats: fetch via `data/live_stats`, then LLM-select the relevant rows. For a no-season "stats" question, also fetches the `career_stats` all-time rollup as a supplemental candidate (issue #154) | `answer_live()`, `shape_live_rows()` (output validated row-by-row against input) | `dispatch.py` |
 | `evaluation_flow.py` | Impact Score answers: deterministic scoring + LLM explanation prose | `answer_evaluation()` | `dispatch.py` |
 | `match_detail.py` | Ingested-replay match questions: "last N matches" lists and single-match round-by-round detail | `answer_match_history()`, `answer_match_detail()` | `dispatch.py` (history), history hands off to detail |
 | `coaching_signal.py` | Weakest map / first-shooter win rate / positioning — 100% local Postgres | `answer_coaching_signal()` | `dispatch.py` |

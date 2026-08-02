@@ -24,6 +24,9 @@ TARGETS = [
     ("greasyjam", "uplay", "season_history", live_client.fetch_seasons_stats),
     ("xquiset", "uplay", "stats", lambda u, p: live_client.fetch_stats(u, p, platform_family="pc")),
     ("xquiset", "uplay", "operator_stats", live_client.fetch_operator_stats),
+    # Issue #154: career_stats reads the same season_history payload as this fetch --
+    # xquiset's is needed to reseed live_compare_greasyjam_xquiset_overall's ground truth.
+    ("xquiset", "uplay", "season_history", live_client.fetch_seasons_stats),
 ]
 
 
