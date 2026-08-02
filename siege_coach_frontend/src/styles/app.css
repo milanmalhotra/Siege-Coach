@@ -490,6 +490,13 @@
   padding: 8px 8px 8px 0;
 }
 
+.table-icon {
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+
 .data-table td {
   color: var(--text);
   padding: 8px 8px 8px 0;
@@ -534,6 +541,15 @@
 
 .rank-card {
   padding: 6px 2px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.rank-icon {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
 }
 
 .rank-tier {
