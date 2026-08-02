@@ -1,5 +1,49 @@
 # Changelog
 
+## v3.53 — Match Detail: Round Tabs + Full-Lobby Scoreboards (Issue #60)
+**Live smoke 39/39 (100%) twice back-to-back on the same build. Historical eval and narration
+eval not re-run -- neither suite's covered surface changed (this branch touched the match-detail
+payload and its explanation prompt, not the historical SQL path or narrate_rows()). API eval not
+re-run -- surface unchanged (server.py untouched). 672 pytest (+5), 1 skipped. Frontend
+92 vitest.**
+
+### What shipped
+
+- **#60 -- the match-detail view under-used the data already captured.**
+  `replay_operator_round_stats` has always stored every player's per-round row, but
+  `get_match_detail()` filtered it down to the asking player, so the UI showed a flat
+  one-row-per-round table and a whole-match play-by-play feed with no round boundaries.
+  `match_detail.rounds[]` is now per-round-first: each round carries `attack` and `defense`
+  scoreboards holding every captured player (split via the existing `side` column, so rows
+  no longer repeat a `side` field) plus a round-scoped `kill_feed`. The feed is built from
+  `raw_response`'s `matchFeedback` and covers kills, bomb plants, bomb defuses, and deaths,
+  ordered by the countdown clock so it reads chronologically.
+  The flat `engagements` and `play_by_play` payload fields were removed rather than kept
+  alongside -- one consumer, no external API contract -- and the engagement-outcomes tiles card
+  went with them. `replay_engagements` the table is untouched and still backs the
+  coaching-signal path.
+  The payload also gained `username`: once `rounds[]` holds the whole lobby, the frontend had
+  no way to tell whose match it was, and the summary tiles would have silently reported a
+  ten-player kill total as the player's own line.
+  Frontend adds one card kind, `round-tabs`, with a new `RoundTabs` renderer -- tabs across the
+  top, both scoreboards, and that round's kill feed. `docs/api-contract.md` and
+  `docs/modules.md` updated. `docs/architecture.md` checked for references to the old
+  `rounds`/`engagements`/`play_by_play` shape -- it only names `answer_match_detail()` generically
+  in a Mermaid node label with no payload-shape detail, so no update was needed there.
+
+### Notes
+
+- 10 of 35 ingested matches are solo/local recordings with only one player captured. Those
+  render with one side populated and the other showing "Not captured in this recording" --
+  no special-casing, consistent with the codebase's existing show-what-is-there convention.
+- Assists and gadget kills stay deferred: r6-rec-parser does not attribute them yet. Both slot
+  into this shape additively -- assists as one more player-row key and scoreboard column,
+  gadget kills as one more `kill_feed` entry type -- with no further restructure.
+- The `RoundTabs` component has no render test. `siege_coach_frontend` deliberately has no
+  jsdom/Testing Library setup; the pure card builder is tested in `descriptors.test.js` and the
+  `VizPanel` card-kind coverage guard catches an unrendered kind. Adding render-test infra is
+  its own decision, not a side effect of this feature.
+
 ## v3.52 — round_performance Normalization: 1673 MB to 840 MB (Issue #170)
 **Historical eval 52/52 (100%) twice back-to-back on the same build. Live smoke 39/39 (100%)
 twice back-to-back. Narration eval 8/8 (100%) twice back-to-back. API eval not re-run — surface
