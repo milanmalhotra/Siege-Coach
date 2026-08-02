@@ -1,5 +1,31 @@
 # Changelog
 
+## v3.61 — Icon Polish + Scoreboard/Impact-Score Operator Icons (Issue #152 follow-up)
+**vitest full suite green (`npm run test`, 118/118), no regressions. Pure frontend change,
+verified live against the running app via browser automation (Chrome), both themes.**
+
+Follow-up to v3.60's icon wiring, from a live walkthrough of the shipped feature: the rank
+badge (40px) read as small next to the bold 26px tier text, and the operator stats table's
+name column could wrap onto two lines for longer names (e.g. "Lesion") since the icon and
+text were bare siblings in the cell with no `nowrap` grouping. Rank icon bumped to 56px;
+table cells with an icon now wrap the icon+name in an `inline-flex` `nowrap` span (reused
+for the fix below too).
+
+Also closed two more surfaces the live walkthrough found still text-only: the match-detail
+scoreboard (every player row) and the Impact Score radar cards' titles ("IMPACT SCORE —
+ATTACK: RAM"). Both reuse the same `operatorIconUrl()` lookup v3.60 added — no new data
+source needed, since both already know exactly which operator to look up.
+`VizPanel.jsx` gained a generic `titleIcon` field so any card kind can pair an icon with
+its title, not just radar cards.
+
+Explicitly descoped in the same walkthrough: pairing scoreboard *player names* with their
+rank badge. Replay data carries no rank information for any player, and fetching it live
+per lobby player would mean a new rate-limit-aware live-API feature (the existing live
+budget caps at 40 calls/minute) — filed separately as issue #179, not bundled into this
+polish pass.
+
+Part of the 2026-07-28 follow-up to the #134 visualization coverage review.
+
 ## v3.60 — Operator and Rank Icons (Issue #152)
 **vitest full suite green (`npm run test`), no regressions. No backend changes -- season_id
 already flowed to the frontend on `stats` rows; this is a pure frontend rendering feature.**
