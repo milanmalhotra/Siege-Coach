@@ -237,70 +237,103 @@ describe('replay_match_history', () => {
   })
 })
 
-describe('replay_match_detail', () => {
-  const detail = {
-    match_id: 'a', played_at: '2026-07-11', map: 'Border', mode: 'QuickMatchBomb',
-    blue_score: 3, orange_score: 0,
+const ROUND_TABS_RESULT = {
+  source: 'replay_match_detail',
+  match_detail: {
+    match_id: 'm1', username: 'GreasyJam', map: 'Clubhouse', mode: 'Bomb',
+    blue_score: 4, orange_score: 3,
     rounds: [
-      { round_number: 0, side: 'Attacker', operator: 'Osa', primary_weapon: 'Mk 14 EBR', secondary_weapon: 'RG15', kills: 1, deaths: 1, shots_fired: 28, shots_hit: 1, shot_accuracy_pct: 3.6, headshots: 1, headshot_pct: 100.0, is_clutch: false },
-      { round_number: 1, side: 'Defender', operator: 'Azami', primary_weapon: 'ACS12', secondary_weapon: 'D-50', kills: 0, deaths: 0, shots_fired: 0, shots_hit: 0, shot_accuracy_pct: 0.0, headshots: 0, headshot_pct: 0.0, is_clutch: false },
-      { round_number: 2, side: 'Defender', operator: 'Lesion', primary_weapon: 'T-5 SMG', secondary_weapon: 'Q-929', kills: 0, deaths: 0, shots_fired: 0, shots_hit: 0, shot_accuracy_pct: 0.0, headshots: 0, headshot_pct: 0.0, is_clutch: false },
+      {
+        round_number: 0,
+        attack: [
+          { username: 'GreasyJam', operator: 'Ace', kills: 2, deaths: 1, headshot_pct: 50,
+            shot_accuracy_pct: 28.4, shots_fired: 74, shots_hit: 21, primary_weapon: 'R4-C',
+            is_clutch: false },
+          { username: 'Teammate', operator: 'Thermite', kills: 4, deaths: 0, headshot_pct: 100,
+            shot_accuracy_pct: 60, shots_fired: 10, shots_hit: 6, primary_weapon: '556XI',
+            is_clutch: false },
+        ],
+        defense: [
+          { username: 'Foe1', operator: 'Bandit', kills: 0, deaths: 1, headshot_pct: 0,
+            shot_accuracy_pct: 10, shots_fired: 10, shots_hit: 1, primary_weapon: 'MP7',
+            is_clutch: false },
+        ],
+        kill_feed: [
+          { type: 'kill', text: 'GreasyJam killed Foe1', time_in_seconds: 81 },
+          { type: 'plant', text: 'GreasyJam planted the bomb', time_in_seconds: 63 },
+        ],
+      },
+      {
+        round_number: 1,
+        attack: [
+          { username: 'GreasyJam', operator: 'Ash', kills: 0, deaths: 1, headshot_pct: 0,
+            shot_accuracy_pct: 12, shots_fired: 25, shots_hit: 3, primary_weapon: 'R4-C',
+            is_clutch: true },
+        ],
+        defense: [],
+        kill_feed: [],
+      },
     ],
-    engagements: [
-      { round_number: 0, player_a: 'GreasyJam', player_b: 'WonderWaffles16', first_shooter: 'GreasyJam', winner: 'GreasyJam', outcome: 'shooter_won_no_return_fire', is_trade: false },
-      { round_number: 0, player_a: 'xXnice_NinjaXx', player_b: 'GreasyJam', first_shooter: 'xXnice_NinjaXx', winner: 'xXnice_NinjaXx', outcome: 'shooter_won_after_return_fire', is_trade: false },
-    ],
-    play_by_play: ['GreasyJam eliminated WonderWaffles16', 'xXnice_NinjaXx eliminated GreasyJam'],
-  }
-  const result = { source: 'replay_match_detail', rows: [], match_detail: detail, error: null }
+  },
+}
 
-  it('emits headline tiles without a W/L claim', () => {
-    const cards = structuredCards('how did I do?', result)
-    const headline = cards[0]
-    expect(headline.kind).toBe('tiles')
-    expect(headline.title).toBe('Border · QuickMatchBomb')
-    expect(headline.tiles).toEqual([
-      { label: 'FINAL', value: '3–0', tone: undefined },
-      { label: 'K/D', value: '1/1', tone: undefined },
-      { label: 'ACCURACY', value: '3.6%', tone: undefined },
-      { label: 'CLUTCHES', value: '0', tone: undefined },
+describe('matchDetailCards round-tabs', () => {
+  it('emits one round-tabs card carrying every round', () => {
+    const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
+    const tabs = cards.find((c) => c.kind === 'round-tabs')
+
+    expect(tabs).toBeDefined()
+    expect(tabs.wide).toBe(true)
+    expect(tabs.rounds.map((r) => r.label)).toEqual(['R1', 'R2'])
+    expect(tabs.rounds[0].attack).toEqual([
+      ['GreasyJam', 'Ace', '2/1', '50%', '28.4%', 'R4-C'],
+      ['Teammate', 'Thermite', '4/0', '100%', '60%', '556XI'],
+    ])
+    expect(tabs.rounds[0].defense).toEqual([
+      ['Foe1', 'Bandit', '0/1', '0%', '10%', 'MP7'],
+    ])
+    expect(tabs.rounds[0].killFeed).toEqual([
+      { type: 'kill', text: 'GreasyJam killed Foe1', clock: '1:21' },
+      { type: 'plant', text: 'GreasyJam planted the bomb', clock: '1:03' },
     ])
   })
-  it('emits grouped per-round kills-vs-deaths bars with 1-based labels', () => {
-    const cards = structuredCards('how did I do?', result)
+
+  it('keeps an empty side empty rather than inventing rows', () => {
+    const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
+    const tabs = cards.find((c) => c.kind === 'round-tabs')
+    expect(tabs.rounds[1].defense).toEqual([])
+    expect(tabs.rounds[1].killFeed).toEqual([])
+  })
+
+  it('scopes the summary tiles and bars to the asked player, not the whole lobby', () => {
+    const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
+    const tiles = cards.find((c) => c.kind === 'tiles')
     const bars = cards.find((c) => c.kind === 'bars')
-    expect(bars.x).toEqual(['R1', 'R2', 'R3'])
-    expect(bars.series).toEqual([
-      { name: 'Kills', values: [1, 0, 0] },
-      { name: 'Deaths', values: [1, 0, 0] },
-    ])
+
+    // GreasyJam alone is 2+0 kills / 1+1 deaths -- NOT the lobby's 6 kills.
+    expect(tiles.tiles.find((t) => t.label === 'K/D').value).toBe('2/2')
+    expect(tiles.tiles.find((t) => t.label === 'CLUTCHES').value).toBe('1')
+    expect(bars.series[0].values).toEqual([2, 0])
+    expect(bars.series[1].values).toEqual([1, 1])
   })
-  it('emits engagement-outcome tiles', () => {
-    const cards = structuredCards('how did I do?', result)
-    const outcomes = cards.filter((c) => c.kind === 'tiles')[1]
-    expect(outcomes.title).toBe('ENGAGEMENT OUTCOMES')
-    expect(outcomes.tiles).toEqual([
-      { label: 'SHOOTER WON NO RETURN FIRE', value: '1', tone: undefined },
-      { label: 'SHOOTER WON AFTER RETURN FIRE', value: '1', tone: undefined },
-    ])
+
+  it('drops the player-scoped cards when the payload has no username to scope by', () => {
+    const noUser = {
+      ...ROUND_TABS_RESULT,
+      match_detail: { ...ROUND_TABS_RESULT.match_detail, username: undefined },
+    }
+    const cards = structuredCards('how did my last match go?', noUser)
+
+    // Better to show the lobby scoreboard alone than tiles silently summing all ten players.
+    expect(cards.find((c) => c.kind === 'tiles')).toBeUndefined()
+    expect(cards.find((c) => c.kind === 'bars')).toBeUndefined()
+    expect(cards.find((c) => c.kind === 'round-tabs')).toBeDefined()
   })
-  it('emits a 1-based round-detail table', () => {
-    const cards = structuredCards('how did I do?', result)
-    const table = cards.find((c) => c.kind === 'table')
-    expect(table.columns).toEqual(['ROUND', 'SIDE', 'OPERATOR', 'WEAPON', 'K/D', 'HS%', 'ACC%', 'CLUTCH'])
-    expect(table.rows[0]).toEqual(['R1', 'ATK', 'Osa', 'Mk 14 EBR', '1/1', '100%', '3.6%', '—'])
-    expect(table.rows[1]).toEqual(['R2', 'DEF', 'Azami', 'ACS12', '0/0', '0%', '0%', '—'])
-  })
-  it('emits a flat play-by-play feed', () => {
-    const cards = structuredCards('how did I do?', result)
-    const feed = cards.find((c) => c.kind === 'feed')
-    expect(feed.title).toBe('PLAY-BY-PLAY')
-    expect(feed.items).toEqual(detail.play_by_play)
-  })
-  it('skips the feed card when play_by_play is empty, keeps the rest', () => {
-    const bare = { ...detail, play_by_play: [] }
-    const cards = structuredCards('q', { ...result, match_detail: bare })
+
+  it('no longer emits the removed flat table or play-by-play feed', () => {
+    const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
+    expect(cards.find((c) => c.title === 'ROUND DETAIL')).toBeUndefined()
     expect(cards.find((c) => c.kind === 'feed')).toBeUndefined()
-    expect(cards.find((c) => c.kind === 'table')).toBeDefined()
+    expect(cards.find((c) => c.title === 'ENGAGEMENT OUTCOMES')).toBeUndefined()
   })
 })

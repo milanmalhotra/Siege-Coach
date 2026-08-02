@@ -138,7 +138,7 @@ Notes the diagram can't carry:
 - Every live/replay agent follows the **never-raise contract**: failures fold into
   `{"error": ...}` or empty rows, never an exception across a boundary (ADR-0005).
 - `agents/prompt_safety.py`'s `sanitize_untrusted()` is applied only to match-detail
-  play-by-play lines (enemy gamertags) at prompt-assembly time, stripping them to a harmless
+  kill-feed lines (enemy gamertags) at prompt-assembly time, stripping them to a harmless
   charset before they reach the LLM. r6data-supplied row values and other row dumps are left
   untouched — charset-stripping would mangle legitimate data (dates, etc.) — and are instead
   covered by the data-not-instructions fence rule carried by both prose system prompts
