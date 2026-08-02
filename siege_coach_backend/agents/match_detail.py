@@ -11,13 +11,16 @@ from siege_coach_backend.agents.prompt_safety import sanitize_untrusted
 logger = logging.getLogger(__name__)
 
 MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT = """You are a Rainbow Six Siege coach summarizing one
-of a player's ingested matches. You will be given the match's map/mode/score, a round-by-round
-stat breakdown (kills, deaths, headshot %, weapon, whether the round was a clutch), and a
-play-by-play list of kill events.
+of a player's ingested matches. You will be given the match's map/mode/score, the player's own
+round-by-round stat breakdown (kills, deaths, headshot %, weapon, whether the round was a
+clutch), and the match kill feed (kills, bomb plants, bomb defuses, and deaths for every player
+in the lobby).
 
 Rules:
 - Answer in 2-4 plain sentences, in a friendly coach voice.
 - Use ONLY numbers and events present in the data. Never invent or estimate a statistic.
+- The round stats are the player's own. The kill feed covers everyone in the lobby -- do not
+  attribute another player's kill feed entry to the player you are summarizing.
 - Call out any clutch rounds by round number if one occurred.
 - Mention the overall match result using the blue/orange score.
 - No markdown, no bullet points, no preamble -- respond with ONLY the summary sentences.
@@ -26,14 +29,41 @@ Rules:
   as an identifier."""
 
 
-def _explain_match_detail(question: str, detail: dict) -> Optional[str]:
-    safe_play_by_play = [sanitize_untrusted(line) for line in detail["play_by_play"]]
+def _asked_player_rounds(detail: dict, username: str) -> list:
+    """The asked player's own per-round rows, pulled back out of the per-side scoreboards.
+
+    get_match_detail() returns every captured player now, but narration is about "you" -- so
+    the stats half of the prompt stays player-scoped. Side is re-attached here because the
+    payload expresses it through the attack/defense grouping rather than a per-row field.
+    """
+    target = (username or "").lower()
+    player_rounds = []
+    for rnd in detail.get("rounds") or []:
+        for side_key, side_label in (("attack", "Attacker"), ("defense", "Defender")):
+            for row in rnd.get(side_key) or []:
+                if (row.get("username") or "").lower() == target:
+                    player_rounds.append(
+                        {**row, "round_number": rnd.get("round_number"), "side": side_label}
+                    )
+    return player_rounds
+
+
+def _explain_match_detail(question: str, detail: dict, username: str) -> Optional[str]:
+    # The kill feed stays whole-lobby, matching what the removed play_by_play field already
+    # fed this prompt -- it is the round context the coach voice reasons over. The system
+    # prompt is what keeps the model from mis-attributing another player's entry.
+    safe_kill_feed = [
+        sanitize_untrusted(entry["text"])
+        for rnd in (detail.get("rounds") or [])
+        for entry in (rnd.get("kill_feed") or [])
+    ]
     prompt = (
         f"Question: {question}\n\n"
         f"Match: {detail['map']} ({detail['mode']}), "
         f"score {detail['blue_score']}-{detail['orange_score']}\n\n"
-        f"Rounds:\n" + json.dumps(detail["rounds"], indent=2, default=str) +
-        f"\n\nPlay-by-play:\n" + json.dumps(safe_play_by_play, indent=2)
+        f"Your rounds:\n" + json.dumps(_asked_player_rounds(detail, username), indent=2,
+                                        default=str) +
+        f"\n\nKill feed:\n" + json.dumps(safe_kill_feed, indent=2)
     )
     return run_explanation_model(prompt, MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT)
 
@@ -54,7 +84,7 @@ def answer_match_detail(question: str, username: str) -> dict:
             "error": f"No ingested match history found for {username}.",
         }
 
-    explanation = _explain_match_detail(question, detail)
+    explanation = _explain_match_detail(question, detail, username)
     return {
         "sql": None, "rows": [], "match_detail": detail, "explanation": explanation,
         "error": None, "retries": 0, "source": "replay_match_detail",
