@@ -1717,26 +1717,130 @@ def match_detail_fixture(db_conn):
     db_conn.commit()
 
 
+MULTI_MATCH_ID = "test-md-multi"
+
+
+@pytest.fixture
+def multi_player_detail_fixture(db_conn):
+    cur = db_conn.cursor()
+    for table in ("replay_engagements", "replay_operator_round_stats", "replay_matches"):
+        cur.execute(f"DELETE FROM {table} WHERE match_id = %s", (MULTI_MATCH_ID,))
+    db_conn.commit()
+
+    raw_response = {
+        "matchID": MULTI_MATCH_ID,
+        "rounds": [
+            {
+                "matchFeedback": [
+                    {"type": {"name": "Kill", "id": 0}, "username": "GreasyJam",
+                     "target": "Xquiset", "time": "1:21", "timeInSeconds": 81.0},
+                    {"type": {"name": "DefuserPlantComplete", "id": 7}, "username": "GreasyJam",
+                     "time": "1:03", "timeInSeconds": 63.0},
+                    {"type": {"name": "DefuserDisableComplete", "id": 8},
+                     "username": "MeanBarrel", "time": "0:20", "timeInSeconds": 20.0},
+                    {"type": {"name": "Death", "id": 1}, "username": "Mxagic",
+                     "time": "1:53", "timeInSeconds": 113.0},
+                ],
+                "hits": [], "shots": [], "loadouts": [], "players": [], "teams": [],
+            },
+        ],
+    }
+    cur.execute(
+        """
+        INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count, blue_score,
+                                     orange_score, raw_response, source)
+        VALUES (%s, '2026-07-02T00:00:00Z', 'Clubhouse', 'Bomb', 1, 4, 3, %s, 'rec-parser')
+        """,
+        (MULTI_MATCH_ID, psycopg2.extras.Json(raw_response)),
+    )
+    for username, side, operator in (
+        ("GreasyJam", "Attacker", "Ace"),
+        ("Mxagic", "Attacker", "Thermite"),
+        ("MeanBarrel", "Defender", "Bandit"),
+    ):
+        cur.execute(
+            """
+            INSERT INTO replay_operator_round_stats
+                (match_id, round_number, username, operator, side, shots_fired, shots_hit,
+                 shot_accuracy_pct, kills, deaths, headshots, headshot_pct, primary_weapon,
+                 secondary_weapon, is_clutch)
+            VALUES (%s, 0, %s, %s, %s, 10, 5, 50.0, 1, 0, 1, 100.0, 'R4-C', '5.7 USG', FALSE)
+            """,
+            (MULTI_MATCH_ID, username, operator, side),
+        )
+    db_conn.commit()
+    yield db_conn
+    for table in ("replay_engagements", "replay_operator_round_stats", "replay_matches"):
+        cur.execute(f"DELETE FROM {table} WHERE match_id = %s", (MULTI_MATCH_ID,))
+    db_conn.commit()
+
+
+def test_get_match_detail_groups_every_player_by_side(multi_player_detail_fixture):
+    detail = replay_ingest.get_match_detail("GreasyJam", MULTI_MATCH_ID)
+
+    # The asked player is echoed back so the frontend can scope its summary tiles to them
+    # now that rounds[] carries the whole lobby.
+    assert detail["username"] == "GreasyJam"
+
+    assert len(detail["rounds"]) == 1
+    rnd = detail["rounds"][0]
+    assert rnd["round_number"] == 0
+    assert sorted(p["username"] for p in rnd["attack"]) == ["GreasyJam", "Mxagic"]
+    assert [p["username"] for p in rnd["defense"]] == ["MeanBarrel"]
+
+    # Grouping replaces the per-row side field rather than duplicating it.
+    assert "side" not in rnd["attack"][0]
+
+    # The flat pre-round-tabs fields are removed, not carried alongside.
+    assert "engagements" not in detail
+    assert "play_by_play" not in detail
+
+
+def test_get_match_detail_kill_feed_covers_all_four_event_types_in_clock_order(
+    multi_player_detail_fixture,
+):
+    feed = replay_ingest.get_match_detail("GreasyJam", MULTI_MATCH_ID)["rounds"][0]["kill_feed"]
+
+    # CLOCK CAVEAT: timeInSeconds counts DOWN, so descending IS chronological order.
+    assert feed == [
+        {"type": "death", "text": "Mxagic died", "time_in_seconds": 113.0},
+        {"type": "kill", "text": "GreasyJam killed Xquiset", "time_in_seconds": 81.0},
+        {"type": "plant", "text": "GreasyJam planted the bomb", "time_in_seconds": 63.0},
+        {"type": "defuse", "text": "MeanBarrel defused the bomb", "time_in_seconds": 20.0},
+    ]
+
+
+def test_get_match_detail_solo_recording_leaves_the_other_side_empty(match_detail_fixture):
+    # 10 of 35 ingested matches are solo/local recordings with only one player captured.
+    # They render with one side populated and the other empty -- no special-casing.
+    detail = replay_ingest.get_match_detail(MATCH_DETAIL_USERNAME, MATCH_DETAIL_ID)
+
+    rnd = detail["rounds"][0]
+    assert [p["username"] for p in rnd["attack"]] == [MATCH_DETAIL_USERNAME]
+    assert rnd["defense"] == []
+
+
 def test_get_match_detail_returns_full_shape(match_detail_fixture):
     detail = replay_ingest.get_match_detail(MATCH_DETAIL_USERNAME, MATCH_DETAIL_ID)
 
     assert detail["match_id"] == MATCH_DETAIL_ID
+    assert detail["username"] == MATCH_DETAIL_USERNAME
     assert detail["map"] == "Bank"
     assert detail["blue_score"] == 5
     assert detail["orange_score"] == 2
 
     assert len(detail["rounds"]) == 1
-    round0 = detail["rounds"][0]
-    assert round0["headshots"] == 1
-    assert round0["headshot_pct"] == 100.0
-    assert round0["primary_weapon"] == "R4-C"
-    assert round0["secondary_weapon"] == "5.7 USG"
-    assert round0["is_clutch"] is True
+    player = detail["rounds"][0]["attack"][0]
+    assert player["username"] == MATCH_DETAIL_USERNAME
+    assert player["headshots"] == 1
+    assert player["headshot_pct"] == 100.0
+    assert player["primary_weapon"] == "R4-C"
+    assert player["secondary_weapon"] == "5.7 USG"
+    assert player["is_clutch"] is True
 
-    assert len(detail["engagements"]) == 1
-    assert detail["engagements"][0]["is_trade"] is False
-
-    assert detail["play_by_play"] == ["DetailTestUser killed Bot1"]
+    assert detail["rounds"][0]["kill_feed"] == [
+        {"type": "kill", "text": "DetailTestUser killed Bot1", "time_in_seconds": 10.0},
+    ]
 
 
 def test_get_match_detail_defaults_to_most_recent_match(match_detail_fixture):
@@ -1752,7 +1856,7 @@ def test_get_match_detail_returns_none_for_unknown_match_id(match_detail_fixture
     assert replay_ingest.get_match_detail(MATCH_DETAIL_USERNAME, "no-such-match") is None
 
 
-def test_get_match_detail_empty_play_by_play_when_raw_response_null(db_conn):
+def test_get_match_detail_empty_kill_feed_when_raw_response_null(db_conn):
     match_id = "test-md-nullraw"
     cur = db_conn.cursor()
     cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
@@ -1773,7 +1877,7 @@ def test_get_match_detail_empty_play_by_play_when_raw_response_null(db_conn):
         db_conn.commit()
 
         detail = replay_ingest.get_match_detail("OldMatchUser", match_id)
-        assert detail["play_by_play"] == []
+        assert detail["rounds"][0]["kill_feed"] == []
     finally:
         cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
         cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
@@ -1824,14 +1928,16 @@ def test_get_match_detail_skips_kill_events_missing_username_or_target(db_conn):
         detail = replay_ingest.get_match_detail("BadEventUser", match_id)
 
         assert detail is not None, "a malformed matchFeedback kill event must not discard the whole match_detail response"
-        assert detail["play_by_play"] == ["GoodUser killed Bot1"]
+        assert detail["rounds"][0]["kill_feed"] == [
+            {"type": "kill", "text": "GoodUser killed Bot1", "time_in_seconds": 5.0},
+        ]
     finally:
         cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
         cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
         db_conn.commit()
 
 
-def test_get_match_detail_play_by_play_for_rec_parser_sourced_match(db_conn):
+def test_get_match_detail_kill_feed_for_rec_parser_sourced_match(db_conn):
     # Regression guard for the whole-branch-review finding: rec-parser-sourced raw_response
     # has a completely different shape than r6data's (matchFeedback, not analysis.gameEvents).
     # Without a source-aware branch, play_by_play silently stays [] for every rec-parser match.
@@ -1852,7 +1958,7 @@ def test_get_match_detail_play_by_play_for_rec_parser_sourced_match(db_conn):
                     {"type": {"name": "Kill", "id": 0}, "username": "GreasyJam",
                      "target": "wiseIdea", "headshot": True, "time": "2:14",
                      "timeInSeconds": 134.0},
-                    # non-Kill event -- must be skipped
+                    # unrecognized event type name -- must be skipped
                     {"type": {"name": "Plant", "id": 5}, "username": "GreasyJam",
                      "time": "2:00", "timeInSeconds": 120.0},
                     # missing target -- must be skipped, not crash
@@ -1881,9 +1987,9 @@ def test_get_match_detail_play_by_play_for_rec_parser_sourced_match(db_conn):
         detail = replay_ingest.get_match_detail("GreasyJam", match_id)
 
         assert detail is not None
-        assert detail["play_by_play"] == [
-            "BallCradler killed Xquiset",
-            "GreasyJam killed wiseIdea",
+        assert detail["rounds"][0]["kill_feed"] == [
+            {"type": "kill", "text": "BallCradler killed Xquiset", "time_in_seconds": 152.0},
+            {"type": "kill", "text": "GreasyJam killed wiseIdea", "time_in_seconds": 134.0},
         ]
     finally:
         cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
