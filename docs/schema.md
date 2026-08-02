@@ -314,8 +314,8 @@ erDiagram
         text mode "gamemode.name -- objective type (Bomb, SecureArea, Hostage)"
         int rounds_count
         timestamptz ingested_at
-        int blue_score "added v3.18, future ingestions only"
-        int orange_score "added v3.18, future ingestions only"
+        int blue_score "recording player's team; last round teams[].score (v3.56)"
+        int orange_score "opposing team; last round teams[].score (v3.56)"
         text match_type "matchType.name -- playlist (Ranked, QuickMatch, Standard...)"
         int map_id FK "NULL for maps absent from the encyclopedia"
     }
@@ -338,7 +338,7 @@ erDiagram
         bigint id PK
         text match_id FK
         int round_number
-        text player_a "the shooter who got the kill"
+        text player_a "the shooter who got the kill; teamkills excluded (v3.56)"
         text player_b "the victim"
         text first_shooter "derived heuristic, not from r6data"
         text winner "derived heuristic, not from r6data"
@@ -398,9 +398,11 @@ aliasing it onto a different, similarly-named map (`Stadium Alpha`). And a store
 `PARSER_VERSION` bump, and all 11 such rows found in 2026-07 resolved cleanly against a later
 table. `parser_version` cannot be used to detect this staleness.
 
-**This project's only view.** `replay_match_player_summary` is `CREATE OR REPLACE VIEW`, the
-only view in the whole schema — everything else is `CREATE TABLE IF NOT EXISTS`, with
-incremental columns added via `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` across many versions
-(not just the `blue_score`/`orange_score` addition — e.g. `parser_version` in v3.31). It backs
+**One of the schema's two views.** `replay_match_player_summary` is `CREATE OR REPLACE VIEW`;
+the other is `round_performance`, which v3.52 (issue #170) turned into a view over the
+physical `round_performance_data` table — see ADR-0013. Everything else is
+`CREATE TABLE IF NOT EXISTS`, with incremental columns added via
+`ALTER TABLE ... ADD COLUMN IF NOT EXISTS` across many versions (not just the
+`blue_score`/`orange_score` addition — e.g. `parser_version` in v3.31). It backs
 `get_match_history()` in `siege_coach_backend/data/replay_ingest.py` and is never exposed to
 LLM-generated SQL — only queried through that one hand-written, parameterized function.
