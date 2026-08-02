@@ -264,9 +264,12 @@ CREATE TABLE IF NOT EXISTS replay_matches (
     ingested_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- v3.18: match history routing. blue_score/orange_score are the match's final team scores --
--- present in the raw r6data replay response but never persisted until now. Populated for
--- future ingestions only; existing matches are not backfilled.
+-- v3.18: match history routing. blue_score/orange_score are the match's final team scores.
+-- blue_score is the recording player's team ("YOUR TEAM" in r6-rec-parser's vocabulary),
+-- orange_score the opposing team; both come from the LAST round's teams[].score.
+-- NOTE: despite this comment's original claim that they were "populated for future ingestions",
+-- the insert never actually carried them, so every row was NULL until v3.56 (issue #177) added
+-- them to the ingest path and backfilled existing matches via rederive_stored_matches().
 ALTER TABLE replay_matches ADD COLUMN IF NOT EXISTS blue_score INTEGER;
 ALTER TABLE replay_matches ADD COLUMN IF NOT EXISTS orange_score INTEGER;
 
