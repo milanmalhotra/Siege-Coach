@@ -34,7 +34,12 @@ export default function VizPanel({ spec }) {
             (i === spec.cards.length - 1 && i % 2 === 0)
           return (
             <div key={i} className={`viz-card ${spanBoth ? 'viz-card-wide' : ''}`}>
-              {card.title && <p className="rajdhani card-title">{card.title}</p>}
+              {card.title && (
+                <p className="rajdhani card-title">
+                  {card.titleIcon && <img className="card-title-icon" src={card.titleIcon} alt="" />}
+                  {card.title}
+                </p>
+              )}
               <Renderer card={card} />
             </div>
           )

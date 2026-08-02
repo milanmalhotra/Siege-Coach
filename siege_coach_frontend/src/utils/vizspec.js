@@ -1,6 +1,7 @@
 import { prettyLabel } from './vizFormat.js'
 import { fallbackCards } from './fallback.js'
 import { structuredCards } from './descriptors.js'
+import { operatorIconUrl } from './operatorIcons.js'
 
 const MAX_TITLE = 60
 
@@ -12,6 +13,7 @@ function radarCard(flat, title) {
   return {
     kind: 'radar',
     title,
+    titleIcon: operatorIconUrl(flat.operator),
     total: flat.total,
     axes: Object.entries(flat.components).map(([key, c]) => ({
       label: prettyLabel(key),
