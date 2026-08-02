@@ -24,6 +24,26 @@ def test_parse_season_start_date_returns_input_unchanged_if_unparseable():
     assert load._parse_season_start_date("not-a-date") == "not-a-date"
 
 
+def test_safe_int_preserves_legitimate_zero():
+    # Issue #21: the old `if not v` guard treated a legitimate integer 0 as missing. Confirmed
+    # live, not hypothetical -- r6data returns min_mmr=0 for Unranked, and the ranks table held
+    # ('Unranked', NULL, 999, 'v6') where min_mmr should have been 0.
+    assert load._safe_int(0) == 0
+    assert load._safe_int("0") == 0
+
+
+def test_safe_int_still_nulls_missing_and_placeholder_values():
+    assert load._safe_int(None) is None
+    assert load._safe_int("") is None
+    assert load._safe_int("null") is None
+    assert load._safe_int("None") is None
+
+
+def test_safe_int_returns_none_for_unparseable_values():
+    assert load._safe_int("abc") is None
+    assert load._safe_int([]) is None
+
+
 def test_resolve_map_handles_known_aliases():
     map_by_safe = {"favela": 1, "presidentialplane": 2, "bartlettuniversity": 3, "clubhouse": 4}
     assert load.resolve_map("FAVELAS", map_by_safe) == 1

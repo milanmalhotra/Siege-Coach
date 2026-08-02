@@ -338,7 +338,16 @@ def _map_season_row(api_row):
 
 def load_seasons(cur):
     api_rows = _r6_get("seasons")
-    rows = [_map_season_row(r) for r in api_rows]
+    # seasons.code is TEXT UNIQUE, and Postgres treats NULL != NULL -- so a code-less season
+    # would never trip the ON CONFLICT (code) below and would insert a fresh duplicate row on
+    # every re-run, silently inflating season counts (issue #20). A season without a code can't
+    # be meaningfully upserted anyway, so drop it before the insert and say so.
+    rows = []
+    for api_row in api_rows:
+        if not api_row.get("code"):
+            print(f"  WARNING: skipping season {api_row.get('name')!r} -- no code, cannot upsert")
+            continue
+        rows.append(_map_season_row(api_row))
     psycopg2.extras.execute_values(
         cur,
         """
