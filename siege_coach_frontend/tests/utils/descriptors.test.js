@@ -220,6 +220,10 @@ describe('live:season_history', () => {
     expect(kd.series).toEqual([{ name: 'K/D', values: [1.02, DAYBREAK_KD] }])
     const table = cards.find((c) => c.kind === 'table')
     expect(table.columns).toEqual(['SEASON NAME', 'PLAYLIST', 'KD RATIO', 'RANK POINTS', 'MATCHES WON', 'MATCHES LOST'])
+    // seasonHistoryCards() calls descriptorTable() without iconColumn/iconFor -- the table
+    // must stay byte-identical to pre-icon behavior, no icon fields at all (issue #152).
+    expect(table.iconColumn).toBeUndefined()
+    expect(table.icons).toBeUndefined()
   })
 
   it('rounds kd_ratio to 2 decimals in the table without touching the K/D line series', () => {
