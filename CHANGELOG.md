@@ -27,9 +27,9 @@ re-run -- surface unchanged (server.py untouched). 672 pytest (+5), 1 skipped. F
   ten-player kill total as the player's own line.
   Frontend adds one card kind, `round-tabs`, with a new `RoundTabs` renderer -- tabs across the
   top, both scoreboards, and that round's kill feed. `docs/api-contract.md` and
-  `docs/modules.md` updated. `docs/architecture.md` checked for references to the old
-  `rounds`/`engagements`/`play_by_play` shape -- it only names `answer_match_detail()` generically
-  in a Mermaid node label with no payload-shape detail, so no update was needed there.
+  `docs/modules.md` updated. `docs/architecture.md`'s `sanitize_untrusted()` paragraph was
+  updated from "play-by-play lines" to "kill-feed lines" to match the rename; it otherwise only
+  names `answer_match_detail()` generically in a Mermaid node label with no payload-shape detail.
 
 ### Notes
 

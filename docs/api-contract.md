@@ -245,10 +245,10 @@ last game?").
                       "is_clutch": false } ],   // no "side" key -- the grouping is the side
         "defense": [ /* same shape; empty on solo/local recordings */ ],
         "kill_feed": [                   // ordered chronologically; the clock counts DOWN
+          { "type": "death",  "text": "Mxagic died",                "time_in_seconds": 113.0 },
           { "type": "kill",   "text": "GreasyJam killed Xquiset",   "time_in_seconds": 81.0 },
           { "type": "plant",  "text": "GreasyJam planted the bomb", "time_in_seconds": 63.0 },
-          { "type": "defuse", "text": "MeanBarrel defused the bomb","time_in_seconds": 20.0 },
-          { "type": "death",  "text": "Mxagic died",                "time_in_seconds": 113.0 }
+          { "type": "defuse", "text": "MeanBarrel defused the bomb","time_in_seconds": 20.0 }
         ]
       }
     ]
