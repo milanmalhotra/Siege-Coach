@@ -536,6 +536,25 @@
   padding: 6px 2px;
 }
 
+.rank-tier {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.rank-points {
+  margin: 2px 0 0;
+  font-size: var(--font-size-md);
+}
+
+.rank-sub {
+  margin: 6px 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--text-dim);
+  text-transform: uppercase;
+}
+
 .rate-comparison {
   display: flex;
   flex-direction: column;
@@ -555,7 +574,7 @@
 }
 
 .rate-bar-label {
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   letter-spacing: 0.06em;
   color: var(--text-dim);
   text-transform: uppercase;
@@ -590,7 +609,7 @@
 
 .rate-bar-sub {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-dim);
 }
 
@@ -600,25 +619,6 @@
   color: var(--text);
   border-top: 1px solid var(--border);
   padding-top: 10px;
-}
-
-.rank-tier {
-  margin: 0;
-  font-size: 26px;
-  font-weight: 700;
-  color: var(--accent);
-}
-
-.rank-points {
-  margin: 2px 0 0;
-  font-size: var(--font-size-md);
-}
-
-.rank-sub {
-  margin: 6px 0 0;
-  font-size: var(--font-size-xs);
-  color: var(--text-dim);
-  text-transform: uppercase;
 }
 
 .feed-list {
