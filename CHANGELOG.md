@@ -1,5 +1,28 @@
 # Changelog
 
+## v3.59 — Dedicated Visualization for Coaching-Signal Answers (Issue #137)
+**vitest full suite green (`npm run test`), no regressions. No backend/eval changes — this is a
+pure frontend rendering fix for an already-correct payload.**
+
+`replay_coaching_signal` answers (weakest map, gunfight win rate, positioning approach) — the
+app's most explicitly coaching-oriented questions — were rendering as a bare one-row fallback
+table (fallback bars require >=2 rows, so these never became charts). Confirmed live: "Where do I
+die most on Clubhouse?", "What's my weakest map?", and "How do I perform across different maps?"
+all rendered the identical flat 3-column table.
+
+Added a `replay_coaching_signal` entry to `descriptors.js`'s `DESCRIPTORS` map, keyed on which
+row fields are present (the three shapes are disjoint, and `stat_type` never reaches the frontend
+payload). `weakest_map` reuses the existing `tiles` card. The two paired-rate shapes (gunfight:
+shot-first vs. not; positioning: held vs. swung) get a new `rate-comparison` card — two
+horizontal bars with %-formatted values and sample-size labels, plus a one-line verdict naming
+the higher-rate side and the point delta.
+
+Also fixed a stale doc bug found while re-documenting this payload: `docs/api-contract.md` had
+documented these win rates as 0-1 fractions (`0.71`); the code has always emitted 0-100 scale
+(`71.43`).
+
+Part of the 2026-07-27 visualization coverage review (epic #134).
+
 ## v3.58 — No-Season "stats" Questions Get the Career Rollup, Not a Silent Current-Season Default (Issue #154)
 **Live smoke 41/41 (100%) twice back-to-back on the same build (case count 40 -> 41, one new
 case, plus one rewritten). SQL eval 52/52 (100%) once, confirming no regression from the shared
