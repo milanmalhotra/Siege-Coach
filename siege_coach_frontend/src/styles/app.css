@@ -490,11 +490,17 @@
   padding: 8px 8px 8px 0;
 }
 
+.table-cell-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
 .table-icon {
   width: 20px;
   height: 20px;
-  vertical-align: middle;
-  margin-right: 6px;
+  flex-shrink: 0;
 }
 
 .data-table td {
@@ -547,8 +553,8 @@
 }
 
 .rank-icon {
-  width: 40px;
-  height: 40px;
+  width: 56px;
+  height: 56px;
   flex-shrink: 0;
 }
 
