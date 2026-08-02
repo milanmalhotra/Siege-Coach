@@ -49,6 +49,30 @@ describe('buildOption', () => {
     expect(opt.grid.right).toBe(40)
   })
 
+  it('bars rows-variant: renders icon rich-labels on the y-axis when rows carry icons', () => {
+    const opt = buildOption({
+      kind: 'bars', title: 'K/D',
+      rows: [
+        { label: 'Kaid', value: 1.5, display: '1.5', icon: '/icons/kaid.svg' },
+        { label: 'Osa', value: 1.06, display: '1.06', icon: null },
+      ],
+    }, palette)
+    expect(opt.yAxis.data).toEqual(['Kaid', 'Osa']) // unchanged: plain category labels
+    expect(opt.yAxis.axisLabel.formatter('Kaid', 0)).toContain('icon0')
+    expect(opt.yAxis.axisLabel.formatter('Osa', 1)).toBe('Osa') // no icon -> plain text
+    expect(opt.yAxis.axisLabel.rich.icon0.backgroundColor.image).toBe('/icons/kaid.svg')
+    expect(opt.yAxis.axisLabel.rich.icon1).toBeUndefined() // no rich style built for a null icon
+  })
+
+  it('bars rows-variant: no icons present -> axisLabel has no rich/formatter added', () => {
+    const opt = buildOption({
+      kind: 'bars', title: 'K/D',
+      rows: [{ label: 'Kaid', value: 1.5, display: '1.5' }, { label: 'Osa', value: 1.06, display: '1.06' }],
+    }, palette)
+    expect(opt.yAxis.axisLabel.rich).toBeUndefined()
+    expect(opt.yAxis.axisLabel.formatter).toBeUndefined()
+  })
+
   it('bars grouped-variant: vertical, one series per name, kills green deaths red', () => {
     const opt = buildOption({
       kind: 'bars', title: 'KILLS VS DEATHS BY ROUND',
