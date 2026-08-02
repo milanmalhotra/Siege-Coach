@@ -1,13 +1,19 @@
 """
 Smoke test for the live-player data path (router.py / live_stats.py / live_client.py).
 
-Two kinds of cases, marked by "mode":
+Four kinds of cases, marked by "mode":
   - "snapshot" (default runner behavior): mocks siege_coach_backend/clients/r6data_client.py's fetch_* functions to
     return frozen raw API responses from eval/live_fixtures/ instead of hitting the real API.
     Classification, caching, and normalization all still run for real against the frozen data
     -- only the actual HTTP call is faked. This lets most cases check *exact* expected values
     (like run_eval.py does) without going stale when a real player's live stats change, and
     without spending API quota on every run. Refresh fixtures with capture_live_fixtures.py.
+  - "local_db": runs against the real local replay tables (replay_matches and friends) with
+    every live_client fetcher patched to raise, turning "match history never touches the
+    external API" into a hard assertion rather than a docstring claim. A case carrying a
+    "seed_sql" has its expected_answer/expected_row_count computed fresh from the DB
+    immediately before it runs, so ground truth tracks a replay DB that grows from normal
+    play. Nothing is written back to live_cases.json -- this runner has no --seed mode.
   - "canary" (only runs with --live): a small number of cases that hit the real r6data API for
     real, checked structurally (field presence/type, not exact values) rather than by exact
     value, since these exist specifically to catch drift in the real API contract over time,
@@ -30,66 +36,21 @@ from pathlib import Path
 from typing import List, Dict, Tuple
 from unittest.mock import patch
 
-import psycopg2
-import psycopg2.extras
 from dotenv import load_dotenv
 
-from siege_coach_backend.data.connection import get_conn
+from eval_helpers import (
+    TYPE_CHECKS, _load_fixture, _norm, check_expected_answer, check_required_fields,
+    frozen_live_api, json_default, run_sql,
+)
 
 load_dotenv()
 
 ROOT = Path(__file__).parent.parent
 CASES_PATH = ROOT / "eval" / "live_cases.json"
 RESULTS_DIR = ROOT / "eval" / "results"
-FIXTURES_DIR = ROOT / "eval" / "live_fixtures"
 
-
-def run_sql(sql: str) -> List[Dict]:
-    conn = get_conn()
-    try:
-        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-        cur.execute(sql)
-        return [dict(r) for r in cur.fetchall()]
-    finally:
-        conn.close()
-
-TYPE_CHECKS = {
-    "string": lambda v: isinstance(v, str),
-    "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
-    "bool": lambda v: isinstance(v, bool),
-    "object": lambda v: isinstance(v, dict),
-}
-
-
-def check_required_fields(rows: List[Dict], required_fields: Dict[str, str]) -> Tuple[bool, str]:
-    for field, type_name in required_fields.items():
-        check = TYPE_CHECKS[type_name]
-        for row in rows:
-            if field not in row:
-                return False, f"field '{field}' missing from row {row}"
-            value = row[field]
-            if value is None or not check(value):
-                return False, f"field '{field}' = {value!r} is not a valid '{type_name}'"
-    return True, ""
-
-
-def _norm(v):
-    return json.dumps(v, sort_keys=True, default=str)
-
-
-def check_expected_answer(rows: List[Dict], expected: List[Dict]) -> Tuple[bool, str]:
-    """
-    For each expected row, some returned row must contain all of that row's values (subset
-    match, like run_eval.py's rows_equal) -- but unlike rows_equal, does NOT require the row
-    counts to match exactly, since the live selection step (shape_live_rows) is an LLM call
-    and its exact row count is less rigidly predictable than a deterministic SQL query.
-    """
-    for exp_row in expected:
-        exp_vals = {_norm(v) for v in exp_row.values()}
-        if not any(exp_vals.issubset({_norm(v) for v in row.values()}) for row in rows):
-            return False, f"no returned row contains expected values {exp_row} (got {rows})"
-    return True, ""
-
+# run_sql, TYPE_CHECKS, check_required_fields, _norm, check_expected_answer and _load_fixture
+# now live in eval_helpers.py (issue #13) and are imported above.
 
 FORBIDDEN_EXPLANATION_TERMS = ("kost", "trade rate", "utility efficiency", "objective contribution")
 
@@ -225,28 +186,14 @@ def check_case(case: dict, result: dict) -> Tuple[bool, str]:
     return check_required_fields(rows, case.get("required_fields", {}))
 
 
-def _load_fixture(username: str, api_type: str) -> dict:
-    path = FIXTURES_DIR / f"{username.lower()}_uplay_{api_type}.json"
-    if not path.exists():
-        raise RuntimeError(
-            f"No fixture captured for {username}/{api_type} at {path} -- "
-            f"run eval/capture_live_fixtures.py to (re)capture it."
-        )
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
 def run_snapshot_cases(cases: List[dict], answer) -> List[dict]:
-    """Runs cases with live_client's fetchers mocked to return frozen fixture data, and the
-    local cache-check bypassed so a real cached row never shadows the fixture."""
+    """Runs cases with live_client's fetchers mocked to return frozen fixture data, the local
+    cache-check bypassed so a real cached row never shadows the fixture, and the cache/budget
+    writes suppressed so the run leaves no rows behind (issue #11)."""
     import siege_coach_backend.clients.r6data_client as live_client
     import siege_coach_backend.data.live_stats as live_stats
 
-    with patch.object(live_client, "fetch_stats", lambda u, p, platform_family="pc": _load_fixture(u, "stats")), \
-         patch.object(live_client, "fetch_operator_stats", lambda u, p: _load_fixture(u, "operator_stats")), \
-         patch.object(live_client, "fetch_account_info", lambda u, p: _load_fixture(u, "account_info")), \
-         patch.object(live_client, "fetch_is_banned", lambda u, p: _load_fixture(u, "ban_status")), \
-         patch.object(live_client, "fetch_seasons_stats", lambda u, p: _load_fixture(u, "season_history")), \
-         patch.object(live_stats, "_get_cached", lambda username, platform, stat_type: None):
+    with frozen_live_api(live_client, live_stats):
         return [_run_one(case, answer) for case in cases]
 
 
@@ -332,7 +279,7 @@ def run_live_smoke(include_canary: bool):
     RESULTS_DIR.mkdir(exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     out_path = RESULTS_DIR / f"live_smoke_{ts}.json"
-    out_path.write_text(json.dumps({"score": score, "cases": results}, indent=2, default=str),
+    out_path.write_text(json.dumps({"score": score, "cases": results}, indent=2, default=json_default),
                         encoding="utf-8")
     print(f"Results saved to {out_path}")
 

@@ -221,6 +221,36 @@ def test_required_keys_present(case):
         )
 
 
+@pytest.mark.parametrize(
+    "case",
+    [c for c in CASES if c.get("expected_answer")],
+    ids=[c["id"] for c in CASES if c.get("expected_answer")],
+)
+def test_numeric_ground_truth_is_stored_as_numbers_not_strings(case):
+    """
+    Tripwire for issue #10. The seeder used to persist ground truth with `default=str`, so a
+    Decimal aggregate landed in cases.json as the string "53.06" instead of the number 53.06.
+    That was self-concealing: the comparator stringified the agent's Decimal the same way, so
+    both sides matched and the suite stayed green while the stored ground truth was wrong.
+
+    A numeric-looking string here means the seeder has regressed to a str-coercing default.
+    Genuinely textual values (map names, operator names, enum labels) are unaffected -- only
+    values that parse as a number are rejected.
+    """
+    for row in case["expected_answer"]:
+        for col, value in row.items():
+            if not isinstance(value, str):
+                continue
+            try:
+                float(value)
+            except ValueError:
+                continue  # a real string, e.g. "Clubhouse"
+            raise AssertionError(
+                f"{case['id']}.{col} = {value!r} is a numeric value stored as a string. "
+                f"Re-seed with `python eval/run_eval.py --seed` (see issue #10)."
+            )
+
+
 def test_case_ids_are_unique():
     ids = [c["id"] for c in CASES]
     duplicates = sorted({i for i in ids if ids.count(i) > 1})
