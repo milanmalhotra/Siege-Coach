@@ -1,5 +1,95 @@
 # Changelog
 
+## v3.55 — Backlog Bucket A: Ten Mechanical Fixes (Issues #9, #10, #11, #13, #14, #20, #21, #41, #42, #61)
+**Historical eval 52/52 (100%) twice back-to-back on the same build. Live smoke 40/40 (100%)
+twice. Narration eval 8/8 (100%). API eval 7/7 (100%) -- run because `run_api_eval.py` itself
+changed materially and `server.py` was touched. 743 pytest (+66), 1 skipped. Frontend
+untouched, so vitest not re-run.**
+
+Ten issues cleared in one pass, all of them long-standing "unambiguous, one right answer,
+a test can prove it" items rather than design work. Selected by the 2026-08-02 issue triage
+sweep (`Project Reviews/2026-08-02-issue-triage-sweep.md` in Obsidian), which also closed six
+issues that shipped fixes without ever being closed and re-filed #7's null-score half as #177.
+
+### The one that mattered most: #10's "zero impact" was wrong
+
+The issue recorded **"Current impact: zero — every seeded column today is text or int, which
+round-trip exactly."** That was false, and the bug had already corrupted ground truth:
+**17 values across 12 cases in `eval/cases.json` were stringified Decimals** — `"53.06"`
+where the answer is the number `53.06`.
+
+It survived because it was **self-concealing**. The seeder wrote with `json.dumps(...,
+default=str)` *and* `rows_equal`'s comparator read with `default=str`, so a `Decimal` from
+Postgres and the stored string both normalized to the same JSON string `"53.06"` and matched.
+Wrong ground truth, green suite, indefinitely.
+
+Fixing only the read side is what exposed it: the eval dropped **52/52 → 39/52**, with all 13
+failures showing `expected "53.06"` against `agent 53.06`. Re-seeding restored 52/52. The
+re-seed was proven value-preserving before being accepted — 52 cases, 17 changed values,
+**0 values moved**; every diff line is a string becoming the identical number (`"54.30"` →
+`54.3` is trailing-zero normalization, not a value change).
+
+A parametrized tripwire in `tests/eval/test_cases_integrity.py` now rejects any numeric
+ground-truth value stored as a string. Demonstrated both ways: it fires on 13 cases against
+the pre-fix file and passes against the fixed one. Genuinely textual values (map names,
+operator names, enum labels) are unaffected — only values that parse as a number are rejected.
+
+### What shipped
+
+- **#13 — new `eval/eval_helpers.py`.** `run_api_eval.py` was importing
+  `check_expected_answer`/`check_required_fields`/`_load_fixture` out of `run_live_smoke.py`'s
+  namespace (one suite reaching into another's internals), and `run_sql` was byte-duplicated
+  between `run_eval.py` and `run_live_smoke.py`. Both now import from the shared module.
+- **#10 — `json_default`** (Decimal → number, date/datetime → ISO, `str` fallback so the
+  seeder can never crash on an unforeseen type) replaces bare `default=str` at the seeder and
+  both comparators. See above.
+- **#11 — eval runs no longer write to the real database.** The fetchers are mocked *below*
+  `get_live_stats`, so it still ran its own persistence: `_upsert_cache` wrote fixture-era rows
+  into `live_stats_cache` (readable by a real chat session inside the cache TTL) and
+  `try_reserve_call` counted phantom calls into `live_api_usage`. The new `frozen_live_api()`
+  context manager suppresses all three. **Proven empirically:** a full 40-case live smoke left
+  both tables byte-identical — `live_stats_cache` 9 rows, `live_api_usage` 384 buckets /
+  7512 `calls_used`, same max timestamps before and after. It also de-duplicates the six-patch
+  block `run_live_smoke` and `run_api_eval` each carried.
+- **#21 — `_safe_int(0)` returned `None`.** The issue said "current impact: none observed";
+  in fact `_map_rank_row()` runs `min_mmr` through it, r6data returns `min_mmr: 0` for
+  Unranked, and the live `ranks` table holds `('Unranked', NULL, 999, 'v6')` where `min_mmr`
+  should be `0`. Now tests `v is None` explicitly and catches `TypeError` alongside
+  `ValueError`. **The stored NULL is not corrected by this change** — it needs an encyclopedia
+  refresh (`venv/Scripts/python db/load_encyclopedia_from_api.py`), which costs r6data quota.
+  No eval case reads `min_mmr`, so no ground truth moved.
+- **#20 — code-less seasons.** `seasons.code` is `TEXT UNIQUE` and Postgres treats
+  `NULL != NULL`, so a season with a falsy code never tripped `ON CONFLICT (code)` and would
+  insert a fresh duplicate row on every re-run. `load_seasons()` now drops them with a warning.
+  All 43 live seasons have a code, so this closes a hole rather than fixing observed damage.
+- **#41 — `answer()`'s repeated tail.** The ~7-line narrate/log/return block was repeated at
+  **four** call sites, not the three the issue reported (a fourth landed after it was filed).
+  Extracted as a `_narrate_and_log()` closure taking only the per-path `fetch_ms`.
+- **#61 — 0-indexed rounds in prose.** The match-detail prompt fed the LLM raw
+  `round_number`, producing narration like *"your kill in Round 0"*.
+  `_asked_player_rounds()` now emits 1-based `"round"` and drops `round_number` entirely, so
+  the 0-based value cannot reach the model at all. Presentation-only — the payload is not
+  mutated and DB rows are untouched, matching what the frontend already does. Verified the
+  other two paths into that prompt are clean: scoreboard rows carry no `round_number` of their
+  own, and kill-feed text contains no round numbers.
+- **#9 — `mode` backfill.** `playlist` got a deterministic keyword backfill in v3.20; `mode`
+  carries the identical LLM-drop risk and had none. Reuses `_playlist_from_text` (the two
+  share an exact vocabulary), scoped to `stat_type == "match_history"`. A dropped `mode`
+  applies *no* filter, so "my last 3 ranked games" was silently widening to all playlists.
+- **#14 item 3 — `run_live_smoke.py`'s docstring** said "Two kinds of cases" while the runner
+  handles four; `local_db` was undocumented. (Items 1 and 2 had already shipped. The issue's
+  mention of a `--seed` mode in this runner is wrong — it has only `--live`.)
+- **#42 items 1 and 3 —** both traceback-free warnings now assert `exc_info is None`, so a
+  future `exc_info=True` can't slip in unnoticed, and `server.py`'s `configure_logging()` call
+  site documents why `force=True` is there. (Item 2 had already shipped.)
+
+### Process note
+
+Six of the thirteen issues originally scoped into this batch turned out to be **already fixed
+and never closed** (#35, #48, #49 among them). That is the pattern worth fixing at the source:
+a fix that rides along inside a larger version needs the same close-the-issue step a headline
+fix gets, or the backlog grows at the filing end and never shrinks at the shipping end.
+
 ## v3.54 — Mode-Qualified Last-Match Questions Reach Match Detail (Issue #176)
 **Live smoke 40/40 (100%) twice back-to-back on the same build (case count 39 -> 40, one new
 regression case). Historical eval and narration eval not re-run -- neither suite's covered
