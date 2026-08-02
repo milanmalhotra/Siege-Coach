@@ -1130,19 +1130,80 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str]) -> L
         return []
 
 
+# matchFeedback event type name -> the kill_feed "type" we expose. Anything not listed here is
+# skipped. Verified against every ingested match's raw_response: Kill (785 events),
+# DefuserPlantComplete (22), DefuserDisableComplete (2), Death (4). Gadget kills slot in here as
+# one more entry once r6-rec-parser dissects them (issue #60).
+KILL_FEED_EVENT_TYPES = {
+    "Kill": "kill",
+    "DefuserPlantComplete": "plant",
+    "DefuserDisableComplete": "defuse",
+    "Death": "death",
+}
+
+
+def _kill_feed_text(event_type: str, event: dict) -> Optional[str]:
+    """One human-readable line for a matchFeedback event, or None when the event is too
+    malformed to describe. rec-parser's raw_response carries no pre-composed text field, so
+    compose it here. A malformed event is skipped, never raised on -- one bad event must not
+    discard the whole match."""
+    username = event.get("username")
+    if not username:
+        return None
+    if event_type == "kill":
+        target = event.get("target")
+        return f"{username} killed {target}" if target else None
+    if event_type == "plant":
+        return f"{username} planted the bomb"
+    if event_type == "defuse":
+        return f"{username} defused the bomb"
+    if event_type == "death":
+        return f"{username} died"
+    return None
+
+
+def _build_kill_feed(round_data: dict) -> list:
+    """One round's kill feed: [{"type", "text", "time_in_seconds"}, ...].
+
+    CLOCK CAVEAT: rec-parser's timeInSeconds is a COUNTDOWN -- it decreases as the round
+    progresses -- so sorting descending puts the feed in real chronological order. Entries
+    with no usable timestamp sort last (treated as 0.0, the end of the round).
+    """
+    feed = []
+    for event in round_data.get("matchFeedback") or []:
+        event_type = KILL_FEED_EVENT_TYPES.get((event.get("type") or {}).get("name"))
+        if event_type is None:
+            continue
+        text = _kill_feed_text(event_type, event)
+        if text is None:
+            continue
+        raw_time = event.get("timeInSeconds")
+        feed.append({
+            "type": event_type,
+            "text": text,
+            "time_in_seconds": float(raw_time) if isinstance(raw_time, (int, float)) else None,
+        })
+    feed.sort(key=lambda e: e["time_in_seconds"] or 0.0, reverse=True)
+    return feed
+
+
 def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[dict]:
     """
     Rich round-by-round detail for one match: the given match_id, or username's most recent
     ingested match if match_id is None. Returns None if no matching match exists.
-    {"match_id", "played_at", "map", "mode", "blue_score", "orange_score",
-     "rounds": [{"round_number", "side", "operator", "primary_weapon", "secondary_weapon",
-                 "kills", "deaths", "shots_fired", "shots_hit", "shot_accuracy_pct",
-                 "headshots", "headshot_pct", "is_clutch"}, ...],
-     "engagements": [{"round_number", "player_a", "player_b", "first_shooter", "winner",
-                       "outcome", "is_trade"}, ...],
-     "play_by_play": [str, ...]}
-    play_by_play is parsed from raw_response at answer time (empty for matches ingested before
-    this feature shipped, since raw_response is NULL for those). Never raises: any DB error or
+    {"match_id", "username", "played_at", "map", "mode", "blue_score", "orange_score",
+     "rounds": [{"round_number",
+                 "attack":  [{"username", "operator", "primary_weapon", "secondary_weapon",
+                              "kills", "deaths", "shots_fired", "shots_hit",
+                              "shot_accuracy_pct", "headshots", "headshot_pct", "is_clutch"}, ...],
+                 "defense": [ ...same shape... ],
+                 "kill_feed": [{"type", "text", "time_in_seconds"}, ...]}, ...]}
+    Every captured player is included, not just `username` -- the side split comes from the
+    stored `side` column, so rows carry no `side` key of their own. `username` is echoed back
+    so consumers can still scope a summary to the asked player. Solo/local recordings capture
+    only one player and render with the other side empty.
+    kill_feed is parsed from raw_response at answer time (empty for matches ingested before
+    that column existed, since raw_response is NULL for those). Never raises: any DB error or
     missing match folds into None, matching get_coaching_signals()'s existing contract.
     """
     try:
@@ -1178,59 +1239,49 @@ def get_match_detail(username: str, match_id: Optional[str] = None) -> Optional[
 
             cur.execute(
                 """
-                SELECT round_number, side, operator, primary_weapon, secondary_weapon,
+                SELECT round_number, username, side, operator, primary_weapon, secondary_weapon,
                        kills, deaths, shots_fired, shots_hit, shot_accuracy_pct,
                        headshots, headshot_pct, is_clutch
                 FROM replay_operator_round_stats
-                WHERE match_id = %s AND LOWER(username) = LOWER(%s)
-                ORDER BY round_number
+                WHERE match_id = %s
+                ORDER BY round_number, side, LOWER(username)
                 """,
-                (match_id, username),
+                (match_id,),
             )
-            round_columns = ["round_number", "side", "operator", "primary_weapon",
+            player_columns = ["round_number", "username", "side", "operator", "primary_weapon",
                               "secondary_weapon", "kills", "deaths", "shots_fired", "shots_hit",
                               "shot_accuracy_pct", "headshots", "headshot_pct", "is_clutch"]
-            rounds = []
+            by_round = {}
             for r in cur.fetchall():
-                d = dict(zip(round_columns, r))
+                d = dict(zip(player_columns, r))
                 if d["shot_accuracy_pct"] is not None:
                     d["shot_accuracy_pct"] = float(d["shot_accuracy_pct"])
                 if d["headshot_pct"] is not None:
                     d["headshot_pct"] = float(d["headshot_pct"])
-                rounds.append(d)
+                round_number = d.pop("round_number")
+                # side is popped, not kept: grouping into attack/defense expresses it, and a
+                # per-row copy would just be a second source of truth for the same fact.
+                side = d.pop("side")
+                entry = by_round.setdefault(
+                    round_number,
+                    {"round_number": round_number, "attack": [], "defense": [], "kill_feed": []},
+                )
+                entry["attack" if side == "Attacker" else "defense"].append(d)
 
-            cur.execute(
-                """
-                SELECT round_number, player_a, player_b, first_shooter, winner, outcome, is_trade
-                FROM replay_engagements
-                WHERE match_id = %s AND (LOWER(player_a) = LOWER(%s) OR LOWER(player_b) = LOWER(%s))
-                ORDER BY round_number
-                """,
-                (match_id, username, username),
-            )
-            eng_columns = ["round_number", "player_a", "player_b", "first_shooter", "winner",
-                           "outcome", "is_trade"]
-            engagements = [dict(zip(eng_columns, r)) for r in cur.fetchall()]
+            # round_number is the enumerate() index into raw_response["rounds"] (see the
+            # ingestion loop above), so events join to rounds by plain list index.
+            raw_rounds = (raw_response or {}).get("rounds") or []
+            for round_number, entry in by_round.items():
+                if 0 <= round_number < len(raw_rounds):
+                    entry["kill_feed"] = _build_kill_feed(raw_rounds[round_number])
 
-            play_by_play = []
-            if raw_response:
-                # rec-parser's raw_response has no "analysis" key at all -- kill events live in
-                # each round's "matchFeedback" list instead of "analysis.gameEvents", and
-                # there's no pre-composed "text" field to read, so build "shooter killed victim"
-                # text ourselves.
-                for round_data in raw_response.get("rounds", []):
-                    for event in round_data.get("matchFeedback", []):
-                        if event.get("type", {}).get("name") != "Kill":
-                            continue
-                        killer = event.get("username")
-                        target = event.get("target")
-                        if killer and target:
-                            play_by_play.append(f"{killer} killed {target}")
+            rounds = [by_round[n] for n in sorted(by_round)]
 
             return {
-                "match_id": m_id, "played_at": played_at, "map": map_name, "mode": mode,
+                "match_id": m_id, "username": username, "played_at": played_at,
+                "map": map_name, "mode": mode,
                 "blue_score": blue_score, "orange_score": orange_score,
-                "rounds": rounds, "engagements": engagements, "play_by_play": play_by_play,
+                "rounds": rounds,
             }
         finally:
             conn.close()
