@@ -13,10 +13,12 @@ export default function DataTable({ card }) {
           <tr key={i}>
             {row.map((cell, j) => (
               <td key={j}>
-                {card.iconColumn === j && card.icons?.[i] && (
-                  <img className="table-icon" src={card.icons[i]} alt="" />
-                )}
-                {cell}
+                {card.iconColumn === j && card.icons?.[i] ? (
+                  <span className="table-cell-icon">
+                    <img className="table-icon" src={card.icons[i]} alt="" />
+                    {cell}
+                  </span>
+                ) : cell}
               </td>
             ))}
           </tr>
