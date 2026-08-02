@@ -344,9 +344,68 @@ def resolve_map(raw, map_by_safe):
     return map_by_safe.get(normalize_name(raw))
 
 
+# Issue #170: round_performance is now a VIEW over the normalized round_performance_data, and a
+# 19-join view is not auto-updatable -- inserts must target the physical table with SMALLINT ids.
+# {csv column: lookup table}. skillrank uses rank_tiers, seeded from `ranks` (issue #169); the
+# rest are seeded from the dump's own values, so an unseen value is added on the fly rather than
+# failing the load with a foreign-key violation.
+RP_LOOKUPS = {
+    "platform": "rp_platforms",
+    "gamemode": "rp_gamemodes",
+    "winrole": "rp_sides",
+    "role": "rp_sides",
+    "endroundreason": "rp_end_round_reasons",
+    "skillrank": "rank_tiers",
+    "primaryweapon": "rp_weapons",
+    "secondaryweapon": "rp_weapons",
+    "primaryweapontype": "rp_weapon_types",
+    "secondaryweapontype": "rp_weapon_types",
+    "primarysight": "rp_sights",
+    "secondarysight": "rp_sights",
+    "primarygrip": "rp_grips",
+    "secondarygrip": "rp_grips",
+    "primaryunderbarrel": "rp_underbarrels",
+    "secondaryunderbarrel": "rp_underbarrels",
+    "primarybarrel": "rp_barrels",
+    "secondarybarrel": "rp_barrels",
+    "secondarygadget": "rp_gadgets",
+}
+
+
+def load_rp_lookups(cur):
+    """{lookup table: {name: id}} for every round_performance lookup."""
+    cache = {}
+    for table in set(RP_LOOKUPS.values()):
+        cur.execute(f"SELECT name, id FROM {table}")
+        cache[table] = dict(cur.fetchall())
+    return cache
+
+
+def resolve_lookup(cur, cache, column, value):
+    """Value -> lookup id, inserting the value if this dump is the first to contain it.
+
+    A brand-new weapon or end-round reason in a later CSV must not fail the load, but it also
+    must not be silently dropped to NULL -- db/CLAUDE.md records an 18.8%-silently-NULL incident
+    from exactly that failure mode.
+    """
+    if value is None or value == "":
+        return None
+    table = RP_LOOKUPS[column]
+    ids = cache[table]
+    if value not in ids:
+        cur.execute(
+            f"INSERT INTO {table} (name) VALUES (%s) ON CONFLICT (name) DO UPDATE "
+            f"SET name = EXCLUDED.name RETURNING id",
+            (value,),
+        )
+        ids[value] = cur.fetchone()[0]
+    return ids[value]
+
+
 def load_ranked_file(cur, path, op_by_safe, map_by_safe):
     total = 0
     batch = []
+    lookups = load_rp_lookups(cur)
 
     def flush():
         nonlocal total
@@ -355,15 +414,15 @@ def load_ranked_file(cur, path, op_by_safe, map_by_safe):
         psycopg2.extras.execute_values(
             cur,
             """
-            INSERT INTO round_performance (
-                dateid, platform, gamemode, mapname_raw, map_id,
-                matchid, roundnumber, objectivelocation, winrole, endroundreason,
-                roundduration, clearancelevel, skillrank, role, team, haswon,
+            INSERT INTO round_performance_data (
+                dateid, platform_id, gamemode_id, mapname_raw, map_id,
+                matchid, roundnumber, objectivelocation, winrole_id, endroundreason_id,
+                roundduration, clearancelevel, skillrank_id, role_id, team, haswon,
                 operator_raw, operator_id, nbkills, isdead,
-                primaryweapon, primaryweapontype, primarysight, primarygrip,
-                primaryunderbarrel, primarybarrel,
-                secondaryweapon, secondaryweapontype, secondarysight, secondarygrip,
-                secondaryunderbarrel, secondarybarrel, secondarygadget
+                primaryweapon_id, primaryweapontype_id, primarysight_id, primarygrip_id,
+                primaryunderbarrel_id, primarybarrel_id,
+                secondaryweapon_id, secondaryweapontype_id, secondarysight_id, secondarygrip_id,
+                secondaryunderbarrel_id, secondarybarrel_id, secondarygadget_id
             ) VALUES %s
             """,
             batch,
@@ -377,40 +436,43 @@ def load_ranked_file(cur, path, op_by_safe, map_by_safe):
             op_raw = row.get("operator", "")
             map_raw = row.get("mapname", "")
 
+            def lk(column):
+                return resolve_lookup(cur, lookups, column, row.get(column))
+
             batch.append((
                 _safe_int(row.get("dateid")),
-                row.get("platform"),
-                row.get("gamemode"),
+                lk("platform"),
+                lk("gamemode"),
                 map_raw,
                 resolve_map(map_raw, map_by_safe),
                 _safe_int(row.get("matchid")),
                 _safe_int(row.get("roundnumber")),
                 row.get("objectivelocation"),
-                row.get("winrole"),
-                row.get("endroundreason"),
+                lk("winrole"),
+                lk("endroundreason"),
                 _safe_int(row.get("roundduration")),
                 _safe_int(row.get("clearancelevel")),
-                row.get("skillrank"),
-                row.get("role"),
+                lk("skillrank"),
+                lk("role"),
                 _safe_int(row.get("team")),
                 _safe_bool(row.get("haswon")),
                 op_raw,
                 resolve_operator(op_raw, op_by_safe, row.get("role")),
                 _safe_int(row.get("nbkills")),
                 _safe_bool(row.get("isdead")),
-                row.get("primaryweapon"),
-                row.get("primaryweapontype"),
-                row.get("primarysight"),
-                row.get("primarygrip"),
-                row.get("primaryunderbarrel"),
-                row.get("primarybarrel"),
-                row.get("secondaryweapon"),
-                row.get("secondaryweapontype"),
-                row.get("secondarysight"),
-                row.get("secondarygrip"),
-                row.get("secondaryunderbarrel"),
-                row.get("secondarybarrel"),
-                row.get("secondarygadget"),
+                lk("primaryweapon"),
+                lk("primaryweapontype"),
+                lk("primarysight"),
+                lk("primarygrip"),
+                lk("primaryunderbarrel"),
+                lk("primarybarrel"),
+                lk("secondaryweapon"),
+                lk("secondaryweapontype"),
+                lk("secondarysight"),
+                lk("secondarygrip"),
+                lk("secondaryunderbarrel"),
+                lk("secondarybarrel"),
+                lk("secondarygadget"),
             ))
 
             if len(batch) >= BATCH_SIZE:

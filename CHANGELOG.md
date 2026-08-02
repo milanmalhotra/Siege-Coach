@@ -1,5 +1,71 @@
 # Changelog
 
+## v3.52 — round_performance Normalization: 1673 MB to 840 MB (Issue #170)
+**Historical eval 52/52 (100%) twice back-to-back on the same build. Live smoke 39/39 (100%)
+twice back-to-back. Narration eval 8/8 (100%) twice back-to-back. API eval not re-run — surface
+unchanged (server.py untouched). 667 pytest (+8), 1 skipped.**
+
+### What shipped
+
+- **#170 — `round_performance`'s 19 enum-like TEXT columns were 614 MB of a 1341 MB heap.** Each
+  has a fixed vocabulary of 2-46 values (weapons, attachments, gamemode, platform, skillrank,
+  sides, end-round reason) but was stored as unbounded TEXT. They are now `SMALLINT` foreign keys
+  into 12 small lookup tables, with primary/secondary pairs sharing a lookup where they share a
+  domain (barrels overlap in 7 of 8 values, sights 5 of 7, `winrole`/`role` are identical).
+  `rank_tiers` from #169 serves `skillrank`.
+
+  **Result: 1673 MB to 840 MB total (-50%)** — heap 1341 to 622, indexes 331 to 219 — with the
+  data proven byte-identical before and after.
+
+- **Two things about the issue as filed were wrong, both corrected on it.** Its stated 300-400 MB
+  saving *understated* the ceiling (the real figure is 469 MB of heap) while *overstating* what its
+  own method delivers: it prescribed adding `_id` columns alongside the TEXT ones and dropping
+  nothing, which cannot reduce storage at all — it adds 145 MB while retaining 614 MB, and the
+  backfilling `UPDATE` would rewrite all 4M row versions under MVCC, roughly doubling the heap
+  until vacuumed. And its evidence for dropping `idx_rp_haswon` ("1 lifetime `idx_scan`") came from
+  a statistics epoch that has since been wiped — `pg_stat_database.stats_reset` is NULL and the
+  server restarted, so no trustworthy long-run index-usage data exists for this database. The index
+  was still dropped, but on planner evidence: 49/51 selectivity, and `EXPLAIN` chose a sequential
+  scan for every representative query shape.
+
+- **Rebuild-and-swap, behind a name-preserving view (ADR-0013).** Two constraints shaped the
+  implementation. The migration is a `CREATE TABLE AS SELECT` plus a rename swap rather than an
+  in-place `UPDATE`, so there is no MVCC bloat and no `VACUUM FULL`. And the public name
+  `round_performance` is now a **view** over the physical `round_performance_data`, reproducing all
+  34 original columns: those names are documented to the LLM in `schema_chunks.py` and queried
+  throughout `eval/cases.json`, so LLM-generated SQL had to keep working verbatim. Postgres
+  eliminates a `LEFT JOIN` to a unique key when the column isn't referenced, so unrelated queries
+  plan identically — verified against the real view.
+
+- **Verified by fingerprint, not inspection.** Row count, numeric aggregates, the full value-count
+  distribution of all 19 columns, and a content hash over the first 200k rows ordered by id (which
+  catches per-row misalignment that aggregate counts would miss) were captured before and after.
+  Identical. A `pg_dump` of the pre-migration table was taken first.
+
+- **Three real defects the work surfaced, all fixed.** (1) `db/load.py` broke outright — a 19-join
+  view is not auto-updatable, so `INSERT INTO round_performance` fails; the loader now targets
+  `round_performance_data` and resolves values to ids, inserting genuinely new values rather than
+  failing or NULLing them, with an end-to-end test that loads a real CSV row and reads it back
+  through the view. (2) `CREATE TABLE AS SELECT` does not carry the `BIGSERIAL` default, so the
+  rebuilt table had a primary key but no sequence and the next insert failed on a NOT NULL `id`.
+  (3) The agent role lost `SELECT` entirely — the grant lived on the dropped table, so
+  `db/setup_agent_role.py` must be re-run after a rebuild. That last one is now a tighter boundary
+  than before: `round_performance_data` is deliberately left ungranted, so LLM-generated SQL can
+  read the view but never reach the surrogate keys.
+
+- **Refused to guess, twice.** `rp_weapons` carries a nullable link to the real `weapons`
+  encyclopedia, populated for 60 of 62 values; `Shield` has no encyclopedia row and `HK417` does
+  not match by name, and both are left NULL rather than aliased onto a near neighbour — the same
+  call as #169's Stadium 2020. The migration also hard-fails rather than rebuilding if any
+  non-NULL value in any of the 19 columns fails to resolve, because `db/CLAUDE.md` records an
+  incident where 18.8% of rows silently went NULL on exactly this class of name matching.
+
+### Worth remembering
+
+`CREATE TABLE AS SELECT` copies values and nothing else — constraints, defaults, indexes, and
+sequences all have to be re-attached by hand. The missing sequence was caught only because a test
+inserted a row; every aggregate check passed happily without it.
+
 ## v3.51 — Map-Name Resolution + rank_tiers Bridge (Issue #169)
 **Historical eval 52/52 (100%) twice back-to-back on the same build — the case count rose from 51
 to 52 (one case reworded, one added; see below). Live smoke 39/39 (100%) twice back-to-back.

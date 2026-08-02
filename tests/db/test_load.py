@@ -143,3 +143,48 @@ def test_mark_ranked_file_loaded_inserts_with_conflict_guard():
     sql, params = cur.execute.call_args[0]
     assert "ON CONFLICT (filename) DO NOTHING" in sql
     assert params == ("datadump_s5-002.csv", 4_000_000)
+
+
+# --- issue #170: loader writes ids to round_performance_data, not TEXT to the view -------------
+
+def test_load_ranked_file_inserts_into_the_normalized_table(tmp_path):
+    """round_performance is a view after #170 and a 19-join view is not auto-updatable, so the
+    loader must target round_performance_data with resolved SMALLINT ids. Runs a real one-row CSV
+    against the real database and reads it back through the view."""
+    import os
+
+    import psycopg2
+    from dotenv import load_dotenv
+
+    load_dotenv()
+    csv_path = tmp_path / "datadump_test170.csv"
+    csv_path.write_text(
+        "dateid,platform,gamemode,mapname,matchid,roundnumber,objectivelocation,winrole,"
+        "endroundreason,roundduration,clearancelevel,skillrank,role,team,haswon,operator,"
+        "nbkills,isdead,primaryweapon,primaryweapontype,primarysight,primarygrip,"
+        "primaryunderbarrel,primarybarrel,secondaryweapon,secondaryweapontype,secondarysight,"
+        "secondarygrip,secondaryunderbarrel,secondarybarrel,secondarygadget\n"
+        "20170228,PC,BOMB,CLUB_HOUSE,999000170,1,1F BAR,Attacker,AttackersEliminated,120,50,"
+        "Gold,Attacker,1,true,SWAT-ASH,2,false,R4-C,Assault Rifle,Red Dot A,Vertical Grip,"
+        "None,Suppressor,5.7 USG,Handgun,None,None,None,None,Breach Charge\n",
+        encoding="utf-8",
+    )
+
+    conn = psycopg2.connect(os.environ["DATABASE_URL"])
+    try:
+        cur = conn.cursor()
+        op_by_safe, map_by_safe = load.build_lookup_dicts(cur)
+        inserted = load.load_ranked_file(cur, csv_path, op_by_safe, map_by_safe)
+        assert inserted == 1
+
+        # read it back through the VIEW -- the ids must resolve to the original strings
+        cur.execute(
+            "SELECT skillrank, gamemode, endroundreason, primaryweapon, secondarygadget, winrole "
+            "FROM round_performance WHERE matchid = 999000170"
+        )
+        assert cur.fetchone() == (
+            "Gold", "BOMB", "AttackersEliminated", "R4-C", "Breach Charge", "Attacker",
+        )
+    finally:
+        conn.rollback()   # never persist the probe row
+        conn.close()
