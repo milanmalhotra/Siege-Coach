@@ -25,6 +25,10 @@ const NEW = globToBasenameMap(
 // Champion divisions researched against real player profiles on r6.tracker.network. 4900+ RP
 // is real players' global leaderboard placement in-game, which this app has no data source
 // for -- capped at division 1 rather than inventing a fake placement number (issue #152).
+//
+// These thresholds are NOT corroborated by `r6 encyclopedia/ranks.csv`, which lists Champion
+// as a single flat band (no sub-divisions) and may simply predate Ranked 3.0's Champion split.
+// If a future season shifts these numbers, this function is the one to revisit.
 function championBand(rankPoints) {
   if (rankPoints >= 4900) return 1
   if (rankPoints >= 4800) return 2
