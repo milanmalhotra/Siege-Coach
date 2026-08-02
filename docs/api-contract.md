@@ -143,9 +143,9 @@ Consumers: narration → chat bubble; rows → viz panel via the generic fallbac
 ```jsonc
 {
   "sql": null,
-  "rows": [ { "username": "GreasyJam", "board": "ranked", "season_id": 38,
-              "rank_points": 3120, "max_rank_points": 3305,
-              "kills": 812, "deaths": 790, "wins": 41, "losses": 38, "playlist": "ranked" } ],
+  "rows": [ { "player": "GreasyJam", "board": "ranked", "season_id": 38, "season_name": "Steel Wave",
+              "rank": "Diamond", "rank_points": 3120, "max_rank_points": 3305,
+              "kills": 812, "deaths": 790, "wins": 41, "losses": 38, "scope": "current_season" } ],
   "error": null,
   "warning": null,                    // set (string) when serving stale/partial data, see below
   "retries": 0,
@@ -171,6 +171,16 @@ Row fields vary by `stat_type` (they're normalized r6data responses — see
 `data/live_stats.py`). The `"stats"` stat_type's rows additionally carry a `season_name`
 field (`str | None`), resolved locally from the numeric `season_id` via the `seasons`
 table — no extra live-API call (issue #153).
+
+**`"stats"` rows carry a `scope` field** (issue #154): `"current_season"` on rows from the
+`stats` fetcher (rank/MMR only exists here — an r6data limitation, not a choice), or
+`"career"` on supplemental rows from the `career_stats` fetcher (all-time/lifetime totals,
+`kills`/`deaths`/`wins`/`losses`/`kd_ratio`/`matches_played`, no rank fields). The career fetch
+only runs when the router's `season_named` classification is false (the question doesn't name
+or scope a season) — a "stats" question that does name a season is unaffected and only ever
+returns `scope: "current_season"` rows, as before this fix. When both scopes are present,
+`shape_live_rows`'s selection step (not a fixed rule) decides which answers the question,
+preferring `career` unless rank/MMR is specifically asked about.
 
 `live_meta.stat_type` picks the viz descriptor: `stats` →
 rank card + K/D tiles, `operator_stats` → bar charts + table, `account_info` /

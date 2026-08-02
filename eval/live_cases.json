@@ -11,6 +11,17 @@
     }
   },
   {
+    "id": "live_stats_named_season_skips_career_rollup",
+    "question": "What's GreasyJam's rank points this season?",
+    "mode": "snapshot",
+    "expected_intent": "live_player",
+    "expect_error": false,
+    "required_fields": {
+      "rank_points": "number"
+    },
+    "notes": "Issue #154: 'this season' names a season, so season_named must be true (the deterministic backfill guarantees this regardless of the LLM's own classification) and only the current-season snapshot is fetched -- rank_points only exists there, never in career_stats, so this fails outright if the redirect ever fires when a season IS named."
+  },
+  {
     "id": "live_player_not_found",
     "question": "What's the K/D of qwertyuiopasdfghjklzxcvbnm12345?",
     "mode": "canary",
@@ -144,19 +155,17 @@
     ]
   },
   {
-    "id": "live_compare_greasyjam_xquiset_rank",
+    "id": "live_compare_greasyjam_xquiset_overall",
     "question": "Who's better, GreasyJam or Xquiset?",
     "mode": "snapshot",
     "expected_intent": "live_player",
     "expect_error": false,
     "expected_answer": [
       {
-        "rank_points": 3117
-      },
-      {
-        "rank_points": 2418
+        "scope": "career"
       }
-    ]
+    ],
+    "notes": "Renamed from live_compare_greasyjam_xquiset_rank (issue #154). The old case asserted rank_points -- that WAS the bug this issue fixed: no season was named, so the fix's own point is that the answer must come from the career/all-time rollup, not a current-season rank snapshot. Kept structural (scope, not exact kills/kd/etc) rather than exact numbers, since shape_live_rows' LLM selection may reasonably pick the 'overall' row or a specific-playlist row -- either is a defensible answer to an unqualified 'who's better', same rationale as live_phrasing_casual_record."
   },
   {
     "id": "live_compare_greasyjam_xquiset_operator",

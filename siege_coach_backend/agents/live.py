@@ -18,6 +18,12 @@ only that operator's row. If the question compares two players (rows will includ
 field), return one row per player -- the row from each player's data most relevant to the
 comparison -- so both sides of the comparison are present in the result.
 
+If rows include a "scope" field with both "current_season" and "career" values present, the
+question has no season named and both a current-season snapshot and an all-time/career rollup
+are candidates: prefer "career" row(s) UNLESS the question specifically needs rank, MMR, or
+rank points -- those only exist on "current_season" rows (rank has no all-time equivalent), so
+a rank/MMR question must pick a "current_season" row regardless of this preference.
+
 Respond with ONLY a JSON array containing the selected row(s), no markdown fences, no
 explanation. Copy each selected row EXACTLY as given -- do not add, remove, or modify any
 field or value. If no row(s) clearly answer the question, return the full original list
@@ -76,6 +82,15 @@ def answer_live(question: str, classification: dict) -> dict:
     bypassing shape_live_rows() entirely -- a trend question ("how has my rank changed") needs
     several seasons back, not the single row shape_live_rows()'s LLM selection step tends to
     narrow down to.
+    For stat_type "stats" with classification["season_named"] falsy (issue #154), an
+    additional "career_stats" fetch runs per player and its rows are merged in as SUPPLEMENTAL
+    candidates (scope "career", alongside the primary fetch's scope "current_season") -- the
+    "stats" endpoint is inherently current-season-scoped, so without this a no-season question
+    like "who's better, X or Y" silently got answered from whichever season happens to be
+    current, with nothing else to select from. shape_live_rows() decides which scope actually
+    answers the question (its prompt prefers "career" unless rank/MMR is needed, since rank
+    has no all-time equivalent). A career_stats fetch failure only ever downgrades to a
+    warning -- the primary fetch already covers the question.
     """
     usernames = classification.get("usernames") or []
     stat_type = classification.get("stat_type") or "stats"
@@ -96,9 +111,28 @@ def answer_live(question: str, classification: dict) -> dict:
     errors = [f"{u}: {r['error']}" for u, r in per_user.items() if r["error"]]
     warnings = [f"{u}: {r['warning']}" for u, r in per_user.items() if r.get("warning")]
 
+    # Issue #154: a "stats" question with no named season also needs the career-scope rollup
+    # as a candidate -- fetched SUPPLEMENTAL to, never instead of, the current-season snapshot,
+    # since rank/MMR only exists on the current-season side and must stay reachable either way.
+    # A career_stats fetch failure is never fatal here: the primary stats fetch already covers
+    # the question, so it degrades to a warning and the candidate set just narrows back to
+    # today's current-season-only behavior for that player.
+    career_per_user = {}
+    if stat_type == "stats" and not classification.get("season_named"):
+        career_per_user = {u: get_live_stats(u, platform, "career_stats") for u in usernames}
+        warnings += [
+            f"{u}: career stats unavailable ({r['error']})"
+            for u, r in career_per_user.items() if r["error"]
+        ]
+        warnings += [f"{u}: {r['warning']}" for u, r in career_per_user.items() if r.get("warning")]
+
     combined_rows = [
         {**row, "player": u}
         for u, r in per_user.items()
+        for row in r["rows"]
+    ] + [
+        {**row, "player": u}
+        for u, r in career_per_user.items()
         for row in r["rows"]
     ]
 

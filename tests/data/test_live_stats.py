@@ -120,6 +120,81 @@ def test_season_history_real_fixture_no_ranked_row_has_null_rank_points():
     assert all(r["rank_points"] is not None for r in ranked_rows)
 
 
+def test_career_stats_extracts_only_null_season_segments():
+    # Issue #154: these are the exact 6 segments season_history discards (season is None --
+    # they can never answer a season-trend question), but they ARE the all-time/career rollup
+    # a no-season "stats" question needs. Same fixture, same 59-6=53/6 split as the
+    # season_history exclusion tests above.
+    raw = json.loads(open(SEASON_HISTORY_FIXTURE_PATH).read())
+    rows = live_stats.normalize_live_rows("career_stats", raw)
+    assert len(rows) == 6
+
+
+def test_career_stats_uses_stats_field_vocabulary():
+    # career_stats is an alternate DATA SOURCE for the same "stats" stat_type semantic
+    # (account-level kills/deaths/wins/losses), not a variant of season_history -- so it must
+    # reuse "stats"'s field names (wins/losses), not season_history's (matches_won/matches_lost),
+    # or a required_fields check like live_phrasing_casual_record's ("wins", "losses") would
+    # silently stop matching once career rows entered the candidate set.
+    raw = json.loads(open(SEASON_HISTORY_FIXTURE_PATH).read())
+    rows = live_stats.normalize_live_rows("career_stats", raw)
+    ranked_row = next(r for r in rows if r["playlist"] == "ranked")
+    assert ranked_row["kills"] == 4028
+    assert ranked_row["deaths"] == 3632
+    assert ranked_row["wins"] == 471
+    assert ranked_row["losses"] == 268
+    assert ranked_row["kd_ratio"] == 1.11
+    assert ranked_row["matches_played"] == 912
+
+
+def test_career_stats_normalizes_quickplay_playlist_label():
+    # The all-time rollup's own sessionType spelling is "quickplay" (no hyphen) -- a real
+    # inconsistency in this fixture, different from every per-season segment's "quick-match".
+    # Left unnormalized it would silently fail to match the rest of the codebase's playlist
+    # vocabulary (_PLAYLIST_PATTERNS, season_history rows, DEFAULT_SEASON_PLAYLIST).
+    raw = json.loads(open(SEASON_HISTORY_FIXTURE_PATH).read())
+    rows = live_stats.normalize_live_rows("career_stats", raw)
+    assert any(r["playlist"] == "quick-match" for r in rows)
+    assert not any(r["playlist"] == "quickplay" for r in rows)
+
+
+def test_career_stats_overview_segment_labeled_overall():
+    # The one segment with no sessionType at all is the TRUE grand total across every
+    # playlist -- distinct from "missing/unknown", so it gets its own sentinel rather than
+    # None (which season_history uses for genuinely unlabeled data).
+    raw = json.loads(open(SEASON_HISTORY_FIXTURE_PATH).read())
+    rows = live_stats.normalize_live_rows("career_stats", raw)
+    overall = [r for r in rows if r["playlist"] == "overall"]
+    assert len(overall) == 1
+    assert overall[0]["kills"] == 13146
+
+
+def test_career_stats_rows_tagged_scope_career():
+    raw = json.loads(open(SEASON_HISTORY_FIXTURE_PATH).read())
+    rows = live_stats.normalize_live_rows("career_stats", raw)
+    assert all(r["scope"] == "career" for r in rows)
+
+
+def test_career_stats_rows_have_no_rank_fields():
+    # Rank/MMR has no all-time equivalent in Siege -- it's inherently a per-season concept.
+    # A career row must not claim to have one.
+    raw = json.loads(open(SEASON_HISTORY_FIXTURE_PATH).read())
+    rows = live_stats.normalize_live_rows("career_stats", raw)
+    assert all("rank" not in r and "rank_points" not in r for r in rows)
+
+
+def test_stats_rows_tagged_scope_current_season():
+    raw = {"platform_families_full_profiles": [{"board_ids_full_profiles": [{
+        "board_id": "ranked", "full_profiles": [{
+            "season_id": 42,
+            "profile": {"rank": "Diamond", "rank_points": 3117, "max_rank_points": 3175,
+                        "kills": 100, "deaths": 80, "wins": 20, "losses": 15},
+        }],
+    }]}]}
+    rows = live_stats.normalize_live_rows("stats", raw)
+    assert rows[0]["scope"] == "current_season"
+
+
 def _cached_row():
     return {
         "raw_json": {"level": 50, "xp": 100, "profiles": []},

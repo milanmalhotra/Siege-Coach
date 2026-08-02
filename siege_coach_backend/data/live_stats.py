@@ -37,7 +37,15 @@ FETCHERS = {
     "ban_status": lambda u, p: live_client.fetch_is_banned(u, p),
     "season_history": lambda u, p: live_client.fetch_seasons_stats(u, p),
     "playtime": lambda u, p: live_client.fetch_operator_stats(u, p),
+    # Issue #154: same raw payload as season_history (the all-time rollup lives in the same
+    # response, in the segments season_history discards), normalized separately below.
+    "career_stats": lambda u, p: live_client.fetch_seasons_stats(u, p),
 }
+
+# The all-time rollup's own sessionType spelling differs from every per-season segment's
+# ("quickplay" vs "quick-match") -- a real inconsistency in r6data's response, not something
+# to propagate. Extend if another mismatch turns up.
+_SESSION_TYPE_ALIASES = {"quickplay": "quick-match"}
 
 
 def _get_cached(username: str, platform: str, stat_type: str) -> Optional[dict]:
@@ -142,6 +150,10 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
                         "deaths": p.get("deaths"),
                         "wins": p.get("wins"),
                         "losses": p.get("losses"),
+                        # Issue #154: lets shape_live_rows (and its prompt guidance) tell a
+                        # current-season snapshot apart from a career_stats rollup row once
+                        # both scopes can appear in the same candidate set.
+                        "scope": "current_season",
                     })
         return rows
 
@@ -186,6 +198,37 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
                 "kd_ratio": stats.get("kdRatio", {}).get("value"),
                 "rank_points": rank_points_field.get("value"),
                 "max_rank_points": max_rank_points_field.get("value"),
+            })
+        return rows
+
+    if stat_type == "career_stats":
+        # Issue #154: the segments season_history's branch above excludes (season is None)
+        # ARE the all-time/career rollup a no-season "stats" question needs -- they're just
+        # never captured anywhere else. One row per rollup segment: one true grand total
+        # (no sessionType at all) plus one per playlist the player has ever used. Reuses
+        # "stats"'s field vocabulary (kills/deaths/wins/losses), not season_history's
+        # (matches_won/matches_lost), since this is an alternate source for the SAME "stats"
+        # stat_type semantic, not a season_history variant -- a required_fields check written
+        # against "stats" rows must keep matching once career rows enter the candidate set.
+        segments = raw_json.get("data", {}).get("segments", [])
+        rows = []
+        for seg in segments:
+            attrs = seg.get("attributes", {})
+            if attrs.get("season") is not None:
+                continue
+            session_type = attrs.get("sessionType")
+            playlist = "overall" if session_type is None else _SESSION_TYPE_ALIASES.get(
+                session_type, session_type)
+            stats = seg.get("stats", {})
+            rows.append({
+                "playlist": playlist,
+                "kills": stats.get("kills", {}).get("value"),
+                "deaths": stats.get("deaths", {}).get("value"),
+                "wins": stats.get("matchesWon", {}).get("value"),
+                "losses": stats.get("matchesLost", {}).get("value"),
+                "kd_ratio": stats.get("kdRatio", {}).get("value"),
+                "matches_played": stats.get("matchesPlayed", {}).get("value"),
+                "scope": "career",
             })
         return rows
 

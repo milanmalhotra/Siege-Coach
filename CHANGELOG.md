@@ -1,5 +1,61 @@
 # Changelog
 
+## v3.58 — No-Season "stats" Questions Get the Career Rollup, Not a Silent Current-Season Default (Issue #154)
+**Live smoke 41/41 (100%) twice back-to-back on the same build (case count 40 -> 41, one new
+case, plus one rewritten). SQL eval 52/52 (100%) once, confirming no regression from the shared
+router prompt change. Narration eval and API eval not re-run — neither surface changed (this fix
+touched `live_stats.py`'s normalizer, `router.py`'s classification, and `agents/live.py`'s
+fetch/selection, not `narrate_rows()` or `server.py`). 773 pytest (+17), 1 skipped.**
+
+r6data's `stats` endpoint is inherently current-season-scoped per board — there's no
+lifetime/career row mixed in. So a question like "who's better, GreasyJam or Xquiset?" with no
+season named still got silently answered from whichever season happens to be current, as if
+that were "overall." The real all-time data existed the whole time, in a different endpoint
+(`season_history`'s non-season-scoped rollup segments), and was being thrown away — `season is
+None` segments were explicitly excluded because they can never answer a season-*trend* question,
+which is also true, but the exclusion meant that data was never captured anywhere else either.
+
+**The rank/MMR complication:** rank has no all-time equivalent in Siege — it's inherently a
+per-season concept. A blanket "no season named -> always use career data" redirect would have
+broken "what's my rank?"-style questions outright (the career rollup has no rank field at all).
+So the fix doesn't replace the current-season fetch, it supplements it:
+
+- New `career_stats` stat_type (`live_stats.py`) normalizes the same `season is None` segments
+  `season_history` was already discarding, one row per rollup segment (one true grand total,
+  "overall", plus one per playlist the player has used). Reuses `"stats"`'s own field names
+  (`kills`/`deaths`/`wins`/`losses`), not `season_history`'s (`matches_won`/`matches_lost`) --
+  it's an alternate data source for the same `"stats"` semantic, not a `season_history` variant,
+  so a `required_fields` check written against `"stats"` rows keeps matching. Also fixed a real
+  inconsistency in r6data's own response: the rollup's `sessionType` spells quick-match
+  `"quickplay"`, different from every per-season segment's `"quick-match"` — normalized to match
+  the rest of the codebase's vocabulary.
+- `router.py` gained an 8th classification field, `season_named` (bool), with a deterministic
+  text backfill (season codes like `"Y8S2"`, or "this/last/current season" phrasing) mirroring
+  the existing `playlist`/`mode` backfill pattern. It only backfills `False -> True`, never the
+  reverse — a false negative would silently redirect a question that DID name a season to the
+  career rollup, the dangerous direction; a false positive just keeps today's behavior.
+- `answer_live()`: for `stat_type: "stats"` with `season_named` false, an additional
+  `career_stats` fetch runs per player and merges in as SUPPLEMENTAL rows (never replacing the
+  primary fetch), each scope-tagged (`"current_season"` / `"career"`). `shape_live_rows()`'s
+  existing LLM row-selection step decides which scope answers the question, guided by a new
+  prompt rule: prefer `career` unless rank/MMR is specifically needed. A `career_stats` fetch
+  failure only ever downgrades to a warning — the primary fetch already covers the question.
+
+### A test that had locked in the bug
+
+`live_compare_greasyjam_xquiset_rank` (renamed `live_compare_greasyjam_xquiset_overall`)
+asserted `rank_points` as "Who's better, GreasyJam or Xquiset?"'s expected answer — that WAS the
+bug. Rewritten to assert `scope: "career"` (structural rather than exact numbers, since
+`shape_live_rows` may reasonably pick the "overall" row or a specific-playlist row for an
+unqualified "who's better," same rationale as the pre-existing `live_phrasing_casual_record`
+case). New case `live_stats_named_season_skips_career_rollup` confirms the other half: "this
+season" phrasing keeps the old current-season-only behavior. One real r6data API call captured
+`eval/live_fixtures/xquiset_uplay_season_history.json` (previously missing) to reseed both.
+
+Docs updated in the same commit: `docs/api-contract.md` (the `"stats"` row shape, `scope`
+field), `docs/architecture.md` (both the pipeline diagram and the LLM call-site table, 7 -> 8
+router fields), `docs/modules.md`.
+
 ## v3.57 — Retrieval Eval: the Fifth Suite (Issue #17)
 **SQL eval 52/52 (100%) twice back-to-back on the same build. Live smoke, narration eval, and
 API eval not re-run — none of their surfaces changed (this fix touched `schema_context.py`'s

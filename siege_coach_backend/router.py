@@ -27,7 +27,8 @@ Respond with ONLY a JSON object, no markdown fences, no explanation:
  "operator": string or null,
  "playlist": "ranked" or "quick-match" or "standard" or "event" or "arcade" or "dual-front" or null,
  "match_count": integer or null,
- "mode": "ranked" or "quick-match" or "standard" or "event" or "arcade" or "dual-front" or null}
+ "mode": "ranked" or "quick-match" or "standard" or "event" or "arcade" or "dual-front" or null,
+ "season_named": true or false}
 
 Rules:
 - Set intent to "live_player" if the question asks about a specific player's current/live
@@ -100,7 +101,17 @@ Rules:
 - Set "operator" to the specific operator named in the question (e.g. "Ash", "Rook"), only when
   stat_type is "evaluation" or "operator_stats" and a specific operator is named. Set it to null
   otherwise -- including roster-wide evaluation questions like "what's my weakness" or "who's my
-  best operator", which intentionally don't name one operator."""
+  best operator", which intentionally don't name one operator.
+- Set "season_named" to true only when stat_type is "stats" AND the question explicitly names a
+  specific season (a code like "Y8S2", or "last season"/"past season") or explicitly scopes the
+  answer to the current one ("this season", "current season", "right now"). Set it to false for
+  every other case, including when stat_type is anything other than "stats" (the field is only
+  meaningful there) and for a plain "stats" question with no season/time wording at all -- e.g.
+  "who's better, X or Y", "what's my rank", "what's my K/D" all get false. A "stats" question
+  with season_named=false is answered from an all-time career aggregate instead of the current
+  season's snapshot -- getting this wrong toward false on a question that DID name a season is
+  the worse mistake (it silently substitutes the wrong data), so when genuinely unsure, prefer
+  true."""
 
 
 # Deterministic playlist keyword -> normalized-spelling map, mirroring the same normalization
@@ -131,6 +142,26 @@ def _playlist_from_text(question: str) -> str | None:
     return None
 
 
+# Deterministic season-naming keyword patterns (issue #154), mirroring _PLAYLIST_PATTERNS'
+# role: a fallback for when the LLM misses an explicit season reference. Only backfills
+# False -> True (see classify_intent) -- a false negative here would silently redirect a
+# question that DID name a season to the career-rollup data source instead of its snapshot.
+_SEASON_NAMED_PATTERNS = [
+    r"\bY\d+S\d+\b",  # a season code, e.g. "Y8S2"
+    r"\bthis season\b",
+    r"\bcurrent season\b",
+    r"\blast season\b",
+    r"\bpast season\b",
+    r"\bprevious season\b",
+]
+
+
+def _season_named_from_text(question: str) -> bool:
+    """True if the question text names or scopes a specific season. Deterministic mirror of
+    the prompt's season_named rule; no LLM call."""
+    return any(re.search(pattern, question, re.IGNORECASE) for pattern in _SEASON_NAMED_PATTERNS)
+
+
 def _extract_json(text: str) -> dict:
     text = text.strip()
     text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
@@ -155,7 +186,8 @@ def classify_intent(question: str) -> dict:
         logger.warning("classify_intent: model call/response failed (%s), "
                         "falling back to historical intent", e)
         return {"intent": "historical", "usernames": [], "platform": None, "stat_type": None,
-                "operator": None, "playlist": None, "match_count": None, "mode": None}
+                "operator": None, "playlist": None, "match_count": None, "mode": None,
+                "season_named": False}
 
     if result.get("intent") not in ("historical", "live_player", "out_of_scope"):
         result["intent"] = "historical"
@@ -187,6 +219,17 @@ def classify_intent(question: str) -> dict:
     ):
         mode = _playlist_from_text(question)
 
+    # Issue #154: season_named only backfills False -> True, never the reverse, and only for
+    # "stats" -- a false negative silently redirects to the career-rollup data source, a false
+    # positive just keeps today's current-season-only behavior (no regression either way).
+    season_named = bool(result.get("season_named"))
+    if (
+        not season_named
+        and result.get("intent") == "live_player"
+        and result.get("stat_type") == "stats"
+    ):
+        season_named = _season_named_from_text(question)
+
     return {
         "intent": result.get("intent"),
         "usernames": usernames,
@@ -196,4 +239,5 @@ def classify_intent(question: str) -> dict:
         "playlist": playlist,
         "match_count": result.get("match_count"),
         "mode": mode,
+        "season_named": season_named,
     }
