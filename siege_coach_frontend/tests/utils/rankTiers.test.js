@@ -1,6 +1,6 @@
 // src/rankTiers.test.js
 import { describe, it, expect } from 'vitest'
-import { tierFromRankPoints } from '../../src/utils/rankTiers.js'
+import { tierFromRankPoints, tierAndDivision } from '../../src/utils/rankTiers.js'
 
 describe('tierFromRankPoints', () => {
   it('maps observed live values like r6data does', () => {
@@ -21,5 +21,12 @@ describe('tierFromRankPoints', () => {
     expect(tierFromRankPoints(0)).toBe('Copper 5')
     expect(tierFromRankPoints(null)).toBe('Unranked')
     expect(tierFromRankPoints(undefined)).toBe('Unranked')
+  })
+})
+
+describe('tierAndDivision', () => {
+  it('exposes the shared tier+division computation used by rankIcons.js', () => {
+    expect(tierAndDivision(3041)).toEqual({ tier: 'Platinum', sub: 5 })
+    expect(tierAndDivision(1000)).toEqual({ tier: 'Copper', sub: 5 })
   })
 })
