@@ -30,6 +30,7 @@ describe('live:stats', () => {
       kind: 'rank', title: 'ranked · Silent Hunt', tier: 'Platinum 5', points: '3,041 RP',
       sub: 'SEASON MAX: Platinum 4 · 3,175 RP',
     })
+    expect(ranks[0].iconUrl).toMatch(/ranked_icons_old\/platinum-5\.png/)
     expect(ranks[1].tier).toBe('Copper 3')
   })
   it('emits a tiles row per board with K/D and W/L tones', () => {
@@ -61,6 +62,17 @@ describe('live:stats', () => {
     expect(ranks.map((c) => c.title)).toEqual(['GreasyJam · ranked', 'Xquiset · ranked'])
     expect(ranks[0].points).toBe('3,041 RP')
     expect(ranks[1].points).toBe('2,100 RP')
+  })
+
+  it('season_id >= 42 uses the new rank badge set and Champion-band text', () => {
+    const newSeasonRows = [
+      { board: 'ranked', season_id: 42, rank_points: 4650, max_rank_points: 4650, kills: 10, deaths: 5, wins: 3, losses: 1 },
+    ]
+    const cards = structuredCards('rank?', live('stats', newSeasonRows))
+    const rank = cards.find((c) => c.kind === 'rank')
+    expect(rank.tier).toBe('Champions 4')
+    expect(rank.iconUrl).toMatch(/ranked_icons_new\/champion-4\.png/)
+    expect(rank.sub).toBe('SEASON MAX: Champions 4 · 4,650 RP')
   })
 })
 
@@ -150,8 +162,15 @@ describe('live:operator_stats', () => {
     const bars = cards.filter((c) => c.kind === 'bars')
     expect(bars).toHaveLength(1)
     expect(bars[0].title).toBe('K/D')
-    expect(bars[0].rows[0]).toEqual({ label: 'Kaid', value: 1.5, display: '1.5' })
+    expect(bars[0].rows[0]).toMatchObject({ label: 'Kaid', value: 1.5, display: '1.5' })
+    expect(bars[0].rows[0].icon).toMatch(/kaid\.svg/)
     expect(cards.at(-1).kind).toBe('table')
+  })
+  it('operator table gets an icon column pointing at the operator column', () => {
+    const cards = structuredCards('kd by operator?', result)
+    const table = cards.find((c) => c.kind === 'table')
+    expect(table.columns[table.iconColumn]).toBe('OPERATOR')
+    expect(table.icons[0]).toMatch(/osa\.svg/) // rows[0] in the fixture is Osa (table isn't sorted)
   })
   it('ambiguous question → both bars cards', () => {
     const cards = structuredCards('best operator?', result)

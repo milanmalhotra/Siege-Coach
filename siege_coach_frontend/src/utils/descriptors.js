@@ -1,5 +1,6 @@
 // src/descriptors.js
-import { tierFromRankPoints } from './rankTiers.js'
+import { rankTierAndIcon } from './rankIcons.js'
+import { operatorIconUrl } from './operatorIcons.js'
 import { fmtNumber, kdRatio, prettyLabel, fmtClock } from './vizFormat.js'
 
 // Helper: build a tile, or null when the row lacks the field (nulls are filtered out
@@ -35,15 +36,19 @@ function statsCards(question, result) {
     const title = multiPlayer && r.player
       ? `${r.player} · ${String(board)}${seasonSuffix}`
       : `${String(board)}${seasonSuffix}`
-    const maxTier = r.max_rank_points != null ? tierFromRankPoints(r.max_rank_points) : null
+    const rankInfo = rankTierAndIcon(r.rank_points, r.season_id)
+    const maxTierText = r.max_rank_points != null
+      ? rankTierAndIcon(r.max_rank_points, r.season_id).text
+      : null
     cards.push({
       kind: 'rank',
       title,
-      tier: tierFromRankPoints(r.rank_points),
+      tier: rankInfo.text,
+      iconUrl: rankInfo.iconUrl,
       points: `${fmtNumber(r.rank_points)} RP`,
       // "SEASON MAX", not "MAX" -- max_rank_points is this season's peak, not a lifetime best
       // (issue #153).
-      sub: maxTier ? `SEASON MAX: ${maxTier} · ${fmtNumber(r.max_rank_points)} RP` : undefined,
+      sub: maxTierText ? `SEASON MAX: ${maxTierText} · ${fmtNumber(r.max_rank_points)} RP` : undefined,
     })
     cards.push(tilesCard(title, [
       r.kills != null && r.deaths != null ? tile('K/D', kdRatio(r.kills, r.deaths).toFixed(2)) : null,
@@ -97,10 +102,10 @@ export function matchMetrics(question) {
   return ['kd', 'win_percent']
 }
 
-function descriptorTable(rows, columns) {
+function descriptorTable(rows, columns, { iconColumn, iconFor } = {}) {
   const present = columns.filter((c) => rows.some((r) => r[c] !== undefined))
   if (!present.length) return null
-  return {
+  const card = {
     kind: 'table',
     title: 'DETAILS',
     columns: present.map(prettyLabel),
@@ -108,6 +113,11 @@ function descriptorTable(rows, columns) {
       present.map((c) => (r[c] === null || r[c] === undefined ? '—' : String(r[c]))),
     ),
   }
+  if (iconColumn && iconFor && present.includes(iconColumn)) {
+    card.iconColumn = present.indexOf(iconColumn)
+    card.icons = rows.slice(0, 8).map((r) => iconFor(r))
+  }
+  return card
 }
 
 function operatorStatsCards(question, result) {
@@ -129,6 +139,7 @@ function operatorStatsCards(question, result) {
           label: multiPlayer && r.player ? `${r.operator} (${r.player})` : r.operator,
           value: r[metric],
           display: String(r[metric]),
+          icon: operatorIconUrl(r.operator),
         }))
         .sort((a, b) => b.value - a.value)
         .slice(0, MAX_BAR_ROWS),
@@ -137,7 +148,7 @@ function operatorStatsCards(question, result) {
   cards.push(descriptorTable(rows, [
     ...(multiPlayer ? ['player'] : []),
     'operator', 'side', 'kd', 'win_percent', 'headshot_percent', 'matches_played',
-  ]))
+  ], { iconColumn: 'operator', iconFor: (r) => operatorIconUrl(r.operator) }))
   return cards
 }
 
