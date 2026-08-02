@@ -281,6 +281,50 @@ function matchDetailCards(question, result) {
   return cards
 }
 
+function rateComparisonCard(title, a, b) {
+  const total = a.engagements + b.engagements
+  const delta = Math.round(Math.abs(a.win_rate - b.win_rate))
+  const verdict = delta === 0
+    ? `Even split, across ${total} engagements.`
+    : `${a.win_rate >= b.win_rate ? a.verdictLabel : b.verdictLabel} wins ${delta} pts more often, across ${total} engagements.`
+  return {
+    kind: 'rate-comparison',
+    title,
+    bars: [
+      { label: a.label, value: a.win_rate, display: `${Math.round(a.win_rate)}%`, sub: `${a.engagements} fights` },
+      { label: b.label, value: b.win_rate, display: `${Math.round(b.win_rate)}%`, sub: `${b.engagements} fights` },
+    ],
+    verdict,
+  }
+}
+
+function coachingSignalCards(question, result) {
+  const r = result.rows[0]
+  if (!r) return [null]
+  if (r.map !== undefined) {
+    return [tilesCard(undefined, [
+      tile('MAP', r.map),
+      tile('ACCURACY', r.accuracy != null ? `${r.accuracy}%` : null),
+      tile('ROUNDS', r.rounds != null ? fmtNumber(r.rounds) : null),
+    ])]
+  }
+  if (r.shot_first_win_rate !== undefined) {
+    return [rateComparisonCard(
+      'GUNFIGHT WIN RATE',
+      { label: 'SHOT FIRST', verdictLabel: 'Shooting first', win_rate: r.shot_first_win_rate, engagements: r.shot_first_engagements },
+      { label: "DIDN'T SHOOT FIRST", verdictLabel: 'Not shooting first', win_rate: r.not_shot_first_win_rate, engagements: r.not_shot_first_engagements },
+    )]
+  }
+  if (r.holding_win_rate !== undefined) {
+    return [rateComparisonCard(
+      'POSITIONING APPROACH',
+      { label: 'HELD', verdictLabel: 'Holding', win_rate: r.holding_win_rate, engagements: r.holding_engagements },
+      { label: 'SWUNG', verdictLabel: 'Swinging', win_rate: r.swinging_win_rate, engagements: r.swinging_engagements },
+    )]
+  }
+  return [null]
+}
+
 const DESCRIPTORS = {
   'live:stats': statsCards,
   'live:account_info': accountInfoCards,
@@ -290,6 +334,7 @@ const DESCRIPTORS = {
   'live:season_history': seasonHistoryCards,
   'replay_match_history': matchHistoryCards,
   'replay_match_detail': matchDetailCards,
+  'replay_coaching_signal': coachingSignalCards,
 }
 
 export function structuredCards(question, result) {

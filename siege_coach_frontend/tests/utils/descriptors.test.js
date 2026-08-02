@@ -337,3 +337,70 @@ describe('matchDetailCards round-tabs', () => {
     expect(cards.find((c) => c.title === 'ENGAGEMENT OUTCOMES')).toBeUndefined()
   })
 })
+
+describe('replay_coaching_signal', () => {
+  const replayCoaching = (rows) => ({ source: 'replay_coaching_signal', rows, error: null })
+
+  it('weakest_map: emits a tiles card', () => {
+    const cards = structuredCards('what is my weakest map?', replayCoaching([
+      { map: 'Kafe Dostoyevsky', accuracy: 21.4, rounds: 18 },
+    ]))
+    expect(cards).toHaveLength(1)
+    expect(cards[0]).toMatchObject({
+      kind: 'tiles',
+      tiles: [
+        { label: 'MAP', value: 'Kafe Dostoyevsky', tone: undefined },
+        { label: 'ACCURACY', value: '21.4%', tone: undefined },
+        { label: 'ROUNDS', value: '18', tone: undefined },
+      ],
+    })
+  })
+
+  it('first_shooter_win_rate: emits a rate-comparison card with correct verdict', () => {
+    const cards = structuredCards('what is my gunfight win rate?', replayCoaching([
+      {
+        shot_first_win_rate: 71.43, shot_first_engagements: 84,
+        not_shot_first_win_rate: 38.2, not_shot_first_engagements: 66,
+      },
+    ]))
+    expect(cards).toHaveLength(1)
+    expect(cards[0]).toMatchObject({
+      kind: 'rate-comparison',
+      title: 'GUNFIGHT WIN RATE',
+      bars: [
+        { label: 'SHOT FIRST', value: 71.43, display: '71%', sub: '84 fights' },
+        { label: "DIDN'T SHOOT FIRST", value: 38.2, display: '38%', sub: '66 fights' },
+      ],
+      verdict: 'Shooting first wins 33 pts more often, across 150 engagements.',
+    })
+  })
+
+  it('positioning_approach: emits a rate-comparison card labeled HELD vs SWUNG', () => {
+    const cards = structuredCards('do I hold angles or swing?', replayCoaching([
+      {
+        holding_win_rate: 55.0, holding_engagements: 40,
+        swinging_win_rate: 44.0, swinging_engagements: 71,
+      },
+    ]))
+    expect(cards).toHaveLength(1)
+    expect(cards[0]).toMatchObject({
+      kind: 'rate-comparison',
+      title: 'POSITIONING APPROACH',
+      bars: [
+        { label: 'HELD', value: 55.0, display: '55%', sub: '40 fights' },
+        { label: 'SWUNG', value: 44.0, display: '44%', sub: '71 fights' },
+      ],
+      verdict: 'Holding wins 11 pts more often, across 111 engagements.',
+    })
+  })
+
+  it('equal rates: verdict says "even" and names no winner', () => {
+    const cards = structuredCards('gunfight win rate?', replayCoaching([
+      {
+        shot_first_win_rate: 50.0, shot_first_engagements: 40,
+        not_shot_first_win_rate: 50.0, not_shot_first_engagements: 40,
+      },
+    ]))
+    expect(cards[0].verdict).toBe('Even split, across 80 engagements.')
+  })
+})
