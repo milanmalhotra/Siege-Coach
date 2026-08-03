@@ -53,3 +53,35 @@ def resolve_rank_at_match(history_rows: List[Dict], played_at: datetime) -> Opti
     if not candidates:
         return None
     return min(candidates, key=lambda pair: pair[0])[1]
+
+
+def find_unresolved_candidates(cur, match_ids: Optional[List[str]] = None) -> List[Dict]:
+    """
+    Every (match, player) pair still missing a resolved rank -- covers three cases with one
+    query: a match enrichment has never touched, a match with a prior failed attempt (a NULL
+    row already written by _upsert_rank), and backlog from before this feature existed (no row
+    at all). Bounded to RANK_HISTORY_WINDOW_DAYS: older matches can never resolve against
+    r6data's rolling history, so there's no reason to spend quota looking.
+    """
+    query = """
+        SELECT DISTINCT m.match_id, m.played_at, r.username
+        FROM replay_matches m
+        JOIN replay_operator_round_stats r ON r.match_id = m.match_id
+        LEFT JOIN replay_player_ranks rpr
+            ON rpr.match_id = m.match_id AND rpr.username = r.username
+            AND rpr.rank_resolved_at IS NOT NULL
+        WHERE rpr.match_id IS NULL
+          AND m.played_at IS NOT NULL
+          AND m.played_at > now() - make_interval(days => %s)
+    """
+    params = [RANK_HISTORY_WINDOW_DAYS]
+    if match_ids is not None:
+        query += " AND m.match_id = ANY(%s)"
+        params.append(match_ids)
+    query += " ORDER BY m.match_id, r.username"
+
+    cur.execute(query, params)
+    return [
+        {"match_id": match_id, "played_at": played_at, "username": username}
+        for match_id, played_at, username in cur.fetchall()
+    ]
