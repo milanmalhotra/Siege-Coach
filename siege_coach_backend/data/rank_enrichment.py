@@ -195,7 +195,8 @@ def enrich_ranks(match_ids: Optional[List[str]] = None) -> Dict[str, int]:
             if username in recent_failures or calls_made >= MAX_CALLS_PER_SWEEP:
                 continue
             result = live_stats.get_live_stats(username, DEFAULT_LIVE_PLATFORM, "rank_history")
-            calls_made += 1
+            if not result["cache_hit"]:
+                calls_made += 1
             histories[username] = result["rows"]
             if result["error"] or not result["rows"]:
                 _record_failure(cur, username)

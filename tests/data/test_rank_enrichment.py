@@ -238,7 +238,7 @@ def test_enrich_ranks_resolves_and_persists(db_conn, monkeypatch):
         assert platform == "uplay"
         return {"rows": [{"timestamp": "2026-08-01T06:00:00+00:00", "rank_points": 3100,
                            "rank_name": "Gold II", "rank_color": "#abc"}],
-                "error": None, "warning": None}
+                "cache_hit": False, "error": None, "warning": None}
 
     monkeypatch.setattr(rank_enrichment.live_stats, "get_live_stats", fake_get_live_stats)
     try:
@@ -266,7 +266,7 @@ def test_enrich_ranks_leaves_null_when_no_snapshot_after_match(db_conn, monkeypa
     def fake_get_live_stats(username, platform, stat_type):
         return {"rows": [{"timestamp": "2026-08-01T00:00:00+00:00", "rank_points": 3000,
                            "rank_name": "Gold III", "rank_color": "#abc"}],
-                "error": None, "warning": None}
+                "cache_hit": False, "error": None, "warning": None}
 
     monkeypatch.setattr(rank_enrichment.live_stats, "get_live_stats", fake_get_live_stats)
     try:
@@ -337,7 +337,7 @@ def test_enrich_ranks_fetches_each_unique_player_once_across_matches(db_conn, mo
         calls.append(username)
         return {"rows": [{"timestamp": "2026-08-05T00:00:00+00:00", "rank_points": 3200,
                            "rank_name": "Gold I", "rank_color": "#abc"}],
-                "error": None, "warning": None}
+                "cache_hit": False, "error": None, "warning": None}
 
     monkeypatch.setattr(rank_enrichment.live_stats, "get_live_stats", fake_get_live_stats)
     try:
@@ -432,7 +432,7 @@ def test_enrich_ranks_records_failure_on_empty_rows(db_conn, monkeypatch):
 
     monkeypatch.setattr(
         rank_enrichment.live_stats, "get_live_stats",
-        lambda u, p, s: {"rows": [], "error": None, "warning": None},
+        lambda u, p, s: {"rows": [], "cache_hit": False, "error": None, "warning": None},
     )
     try:
         rank_enrichment.enrich_ranks(match_ids=[TEST_MATCH_ID])
@@ -451,7 +451,8 @@ def test_enrich_ranks_records_failure_on_error(db_conn, monkeypatch):
 
     monkeypatch.setattr(
         rank_enrichment.live_stats, "get_live_stats",
-        lambda u, p, s: {"rows": [], "error": "player not found", "warning": None},
+        lambda u, p, s: {"rows": [], "cache_hit": False, "error": "player not found",
+                           "warning": None},
     )
     try:
         rank_enrichment.enrich_ranks(match_ids=[TEST_MATCH_ID])
@@ -478,7 +479,8 @@ def test_enrich_ranks_clears_failure_on_success(db_conn, monkeypatch):
         rank_enrichment.live_stats, "get_live_stats",
         lambda u, p, s: {"rows": [{"timestamp": "2026-08-01T06:00:00+00:00",
                                     "rank_points": 3100, "rank_name": "Gold II",
-                                    "rank_color": "#abc"}], "error": None, "warning": None},
+                                    "rank_color": "#abc"}], "cache_hit": False,
+                          "error": None, "warning": None},
     )
     try:
         rank_enrichment.enrich_ranks(match_ids=[TEST_MATCH_ID])
@@ -516,13 +518,61 @@ def test_enrich_ranks_respects_max_calls_per_sweep(db_conn, monkeypatch):
 
     def fake_get_live_stats(username, platform, stat_type):
         calls.append(username)
-        return {"rows": [], "error": None, "warning": None}
+        return {"rows": [], "cache_hit": False, "error": None, "warning": None}
 
     monkeypatch.setattr(rank_enrichment.live_stats, "get_live_stats", fake_get_live_stats)
     try:
         summary = rank_enrichment.enrich_ranks(match_ids=[second_match_id])
         assert len(calls) == 1
         assert summary == {"resolved": 0, "unresolved": 2}
+    finally:
+        cur.execute("DELETE FROM replay_player_ranks WHERE match_id = %s", (second_match_id,))
+        cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (second_match_id,))
+        cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (second_match_id,))
+        db_conn.commit()
+        _cleanup_failures(db_conn, ["alice", "bob"])
+
+
+def test_enrich_ranks_does_not_count_cache_hits_against_the_call_cap(db_conn, monkeypatch):
+    """Finding 1 (post-merge review): a cache hit makes zero real r6data calls, so it must not
+    consume a MAX_CALLS_PER_SWEEP slot. With the cap set to 1, alice (cache_hit=True, sorted
+    first) must not starve bob (cache_hit=False) of the one real fetch the cap allows."""
+    _cleanup(db_conn)
+    second_match_id = TEST_MATCH_ID + "-cachehit"
+    _cleanup_failures(db_conn, ["alice", "bob"])
+    cur = db_conn.cursor()
+    cur.execute(
+        "INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count, source) "
+        "VALUES (%s, '2026-08-01T00:00:00Z', 'Border', 'Bomb', 1, 'rec-parser')",
+        (second_match_id,),
+    )
+    cur.execute(
+        "INSERT INTO replay_operator_round_stats "
+        "(match_id, round_number, username, kills, deaths) VALUES (%s, 1, 'alice', 0, 0)",
+        (second_match_id,),
+    )
+    cur.execute(
+        "INSERT INTO replay_operator_round_stats "
+        "(match_id, round_number, username, kills, deaths) VALUES (%s, 1, 'bob', 0, 0)",
+        (second_match_id,),
+    )
+    db_conn.commit()
+
+    monkeypatch.setattr(rank_enrichment, "MAX_CALLS_PER_SWEEP", 1)
+    calls = []
+
+    def fake_get_live_stats(username, platform, stat_type):
+        calls.append(username)
+        if username == "alice":
+            return {"rows": [], "cache_hit": True, "stale": False, "fetched_at": None,
+                     "error": None, "warning": None}
+        return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None,
+                 "error": None, "warning": None}
+
+    monkeypatch.setattr(rank_enrichment.live_stats, "get_live_stats", fake_get_live_stats)
+    try:
+        rank_enrichment.enrich_ranks(match_ids=[second_match_id])
+        assert calls == ["alice", "bob"]
     finally:
         cur.execute("DELETE FROM replay_player_ranks WHERE match_id = %s", (second_match_id,))
         cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (second_match_id,))

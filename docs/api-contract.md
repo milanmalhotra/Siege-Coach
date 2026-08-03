@@ -88,6 +88,9 @@ Response (the server's single piece of cross-request state, a lock-guarded in-me
 }
 ```
 
+`phase` is not reset when `state` reaches `"done"`/`"error"` -- it simply stops mattering, since
+the frontend stops polling and moves on regardless of `phase`'s last value.
+
 ---
 
 ## 2. The answer payload, variant by variant

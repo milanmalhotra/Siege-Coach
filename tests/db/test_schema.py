@@ -217,3 +217,15 @@ def test_replay_player_ranks_has_unique_match_username_constraint():
 
 def test_rank_lookup_failures_table_exists():
     assert _column_exists("rank_lookup_failures", "failed_at")
+
+
+def test_rank_lookup_failures_username_is_primary_key():
+    """A plain column-exists check wouldn't catch username losing its PRIMARY KEY status --
+    that's what makes _record_failure's ON CONFLICT (username) upsert work correctly."""
+    assert _scalar(
+        """
+        SELECT 1 FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        WHERE t.relname = 'rank_lookup_failures' AND c.contype = 'p'
+        """
+    ) == 1
