@@ -1,5 +1,6 @@
 // src/rankIcons.js
 import { tierAndDivision, tierFromRankPoints } from './rankTiers.js'
+import { preloadImages } from './preloadImages.js'
 
 // Y11S2 "System Override" -- verified against the local `seasons` table (chronological
 // 0-indexed season_id, per _season_chronological_lookup() in the backend's live_stats.py).
@@ -21,6 +22,8 @@ const OLD = globToBasenameMap(
 const NEW = globToBasenameMap(
   import.meta.glob('../../resources/ranked_icons_new/*.png', { eager: true, query: '?url', import: 'default' }),
 )
+
+preloadImages([...Object.values(OLD), ...Object.values(NEW)])
 
 // Champion divisions researched against real player profiles on r6.tracker.network. 4900+ RP
 // is real players' global leaderboard placement in-game, which this app has no data source

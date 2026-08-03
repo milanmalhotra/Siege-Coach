@@ -1,4 +1,6 @@
 // src/operatorIcons.js
+import { preloadImages } from './preloadImages.js'
+
 // ø (U+00F8) has no canonical Unicode decomposition -- unlike á/ã/ä, NFD normalization does
 // not split it into "o" + a combining mark, so it needs an explicit pre-replacement or
 // "Nøkk" would normalize to "nkk" instead of "nokk" (verified against the vendored SVG set).
@@ -27,6 +29,8 @@ function globToBasenameMap(glob) {
 const ICONS = globToBasenameMap(
   import.meta.glob('../../resources/operators/*.svg', { eager: true, query: '?url', import: 'default' }),
 )
+
+preloadImages(Object.values(ICONS))
 
 // Returns null on any miss -- covers generic "Recruit" (only 5 color-variant files exist,
 // side/color isn't derivable from the operator name alone) and any future un-vendored
