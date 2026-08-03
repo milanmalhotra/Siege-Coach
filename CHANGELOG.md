@@ -1,7 +1,7 @@
 # Changelog
 
 ## v3.61 — Icon Polish + Scoreboard/Impact-Score Operator Icons (Issue #152 follow-up)
-**vitest full suite green (`npm run test`, 118/118), no regressions. Pure frontend change,
+**vitest full suite green (`npm run test`, 120/120), no regressions. Pure frontend change,
 verified live against the running app via browser automation (Chrome), both themes.**
 
 Follow-up to v3.60's icon wiring, from a live walkthrough of the shipped feature: the rank
@@ -23,6 +23,20 @@ rank badge. Replay data carries no rank information for any player, and fetching
 per lobby player would mean a new rate-limit-aware live-API feature (the existing live
 budget caps at 40 calls/minute) — filed separately as issue #179, not bundled into this
 polish pass.
+
+One more finding from manual verification of this branch: icons were popping in one at a
+time on first appearance rather than being ready immediately, since `import.meta.glob`'s
+`eager: true` only resolves each icon's URL string eagerly -- it doesn't fetch the actual
+image bytes ahead of time. `operatorIcons.js`/`rankIcons.js` now kick off a background
+fetch of every vendored icon (new `preloadImages.js`, a no-op outside a browser so it
+doesn't break this project's jsdom-less vitest suite) as soon as their module loads, well
+before any specific card renders.
+
+Review (independent `frontend-reviewer` pass, ready-to-merge verdict) flagged one coupling
+worth tightening before merge: the scoreboard's operator-icon column was a hardcoded index
+into `SCOREBOARD_COLUMNS`, which issue #179 could silently misalign if it reorders columns.
+Changed to derive the column from `columns` directly, with a test locking the current
+layout and icon/row array parity in place.
 
 Part of the 2026-07-28 follow-up to the #134 visualization coverage review.
 
