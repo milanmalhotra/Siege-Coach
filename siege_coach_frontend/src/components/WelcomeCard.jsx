@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { postSetup, getIngestStatus } from '../utils/api.js'
 import { nextPollState } from '../utils/pollState.js'
+import { scanStatusLabel, scanProgressPercent } from '../utils/scanStatus.js'
 
 const POLL_MS = 750
 
@@ -95,9 +96,7 @@ export default function WelcomeCard({ defaults, onStarted }) {
     setPhase('idle')
   }
 
-  const pct = scan && scan.matches_total > 0
-    ? Math.round((scan.matches_done / scan.matches_total) * 100)
-    : null
+  const pct = scanProgressPercent(scan)
 
   return (
     <div className="welcome-screen">
@@ -162,9 +161,7 @@ export default function WelcomeCard({ defaults, onStarted }) {
               />
             </div>
             <span className="mono scanning-count" role="status">
-              {scan
-                ? `${scan.rounds_ingested} rounds ingested · match ${scan.matches_done} of ${scan.matches_total}`
-                : 'Starting…'}
+              {scanStatusLabel(scan)}
             </span>
             <button type="button" className="rajdhani btn-secondary" onClick={handleCancelScan}>
               Cancel

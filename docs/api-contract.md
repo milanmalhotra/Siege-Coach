@@ -81,7 +81,10 @@ Response (the server's single piece of cross-request state, a lock-guarded in-me
   "state": "running",        // "idle" | "running" | "done" | "error"
   "matches_done": 4,
   "matches_total": 12,
-  "rounds_ingested": 31
+  "rounds_ingested": 31,
+  "phase": "ingesting"       // "ingesting" | "enriching" -- enrichment runs after all matches
+                              // finish ingesting, so matches_done/matches_total stay at their
+                              // final values while phase is "enriching"
 }
 ```
 
@@ -361,7 +364,7 @@ sequenceDiagram
         S-->>W: {ok: true, errors: {gamertag: null, replay_dir: null}}
         loop poll every tick until a terminal state (5 consecutive fetch failures = bail)
             W->>S: GET /api/ingest-status
-            S-->>W: {state: "running", matches_done, matches_total, rounds_ingested}
+            S-->>W: {state: "running", matches_done, matches_total, rounds_ingested, phase}
         end
         W->>S: GET /api/ingest-status
         S-->>W: {state: "done", ...}

@@ -118,7 +118,8 @@ def test_setup_never_raises(monkeypatch):
 def test_ingest_status_starts_idle():
     server._reset_ingest_state_for_tests()
     assert client.get("/api/ingest-status").json() == {
-        "state": "idle", "matches_done": 0, "matches_total": 0, "rounds_ingested": 0}
+        "state": "idle", "matches_done": 0, "matches_total": 0, "rounds_ingested": 0,
+        "phase": "ingesting"}
 
 
 def test_setup_success_runs_ingestion_and_reaches_done(monkeypatch, tmp_path):
@@ -142,7 +143,7 @@ def test_setup_success_runs_ingestion_and_reaches_done(monkeypatch, tmp_path):
             break
         time.sleep(0.05)
     assert body == {"state": "done", "matches_done": 2,
-                    "matches_total": 2, "rounds_ingested": 9}
+                    "matches_total": 2, "rounds_ingested": 9, "phase": "ingesting"}
 
 
 def test_setup_success_ingestion_failure_reaches_error_state(monkeypatch, tmp_path):

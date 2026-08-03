@@ -1755,7 +1755,11 @@ def test_sync_replays_with_progress_ingestion_unaffected_by_enrichment_failure(m
     replay_ingest.sync_replays_with_progress(str(tmp_path), lambda p: reports.append(p))
 
     assert ingested == [1]
-    assert reports[-1] == {"matches_done": 1, "matches_total": 1, "rounds_ingested": 3}
+    # The final ingestion-count report is now second-to-last: Task 11 inserts an additional
+    # {"phase": "enriching"} report between the end of the ingestion loop and enrich_ranks(),
+    # which is what this test still confirms runs (and fails) without disturbing it.
+    assert reports[-2] == {"matches_done": 1, "matches_total": 1, "rounds_ingested": 3}
+    assert reports[-1] == {"phase": "enriching"}
 
 
 def test_sync_replays_with_progress_skips_enrichment_when_no_folders(monkeypatch, tmp_path):
@@ -1766,6 +1770,32 @@ def test_sync_replays_with_progress_skips_enrichment_when_no_folders(monkeypatch
     replay_ingest.sync_replays_with_progress(str(tmp_path), lambda p: None)
 
     assert calls == []
+
+
+def test_sync_replays_with_progress_reports_enriching_phase_before_enrichment(monkeypatch, tmp_path):
+    fake_folder = tmp_path / "fake-match"
+    fake_folder.mkdir()
+
+    monkeypatch.setattr(replay_ingest, "scan_match_folders", lambda p: [fake_folder])
+    monkeypatch.setattr(replay_ingest, "_stored_versions", lambda cur: {})
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "current_parser_version", lambda: "0.2.0")
+    monkeypatch.setattr(
+        replay_ingest, "plan_ingestion",
+        lambda folders, stored, current: [{"folder": fake_folder}],
+    )
+    monkeypatch.setattr(replay_ingest, "_ingest_one_folder", lambda conn, folder: 0)
+
+    events = []
+    monkeypatch.setattr(replay_ingest.rank_enrichment, "enrich_ranks",
+                         lambda: events.append("enrich_ranks_called"))
+
+    def cb(progress):
+        if progress.get("phase") == "enriching":
+            events.append("phase_reported")
+
+    replay_ingest.sync_replays_with_progress(str(tmp_path), cb)
+
+    assert events == ["phase_reported", "enrich_ranks_called"]
 
 
 def test_ingest_one_folder_local_returns_round_stat_count(tmp_path, monkeypatch, db_conn):

@@ -632,6 +632,10 @@ def sync_replays_with_progress(replay_dir_str: Optional[str], progress_cb) -> No
     which receives {"matches_done", "matches_total", "rounds_ingested"} once after planning
     and once per ingested folder. matches_total counts every folder needing (re-)ingestion --
     there is no more backlog-skip concept now that ingestion has no quota cost (issue #66).
+    Once the ingestion loop finishes, progress_cb also receives one {"phase": "enriching"}
+    report before rank_enrichment.enrich_ranks() runs (issue #187) -- so a consumer polling
+    matches_done/matches_total sees a signal that a different, potentially slow phase has
+    started instead of the progress bar looking hung at 100%.
     Never raises: ingestion failures AND callback failures are both swallowed, so a broken
     progress consumer can't abort ingestion.
     """
@@ -670,6 +674,12 @@ def sync_replays_with_progress(replay_dir_str: Optional[str], progress_cb) -> No
                 _report(done, total, rounds)
         finally:
             conn.close()
+
+        try:
+            progress_cb({"phase": "enriching"})
+        except Exception as e:
+            logger.warning("sync_replays_with_progress: progress_cb raised (%s) reporting "
+                           "enrichment phase, continuing", e)
 
         try:
             rank_enrichment.enrich_ranks()

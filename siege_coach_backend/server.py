@@ -74,13 +74,13 @@ class SetupRequest(BaseModel):
 
 _INGEST_LOCK = threading.Lock()
 _INGEST_STATE = {"state": "idle", "matches_done": 0, "matches_total": 0,
-                 "rounds_ingested": 0}
+                 "rounds_ingested": 0, "phase": "ingesting"}
 
 
 def _reset_ingest_state_for_tests() -> None:
     with _INGEST_LOCK:
         _INGEST_STATE.update(state="idle", matches_done=0, matches_total=0,
-                             rounds_ingested=0)
+                             rounds_ingested=0, phase="ingesting")
 
 
 def _run_ingestion(replay_dir: str) -> None:
@@ -138,7 +138,7 @@ def setup(request: SetupRequest) -> dict:
             already_running = _INGEST_STATE["state"] == "running"
             if not already_running:
                 _INGEST_STATE.update(state="running", matches_done=0,
-                                     matches_total=0, rounds_ingested=0)
+                                     matches_total=0, rounds_ingested=0, phase="ingesting")
         if not already_running:
             threading.Thread(target=_run_ingestion, args=(request.replay_dir,),
                              daemon=True).start()
