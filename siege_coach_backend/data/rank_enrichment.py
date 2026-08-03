@@ -22,14 +22,28 @@ from siege_coach_backend.data.live_stats import DEFAULT_LIVE_PLATFORM
 
 logger = logging.getLogger(__name__)
 
-# r6data's rank-points history is a rolling window, observed ~13-14 days deep (design spec,
-# 2026-08-03) -- not a permanent archive. A match older than this can never resolve; that's an
-# expected outcome (see find_unresolved_candidates), not something to retry indefinitely.
-RANK_HISTORY_WINDOW_DAYS = 14
+# r6data's rank-points history is a rolling window, not a permanent archive -- a match older
+# than this can never resolve; that's an expected outcome (see find_unresolved_candidates), not
+# something to retry indefinitely. The original design research (2026-08-03) observed ~13-14
+# days deep for one test profile and that number shipped as the default; a later live re-check
+# found that estimate wrong on two fronts. First, a fresh non-cached fetch against a real
+# account (GreasyJam) found data 29.9 days deep. Second, two DIFFERENT accounts (GreasyJam and
+# Xquiset, frequent squad-mates but independently checked) both had their oldest entry land on
+# the exact same calendar day -- 2026-07-05 -- which rules out both "~14 days" and "since the
+# current season started" (Y11S2 began 2026-06-02, 62 days back, and neither account's data
+# reached anywhere near that far): if this were an entry-count cap or season-anchored, two
+# accounts with different play patterns landing on the identical date would be a wild
+# coincidence. A shared, date-based rolling cutoff around 29-30 days is the only hypothesis both
+# checks are consistent with. 30 is a small safety margin over the two observed values
+# (29.1, 29.9), not a documented API guarantee -- this constant may need revisiting again if a
+# future check finds a different number. Overridable for the same reason the other two tunables
+# below are.
+RANK_HISTORY_WINDOW_DAYS = int(os.getenv("RANK_ENRICHMENT_WINDOW_DAYS", "30"))
 
 # Issue #185: a player who never resolves (wrong platform, private profile, deleted account)
-# would otherwise be re-fetched from r6data on every single sweep for the full 14-day window
-# their matches stay in the candidate set. Back off for this long after a failed fetch.
+# would otherwise be re-fetched from r6data on every single sweep for the full
+# RANK_HISTORY_WINDOW_DAYS their matches stay in the candidate set. Back off for this long after
+# a failed fetch.
 FAILURE_BACKOFF_HOURS = int(os.getenv("RANK_ENRICHMENT_BACKOFF_HOURS", "24"))
 
 # Issue #186: bounds how many real r6data calls one enrich_ranks() call will make, so a
@@ -88,7 +102,12 @@ def find_unresolved_candidates(cur, match_ids: Optional[List[str]] = None) -> Li
     query: a match enrichment has never touched, a match with a prior failed attempt (a NULL
     row already written by _upsert_rank), and backlog from before this feature existed (no row
     at all). Bounded to RANK_HISTORY_WINDOW_DAYS: older matches can never resolve against
-    r6data's rolling history, so there's no reason to spend quota looking.
+    r6data's rolling history, so there's no reason to spend quota looking. Also excludes rows
+    with an empty username -- a pre-existing replay-ingestion data-quality gap (some player
+    wasn't captured for one match) produces these; r6data rejects an empty nameOnPlatform with a
+    guaranteed 400, so without this guard that (match, "") pair would burn one real API call
+    every day forever (FAILURE_BACKOFF_HOURS expires, it's re-offered, it fails again). The root
+    cause belongs to replay ingestion, not here -- see the filed follow-up issue.
     """
     query = """
         SELECT DISTINCT m.match_id, m.played_at, r.username
@@ -99,6 +118,7 @@ def find_unresolved_candidates(cur, match_ids: Optional[List[str]] = None) -> Li
             AND rpr.rank_resolved_at IS NOT NULL
         WHERE rpr.match_id IS NULL
           AND m.played_at IS NOT NULL
+          AND r.username <> ''
           AND m.played_at > now() - make_interval(days => %s)
     """
     params = [RANK_HISTORY_WINDOW_DAYS]

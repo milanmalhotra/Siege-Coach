@@ -218,6 +218,21 @@ def test_find_unresolved_candidates_deduplicates_multiple_rounds_per_player(db_c
         _cleanup(db_conn)
 
 
+def test_find_unresolved_candidates_excludes_empty_username_rows(db_conn):
+    """A pre-existing replay-ingestion data-quality gap can leave an empty-string username in
+    replay_operator_round_stats (a player wasn't captured for that match). r6data rejects an
+    empty nameOnPlatform with a guaranteed 400, so without this guard that pair would burn a
+    real API call every day forever."""
+    _cleanup(db_conn)
+    _seed_match(db_conn, usernames=("alice", ""))
+    try:
+        cur = db_conn.cursor()
+        candidates = rank_enrichment.find_unresolved_candidates(cur, match_ids=[TEST_MATCH_ID])
+        assert [c["username"] for c in candidates] == ["alice"]
+    finally:
+        _cleanup(db_conn)
+
+
 def test_find_unresolved_candidates_excludes_matches_outside_the_window(db_conn):
     _cleanup(db_conn)
     _seed_match(db_conn, played_at="2020-01-01T00:00:00Z")

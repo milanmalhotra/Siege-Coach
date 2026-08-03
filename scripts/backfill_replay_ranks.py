@@ -1,6 +1,7 @@
 """
-Backfills rank-at-match-time for any match still inside r6data's ~2-week rolling history
-window that hasn't been resolved yet -- covers matches ingested before this feature shipped,
+Backfills rank-at-match-time for any match still inside r6data's rolling history window
+(RANK_HISTORY_WINDOW_DAYS, rank_enrichment.py) that hasn't been resolved yet -- covers matches
+ingested before this feature shipped,
 and retries any (match, player) pair a prior enrichment pass couldn't resolve (private profile,
 r6data timeout, etc). Safely re-runnable at any time; a second run against fully-resolved data
 reports resolved=0, unresolved=0.

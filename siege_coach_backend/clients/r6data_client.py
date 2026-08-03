@@ -103,7 +103,10 @@ def fetch_rank_points_history(username: str, platform: str) -> dict:
     Per-snapshot rank-points ledger (type=seasonalStats -- distinct from fetch_seasons_stats's
     type=seasonsStats, a per-season aggregate). Response shape: data.history.data is an array of
     [isoTimestamp, {value, metadata: {rank, color}, ...}] tuples. Confirmed against r6data's
-    public API docs, 2026-08-03; observed window ~13-14 days deep for a test profile.
+    public API docs, 2026-08-03; window depth is not a documented guarantee -- observed ~13-14
+    days for one test profile initially, later re-checked at ~30 days for a different, less
+    active account (siege_coach_backend/data/rank_enrichment.py's RANK_HISTORY_WINDOW_DAYS
+    default reflects the corrected observation).
     """
     return _request({"type": "seasonalStats", "nameOnPlatform": username, "platformType": platform})
 
