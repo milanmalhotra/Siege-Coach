@@ -298,6 +298,7 @@ erDiagram
     replay_matches ||--o{ replay_engagements : "has kills"
     replay_matches ||--o{ replay_match_player_summary : derives
     replay_operator_round_stats ||--o{ replay_match_player_summary : derives
+    replay_matches ||--o{ replay_player_ranks : "has rank snapshots"
 
     ingested_replays {
         text folder_name PK
@@ -345,6 +346,16 @@ erDiagram
         text outcome
     }
 
+    replay_player_ranks {
+        bigint id PK
+        text match_id FK
+        text username
+        text rank_name_at_match
+        int rank_points_at_match
+        text rank_color_at_match
+        timestamptz rank_resolved_at "NULL until resolved; immutable once set"
+    }
+
     replay_match_player_summary {
         text match_id
         timestamptz played_at
@@ -373,6 +384,14 @@ matches the current parser version (same parser, same deterministic failure) and
 automatically on a parser upgrade. `NULL` means "retry next launch" — empty folders (whose
 `.rec` files may not exist yet) are deliberately left unstamped, as are failures where recording
 itself died (issue #117). A later success clears the stamp.
+
+**Rank-at-match-time (ADR-0014):** `replay_player_ranks` holds one row per (match, player) —
+rank is a fact about a specific match, not a mutable property of a player, so it is a separate
+table rather than a column on `replay_operator_round_stats` (which is per-round, and would
+duplicate the same value across every round of a match). `NULL` means not yet resolved; once
+`rank_resolved_at` is set, the row is immutable history that a later enrichment pass must never
+overwrite. It is populated by `siege_coach_backend/data/rank_enrichment.py`, not by
+`replay_ingest.py` directly.
 
 **`mode` vs. `match_type`:** two distinct r6-rec-parser fields, easy to conflate. `mode` is
 `gamemode.name` — the objective type (Bomb, SecureArea, Hostage). `match_type` is

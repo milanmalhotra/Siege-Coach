@@ -457,3 +457,24 @@ ALTER TABLE ranks ADD COLUMN IF NOT EXISTS tier_id SMALLINT REFERENCES rank_tier
 -- worthwhile for all 19 enum-like columns at once, so skillrank is now skillrank_id SMALLINT with
 -- a conventional surrogate FK declared on round_performance_data above. ADR-0012's "the id swap
 -- is deferred to #170" consequence is discharged; see ADR-0013.
+
+-- Rank-at-match-time enrichment (design: 2026-08-03, ADR-0014). One row per (match, player) --
+-- rank is a fact about a specific match, not a mutable property of a player, so this is a
+-- separate table rather than a column on replay_operator_round_stats (which is per-ROUND, not
+-- per-match -- storing it there would duplicate the same value across every round). NULL means
+-- "not yet resolved" (never attempted, or a resolution attempt that couldn't find a matching
+-- history snapshot) -- see rank_resolved_at. Once rank_resolved_at is set, the row is immutable
+-- history: a later enrichment pass must never overwrite it (enforced by the upsert's WHERE
+-- clause in rank_enrichment.py, not by a DB constraint).
+CREATE TABLE IF NOT EXISTS replay_player_ranks (
+    id                      BIGSERIAL PRIMARY KEY,
+    match_id                TEXT NOT NULL REFERENCES replay_matches(match_id) ON DELETE CASCADE,
+    username                TEXT NOT NULL,
+    rank_name_at_match      TEXT,
+    rank_points_at_match    INTEGER,
+    rank_color_at_match     TEXT,
+    rank_resolved_at        TIMESTAMPTZ,
+    UNIQUE (match_id, username)
+);
+CREATE INDEX IF NOT EXISTS idx_rpr_match_id ON replay_player_ranks(match_id);
+CREATE INDEX IF NOT EXISTS idx_rpr_username_lower ON replay_player_ranks(LOWER(username));

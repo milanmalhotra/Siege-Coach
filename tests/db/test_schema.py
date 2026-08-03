@@ -194,3 +194,20 @@ def test_agent_role_can_read_the_view_but_not_the_physical_table():
             conn.rollback()
     finally:
         conn.close()
+
+
+# --- rank-at-match-time enrichment (ADR-0014) --------------------------------------------------
+
+def test_replay_player_ranks_table_exists():
+    assert _column_exists("replay_player_ranks", "rank_points_at_match")
+    assert _column_exists("replay_player_ranks", "rank_resolved_at")
+
+
+def test_replay_player_ranks_has_unique_match_username_constraint():
+    assert _scalar(
+        """
+        SELECT 1 FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+        WHERE t.relname = 'replay_player_ranks' AND c.contype = 'u'
+        """
+    ) == 1
