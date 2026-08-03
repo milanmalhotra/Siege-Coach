@@ -2,11 +2,11 @@ import { useState } from 'react'
 
 const KILL_FEED_ICONS = { kill: '×', plant: '▲', defuse: '▼', death: '·' }
 
-function Scoreboard({ label, columns, rows, icons }) {
-  // Derived from `columns`, not hardcoded -- SCOREBOARD_COLUMNS in descriptors.js happens to
-  // put OPERATOR at index 1 today, but deriving it means a future column reorder (e.g. issue
-  // #179 adding a rank column) can't silently misalign the icon with the wrong cell.
+function Scoreboard({ label, columns, rows, icons, rankIcons }) {
+  // Derived from `columns`, not hardcoded -- see the OPERATOR comment below; the same reasoning
+  // applies to PLAYER now that issue #179's rank column has landed.
   const operatorColumn = columns.indexOf('OPERATOR')
+  const playerColumn = columns.indexOf('PLAYER')
 
   return (
     <div className="round-side">
@@ -30,6 +30,11 @@ function Scoreboard({ label, columns, rows, icons }) {
                     {j === operatorColumn && icons?.[i] ? (
                       <span className="table-cell-icon">
                         <img className="table-icon" src={icons[i]} alt="" />
+                        {cell}
+                      </span>
+                    ) : j === playerColumn && rankIcons?.[i] ? (
+                      <span className="table-cell-icon">
+                        <img className="table-icon" src={rankIcons[i]} alt="" />
                         {cell}
                       </span>
                     ) : cell}
@@ -66,8 +71,10 @@ export default function RoundTabs({ card }) {
         ))}
       </div>
 
-      <Scoreboard label="ATTACK" columns={card.columns} rows={round.attack} icons={round.attackIcons} />
-      <Scoreboard label="DEFENSE" columns={card.columns} rows={round.defense} icons={round.defenseIcons} />
+      <Scoreboard label="ATTACK" columns={card.columns} rows={round.attack}
+                  icons={round.attackIcons} rankIcons={round.attackRankIcons} />
+      <Scoreboard label="DEFENSE" columns={card.columns} rows={round.defense}
+                  icons={round.defenseIcons} rankIcons={round.defenseRankIcons} />
 
       {round.killFeed.length > 0 && (
         <div className="round-side">

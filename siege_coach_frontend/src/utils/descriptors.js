@@ -1,5 +1,5 @@
 // src/descriptors.js
-import { rankTierAndIcon } from './rankIcons.js'
+import { rankTierAndIcon, RANKED_3_0_SEASON_ID } from './rankIcons.js'
 import { operatorIconUrl } from './operatorIcons.js'
 import { fmtNumber, kdRatio, prettyLabel, fmtClock } from './vizFormat.js'
 
@@ -283,6 +283,22 @@ function matchDetailCards(question, result) {
       defense: (r.defense ?? []).map(scoreboardRow),
       attackIcons: (r.attack ?? []).map((p) => operatorIconUrl(p.operator)),
       defenseIcons: (r.defense ?? []).map((p) => operatorIconUrl(p.operator)),
+      // rank_points_at_match is only ever resolved from r6data's live rolling rank-history
+      // window (~14 days deep, ADR-0014), which can never predate Ranked 3.0 -- always new-era.
+      // Guarded on != null deliberately: rankTierAndIcon(null, ...) returns the Unranked badge
+      // (correct for season-stats' "0 RP = no rank yet" semantic), but here null means "no
+      // match-time data available", which must render no icon at all, not a wrong claim that
+      // this player is genuinely Unranked.
+      attackRankIcons: (r.attack ?? []).map((p) => (
+        p.rank_points_at_match != null
+          ? rankTierAndIcon(p.rank_points_at_match, RANKED_3_0_SEASON_ID).iconUrl
+          : null
+      )),
+      defenseRankIcons: (r.defense ?? []).map((p) => (
+        p.rank_points_at_match != null
+          ? rankTierAndIcon(p.rank_points_at_match, RANKED_3_0_SEASON_ID).iconUrl
+          : null
+      )),
       killFeed: (r.kill_feed ?? []).map((e) => ({
         type: e.type,
         text: e.text,

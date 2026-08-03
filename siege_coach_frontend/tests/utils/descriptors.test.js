@@ -271,7 +271,7 @@ const ROUND_TABS_RESULT = {
         attack: [
           { username: 'GreasyJam', operator: 'Ace', kills: 2, deaths: 1, headshot_pct: 50,
             shot_accuracy_pct: 28.4, shots_fired: 74, shots_hit: 21, primary_weapon: 'R4-C',
-            is_clutch: false },
+            is_clutch: false, rank_points_at_match: 3100 },
           { username: 'Teammate', operator: 'Thermite', kills: 4, deaths: 0, headshot_pct: 100,
             shot_accuracy_pct: 60, shots_fired: 10, shots_hit: 6, primary_weapon: '556XI',
             is_clutch: false },
@@ -330,6 +330,16 @@ describe('matchDetailCards round-tabs', () => {
     expect(tabs.rounds[0].attackIcons[1]).toMatch(/thermite\.svg/)
     expect(tabs.rounds[0].defenseIcons).toHaveLength(tabs.rounds[0].defense.length)
     expect(tabs.rounds[0].defenseIcons[0]).toMatch(/bandit\.svg/)
+  })
+
+  it('carries a parallel rank-icon array per side, aligned with the row order', () => {
+    const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
+    const tabs = cards.find((c) => c.kind === 'round-tabs')
+    expect(tabs.columns[0]).toBe('PLAYER') // RoundTabs.jsx derives its rank-icon column from this
+    expect(tabs.rounds[0].attackRankIcons).toHaveLength(tabs.rounds[0].attack.length)
+    expect(tabs.rounds[0].attackRankIcons[0]).toMatch(/ranked_icons_new\/platinum-4\.png/)
+    expect(tabs.rounds[0].attackRankIcons[1]).toBeNull() // no rank_points_at_match -> no icon,
+    // NEVER the Unranked badge -- see the Global Constraints note on this exact distinction.
   })
 
   it('keeps an empty side empty rather than inventing rows', () => {

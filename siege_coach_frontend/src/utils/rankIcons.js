@@ -6,7 +6,7 @@ import { preloadImages } from './preloadImages.js'
 // 0-indexed season_id, per _season_chronological_lookup() in the backend's live_stats.py).
 // Ranked 3.0 launched this season; ranked_icons_new is the correct badge set from here on,
 // ranked_icons_old for anything before it (issue #152).
-const RANKED_3_0_SEASON_ID = 42
+export const RANKED_3_0_SEASON_ID = 42
 
 function globToBasenameMap(glob) {
   const map = {}
