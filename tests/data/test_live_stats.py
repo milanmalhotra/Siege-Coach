@@ -409,3 +409,37 @@ def test_normalize_and_enrich_does_not_touch_other_stat_types():
     raw = {"level": 50, "xp": 100, "profiles": []}
     rows = live_stats._normalize_and_enrich("account_info", raw)
     assert "season_name" not in rows[0]
+
+
+def test_normalize_live_rows_rank_history_parses_snapshot_tuples():
+    raw_json = {
+        "data": {
+            "history": {
+                "data": [
+                    ["2026-08-01T00:00:00.000+00:00",
+                     {"value": 3000, "metadata": {"rank": "GOLD III", "color": "#c9a227"}}],
+                    ["2026-08-03T00:00:00.000+00:00",
+                     {"value": 3150, "metadata": {"rank": "GOLD II", "color": "#c9a227"}}],
+                ]
+            }
+        }
+    }
+    rows = live_stats.normalize_live_rows("rank_history", raw_json)
+    assert rows == [
+        {"timestamp": "2026-08-01T00:00:00.000+00:00", "rank_points": 3000,
+         "rank_name": "GOLD III", "rank_color": "#c9a227"},
+        {"timestamp": "2026-08-03T00:00:00.000+00:00", "rank_points": 3150,
+         "rank_name": "GOLD II", "rank_color": "#c9a227"},
+    ]
+
+
+def test_normalize_live_rows_rank_history_handles_missing_history():
+    assert live_stats.normalize_live_rows("rank_history", {"data": {}}) == []
+
+
+def test_fetchers_has_rank_history_entry(monkeypatch):
+    calls = []
+    monkeypatch.setattr(live_stats.live_client, "fetch_rank_points_history",
+                         lambda u, p: calls.append((u, p)) or {"data": {}})
+    live_stats.FETCHERS["rank_history"]("Xquiset", "uplay")
+    assert calls == [("Xquiset", "uplay")]

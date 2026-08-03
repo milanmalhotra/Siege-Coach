@@ -40,6 +40,7 @@ FETCHERS = {
     # Issue #154: same raw payload as season_history (the all-time rollup lives in the same
     # response, in the segments season_history discards), normalized separately below.
     "career_stats": lambda u, p: live_client.fetch_seasons_stats(u, p),
+    "rank_history": lambda u, p: live_client.fetch_rank_points_history(u, p),
 }
 
 # The all-time rollup's own sessionType spelling differs from every per-season segment's
@@ -229,6 +230,22 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
                 "kd_ratio": stats.get("kdRatio", {}).get("value"),
                 "matches_played": stats.get("matchesPlayed", {}).get("value"),
                 "scope": "career",
+            })
+        return rows
+
+    if stat_type == "rank_history":
+        entries = raw_json.get("data", {}).get("history", {}).get("data", [])
+        rows = []
+        for entry in entries:
+            if not isinstance(entry, list) or len(entry) != 2:
+                continue
+            timestamp, payload = entry
+            metadata = payload.get("metadata", {}) if isinstance(payload, dict) else {}
+            rows.append({
+                "timestamp": timestamp,
+                "rank_points": payload.get("value") if isinstance(payload, dict) else None,
+                "rank_name": metadata.get("rank"),
+                "rank_color": metadata.get("color"),
             })
         return rows
 
