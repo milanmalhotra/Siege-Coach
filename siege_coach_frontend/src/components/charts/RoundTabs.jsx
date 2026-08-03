@@ -2,9 +2,23 @@ import { useState } from 'react'
 
 const KILL_FEED_ICONS = { kill: '×', plant: '▲', defuse: '▼', death: '·' }
 
-function Scoreboard({ label, columns, rows, icons, rankIcons }) {
-  // Derived from `columns`, not hardcoded -- see the OPERATOR comment below; the same reasoning
-  // applies to PLAYER now that issue #179's rank column has landed.
+function IconCell({ src, label, children }) {
+  if (!src) return children
+  return (
+    <span className="table-cell-icon">
+      <img className="table-icon" src={src} alt={label ?? ''} title={label} />
+      {children}
+    </span>
+  )
+}
+
+function Scoreboard({ label, columns, rows, icons, rankIcons, rankLabels }) {
+  // Columns are matched by name (columns.indexOf(...)), not a hardcoded position -- a future
+  // reorder of SCOREBOARD_COLUMNS in descriptors.js must not silently misalign an icon with the
+  // wrong cell. OPERATOR carries the operator icon (decorative -- the operator name is the
+  // adjacent text). PLAYER carries the rank-at-match icon (NOT decorative -- unlike the
+  // operator case, the adjacent text is the username, not the rank, so IconCell's alt/title
+  // is the only place the rank tier is exposed to a screen reader or a hover).
   const operatorColumn = columns.indexOf('OPERATOR')
   const playerColumn = columns.indexOf('PLAYER')
 
@@ -27,16 +41,10 @@ function Scoreboard({ label, columns, rows, icons, rankIcons }) {
               <tr key={i}>
                 {row.map((cell, j) => (
                   <td key={j}>
-                    {j === operatorColumn && icons?.[i] ? (
-                      <span className="table-cell-icon">
-                        <img className="table-icon" src={icons[i]} alt="" />
-                        {cell}
-                      </span>
-                    ) : j === playerColumn && rankIcons?.[i] ? (
-                      <span className="table-cell-icon">
-                        <img className="table-icon" src={rankIcons[i]} alt="" />
-                        {cell}
-                      </span>
+                    {j === operatorColumn ? (
+                      <IconCell src={icons?.[i]} label={null}>{cell}</IconCell>
+                    ) : j === playerColumn ? (
+                      <IconCell src={rankIcons?.[i]} label={rankLabels?.[i]}>{cell}</IconCell>
                     ) : cell}
                   </td>
                 ))}
@@ -72,9 +80,11 @@ export default function RoundTabs({ card }) {
       </div>
 
       <Scoreboard label="ATTACK" columns={card.columns} rows={round.attack}
-                  icons={round.attackIcons} rankIcons={round.attackRankIcons} />
+                  icons={round.attackIcons} rankIcons={round.attackRankIcons}
+                  rankLabels={round.attackRankLabels} />
       <Scoreboard label="DEFENSE" columns={card.columns} rows={round.defense}
-                  icons={round.defenseIcons} rankIcons={round.defenseRankIcons} />
+                  icons={round.defenseIcons} rankIcons={round.defenseRankIcons}
+                  rankLabels={round.defenseRankLabels} />
 
       {round.killFeed.length > 0 && (
         <div className="round-side">

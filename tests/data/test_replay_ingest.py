@@ -2113,6 +2113,27 @@ def test_get_match_detail_rank_points_at_match_is_none_when_unresolved(match_det
     assert player["rank_points_at_match"] is None
 
 
+def test_get_match_detail_rank_points_at_match_is_none_for_existing_unresolved_row(match_detail_fixture):
+    # Covers the state enrich_ranks() actually writes most often in production: a
+    # replay_player_ranks row that EXISTS (an attempt was made) but with rank_points_at_match
+    # and rank_resolved_at both NULL (the attempt didn't resolve), as opposed to the "no row at
+    # all" case the sibling test above covers.
+    cur = match_detail_fixture.cursor()
+    cur.execute(
+        "INSERT INTO replay_player_ranks (match_id, username, rank_resolved_at) "
+        "VALUES (%s, %s, NULL)",
+        (MATCH_DETAIL_ID, MATCH_DETAIL_USERNAME),
+    )
+    match_detail_fixture.commit()
+    try:
+        detail = replay_ingest.get_match_detail(MATCH_DETAIL_USERNAME, MATCH_DETAIL_ID)
+        player = detail["rounds"][0]["attack"][0]
+        assert player["rank_points_at_match"] is None
+    finally:
+        cur.execute("DELETE FROM replay_player_ranks WHERE match_id = %s", (MATCH_DETAIL_ID,))
+        match_detail_fixture.commit()
+
+
 def test_get_match_detail_defaults_to_most_recent_match(match_detail_fixture):
     detail = replay_ingest.get_match_detail(MATCH_DETAIL_USERNAME)
     assert detail["match_id"] == MATCH_DETAIL_ID

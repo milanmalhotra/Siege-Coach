@@ -141,6 +141,30 @@ def test_asked_player_rounds_does_not_mutate_the_detail_payload():
     assert DETAIL_FIXTURE["rounds"][0]["round_number"] == 0
 
 
+def test_asked_player_rounds_strips_rank_points_at_match():
+    # rank_points_at_match is the rank AFTER the match's result was applied (db/schema.sql),
+    # not the rank the player carried in -- ambiguous enough that it risks a factually
+    # backwards claim in narration prose ("you went in at Platinum 4"). Only the frontend
+    # scoreboard icon needs this field; it must never reach the narration prompt.
+    detail = {
+        "map": "Bank", "mode": "QuickMatchBomb", "blue_score": 5, "orange_score": 2,
+        "rounds": [
+            {
+                "round_number": 0,
+                "attack": [
+                    {"username": "GreasyJam", "operator": "Ash", "kills": 1, "deaths": 0,
+                     "rank_points_at_match": 3100},
+                ],
+                "defense": [],
+                "kill_feed": [],
+            },
+        ],
+    }
+    rounds = match_detail._asked_player_rounds(detail, "GreasyJam")
+    assert len(rounds) == 1
+    assert "rank_points_at_match" not in rounds[0]
+
+
 def test_explain_match_detail_returns_none_on_explanation_failure():
     with patch.object(match_detail, "run_explanation_model", return_value=None):
         result = match_detail._explain_match_detail("How did I do?", DETAIL_FIXTURE, "GreasyJam")

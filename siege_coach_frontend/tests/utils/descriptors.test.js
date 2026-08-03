@@ -340,6 +340,24 @@ describe('matchDetailCards round-tabs', () => {
     expect(tabs.rounds[0].attackRankIcons[0]).toMatch(/ranked_icons_new\/platinum-4\.png/)
     expect(tabs.rounds[0].attackRankIcons[1]).toBeNull() // no rank_points_at_match -> no icon,
     // NEVER the Unranked badge -- see the Global Constraints note on this exact distinction.
+    expect(tabs.rounds[0].attackRankLabels[0]).toBe('Platinum 4 (rank after this match)')
+    expect(tabs.rounds[0].attackRankLabels[1]).toBeNull()
+  })
+
+  it('renders the Unranked badge for a real 0 rank_points_at_match, not a missing-data null', () => {
+    const result = {
+      ...ROUND_TABS_RESULT,
+      match_detail: {
+        ...ROUND_TABS_RESULT.match_detail,
+        rounds: [{
+          ...ROUND_TABS_RESULT.match_detail.rounds[0],
+          attack: [{ ...ROUND_TABS_RESULT.match_detail.rounds[0].attack[0], rank_points_at_match: 0 }],
+        }],
+      },
+    }
+    const cards = structuredCards('how did my last match go?', result)
+    const tabs = cards.find((c) => c.kind === 'round-tabs')
+    expect(tabs.rounds[0].attackRankIcons[0]).toMatch(/unranked\.png/)
   })
 
   it('keeps an empty side empty rather than inventing rows', () => {
@@ -347,6 +365,8 @@ describe('matchDetailCards round-tabs', () => {
     const tabs = cards.find((c) => c.kind === 'round-tabs')
     expect(tabs.rounds[1].defense).toEqual([])
     expect(tabs.rounds[1].defenseIcons).toEqual([])
+    expect(tabs.rounds[1].defenseRankIcons).toEqual([])
+    expect(tabs.rounds[1].defenseRankLabels).toEqual([])
     expect(tabs.rounds[1].killFeed).toEqual([])
   })
 

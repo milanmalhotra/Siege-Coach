@@ -288,7 +288,8 @@ function matchDetailCards(question, result) {
       // Guarded on != null deliberately: rankTierAndIcon(null, ...) returns the Unranked badge
       // (correct for season-stats' "0 RP = no rank yet" semantic), but here null means "no
       // match-time data available", which must render no icon at all, not a wrong claim that
-      // this player is genuinely Unranked.
+      // this player is genuinely Unranked. A real 0 (0 != null) correctly still shows the
+      // Unranked badge -- that IS the "genuinely no rank" case (issue #178), not a data gap.
       attackRankIcons: (r.attack ?? []).map((p) => (
         p.rank_points_at_match != null
           ? rankTierAndIcon(p.rank_points_at_match, RANKED_3_0_SEASON_ID).iconUrl
@@ -297,6 +298,21 @@ function matchDetailCards(question, result) {
       defenseRankIcons: (r.defense ?? []).map((p) => (
         p.rank_points_at_match != null
           ? rankTierAndIcon(p.rank_points_at_match, RANKED_3_0_SEASON_ID).iconUrl
+          : null
+      )),
+      // Carries the accessible label the icon alone doesn't provide -- unlike the operator
+      // icon (which sits beside the operator's own name), this icon sits beside the PLAYER's
+      // username, so the rank tier has no adjacent text fallback. The "rank after this match"
+      // qualifier mirrors ADR-0014/schema.sql's own documented caveat: this is the rank the
+      // player ended up at once the match's result was applied, not the rank they carried in.
+      attackRankLabels: (r.attack ?? []).map((p) => (
+        p.rank_points_at_match != null
+          ? `${rankTierAndIcon(p.rank_points_at_match, RANKED_3_0_SEASON_ID).text} (rank after this match)`
+          : null
+      )),
+      defenseRankLabels: (r.defense ?? []).map((p) => (
+        p.rank_points_at_match != null
+          ? `${rankTierAndIcon(p.rank_points_at_match, RANKED_3_0_SEASON_ID).text} (rank after this match)`
           : null
       )),
       killFeed: (r.kill_feed ?? []).map((e) => ({

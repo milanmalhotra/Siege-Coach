@@ -50,6 +50,12 @@ def _asked_player_rounds(detail: dict, username: str) -> list:
                     entry = {**row, "round": (rnd.get("round_number") or 0) + 1,
                              "side": side_label}
                     entry.pop("round_number", None)
+                    # rank_points_at_match is the rank AFTER this match's result was applied
+                    # (db/schema.sql), not the rank the player carried in -- ambiguous enough in
+                    # narration prose that it risks a factually backwards claim ("you went in at
+                    # Platinum 4"), and this path isn't covered by eval/run_narration_eval.py.
+                    # Only the frontend scoreboard icon needs this field; strip it here.
+                    entry.pop("rank_points_at_match", None)
                     player_rounds.append(entry)
     return player_rounds
 
