@@ -480,3 +480,14 @@ CREATE TABLE IF NOT EXISTS replay_player_ranks (
 );
 CREATE INDEX IF NOT EXISTS idx_rpr_match_id ON replay_player_ranks(match_id);
 CREATE INDEX IF NOT EXISTS idx_rpr_username_lower ON replay_player_ranks(LOWER(username));
+
+-- Rank enrichment quota hardening (issues #185, #186). Tracks per-player fetch failures so a
+-- player who will never resolve (wrong platform, private profile, deleted account) isn't
+-- re-fetched from r6data on every single sweep -- see enrich_ranks()'s use of this table in
+-- siege_coach_backend/data/rank_enrichment.py. A row's absence means "no known recent failure",
+-- not "definitely resolvable" -- a fresh player who has simply never been attempted also has no
+-- row here.
+CREATE TABLE IF NOT EXISTS rank_lookup_failures (
+    username    TEXT PRIMARY KEY,
+    failed_at   TIMESTAMPTZ NOT NULL
+);

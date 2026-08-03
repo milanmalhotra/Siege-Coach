@@ -12,6 +12,7 @@ left a NULL row, all with the same query.
 """
 
 import logging
+import os
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
@@ -25,6 +26,18 @@ logger = logging.getLogger(__name__)
 # 2026-08-03) -- not a permanent archive. A match older than this can never resolve; that's an
 # expected outcome (see find_unresolved_candidates), not something to retry indefinitely.
 RANK_HISTORY_WINDOW_DAYS = 14
+
+# Issue #185: a player who never resolves (wrong platform, private profile, deleted account)
+# would otherwise be re-fetched from r6data on every single sweep for the full 14-day window
+# their matches stay in the candidate set. Back off for this long after a failed fetch.
+FAILURE_BACKOFF_HOURS = int(os.getenv("RANK_ENRICHMENT_BACKOFF_HOURS", "24"))
+
+# Issue #186: bounds how many real r6data calls one enrich_ranks() call will make, so a
+# background sweep can never block the CLI for long or drain the shared rate-limit budget out
+# from under a foreground live query. Players beyond the cap are simply left unresolved this
+# sweep -- find_unresolved_candidates() naturally re-offers them next time, whether that's the
+# next app launch or a scripts/backfill_replay_ranks.py run.
+MAX_CALLS_PER_SWEEP = int(os.getenv("RANK_ENRICHMENT_MAX_CALLS_PER_SWEEP", "10"))
 
 
 def _parse_timestamp(ts: str) -> datetime:
@@ -101,6 +114,29 @@ def find_unresolved_candidates(cur, match_ids: Optional[List[str]] = None) -> Li
     ]
 
 
+def _recent_failure_usernames(cur, usernames: List[str]) -> set:
+    if not usernames:
+        return set()
+    cur.execute(
+        "SELECT username FROM rank_lookup_failures WHERE username = ANY(%s) "
+        "AND failed_at > now() - make_interval(hours => %s)",
+        (usernames, FAILURE_BACKOFF_HOURS),
+    )
+    return {row[0] for row in cur.fetchall()}
+
+
+def _record_failure(cur, username: str) -> None:
+    cur.execute(
+        "INSERT INTO rank_lookup_failures (username, failed_at) VALUES (%s, now()) "
+        "ON CONFLICT (username) DO UPDATE SET failed_at = EXCLUDED.failed_at",
+        (username,),
+    )
+
+
+def _clear_failure(cur, username: str) -> None:
+    cur.execute("DELETE FROM rank_lookup_failures WHERE username = %s", (username,))
+
+
 def _upsert_rank(cur, match_id: str, username: str, entry: Optional[Dict],
                   resolved_at: Optional[datetime]) -> None:
     """
@@ -151,10 +187,20 @@ def enrich_ranks(match_ids: Optional[List[str]] = None) -> Dict[str, int]:
             return {"resolved": 0, "unresolved": 0}
 
         unique_players = sorted({c["username"] for c in candidates})
-        histories = {
-            username: live_stats.get_live_stats(username, DEFAULT_LIVE_PLATFORM, "rank_history")["rows"]
-            for username in unique_players
-        }
+        recent_failures = _recent_failure_usernames(cur, unique_players)
+
+        histories = {username: [] for username in unique_players}
+        calls_made = 0
+        for username in unique_players:
+            if username in recent_failures or calls_made >= MAX_CALLS_PER_SWEEP:
+                continue
+            result = live_stats.get_live_stats(username, DEFAULT_LIVE_PLATFORM, "rank_history")
+            calls_made += 1
+            histories[username] = result["rows"]
+            if result["error"] or not result["rows"]:
+                _record_failure(cur, username)
+            else:
+                _clear_failure(cur, username)
 
         now = datetime.now(timezone.utc)
         resolved = 0

@@ -359,3 +359,173 @@ def test_enrich_ranks_returns_zero_zero_when_nothing_to_do(db_conn):
         assert summary == {"resolved": 0, "unresolved": 0}
     finally:
         _cleanup(db_conn)
+
+
+# --- rank enrichment quota hardening (issues #185, #186) -----------------------------------------
+
+def _cleanup_failures(conn, usernames):
+    cur = conn.cursor()
+    cur.execute("DELETE FROM rank_lookup_failures WHERE username = ANY(%s)", (list(usernames),))
+    conn.commit()
+
+
+def test_recent_failure_usernames_excludes_players_within_backoff_window(db_conn):
+    _cleanup_failures(db_conn, ["alice"])
+    cur = db_conn.cursor()
+    cur.execute(
+        "INSERT INTO rank_lookup_failures (username, failed_at) VALUES ('alice', now())"
+    )
+    db_conn.commit()
+    try:
+        recent = rank_enrichment._recent_failure_usernames(cur, ["alice", "bob"])
+        assert recent == {"alice"}
+    finally:
+        _cleanup_failures(db_conn, ["alice"])
+
+
+def test_recent_failure_usernames_excludes_players_past_backoff_window(db_conn):
+    _cleanup_failures(db_conn, ["alice"])
+    cur = db_conn.cursor()
+    cur.execute(
+        "INSERT INTO rank_lookup_failures (username, failed_at) "
+        "VALUES ('alice', now() - interval '48 hours')"
+    )
+    db_conn.commit()
+    try:
+        recent = rank_enrichment._recent_failure_usernames(cur, ["alice"])
+        assert recent == set()
+    finally:
+        _cleanup_failures(db_conn, ["alice"])
+
+
+def test_recent_failure_usernames_handles_empty_input(db_conn):
+    cur = db_conn.cursor()
+    assert rank_enrichment._recent_failure_usernames(cur, []) == set()
+
+
+def test_enrich_ranks_skips_fetch_for_recently_failed_player(db_conn, monkeypatch):
+    _cleanup(db_conn)
+    _cleanup_failures(db_conn, ["alice"])
+    _seed_match(db_conn, usernames=("alice",))
+    cur = db_conn.cursor()
+    cur.execute(
+        "INSERT INTO rank_lookup_failures (username, failed_at) VALUES ('alice', now())"
+    )
+    db_conn.commit()
+
+    def fail_if_called(*a, **kw):
+        raise AssertionError("get_live_stats should not be called -- alice failed recently")
+
+    monkeypatch.setattr(rank_enrichment.live_stats, "get_live_stats", fail_if_called)
+    try:
+        summary = rank_enrichment.enrich_ranks(match_ids=[TEST_MATCH_ID])
+        assert summary == {"resolved": 0, "unresolved": 1}
+    finally:
+        _cleanup(db_conn)
+        _cleanup_failures(db_conn, ["alice"])
+
+
+def test_enrich_ranks_records_failure_on_empty_rows(db_conn, monkeypatch):
+    _cleanup(db_conn)
+    _cleanup_failures(db_conn, ["alice"])
+    _seed_match(db_conn, usernames=("alice",))
+
+    monkeypatch.setattr(
+        rank_enrichment.live_stats, "get_live_stats",
+        lambda u, p, s: {"rows": [], "error": None, "warning": None},
+    )
+    try:
+        rank_enrichment.enrich_ranks(match_ids=[TEST_MATCH_ID])
+        cur = db_conn.cursor()
+        cur.execute("SELECT failed_at FROM rank_lookup_failures WHERE username = 'alice'")
+        assert cur.fetchone() is not None
+    finally:
+        _cleanup(db_conn)
+        _cleanup_failures(db_conn, ["alice"])
+
+
+def test_enrich_ranks_records_failure_on_error(db_conn, monkeypatch):
+    _cleanup(db_conn)
+    _cleanup_failures(db_conn, ["alice"])
+    _seed_match(db_conn, usernames=("alice",))
+
+    monkeypatch.setattr(
+        rank_enrichment.live_stats, "get_live_stats",
+        lambda u, p, s: {"rows": [], "error": "player not found", "warning": None},
+    )
+    try:
+        rank_enrichment.enrich_ranks(match_ids=[TEST_MATCH_ID])
+        cur = db_conn.cursor()
+        cur.execute("SELECT failed_at FROM rank_lookup_failures WHERE username = 'alice'")
+        assert cur.fetchone() is not None
+    finally:
+        _cleanup(db_conn)
+        _cleanup_failures(db_conn, ["alice"])
+
+
+def test_enrich_ranks_clears_failure_on_success(db_conn, monkeypatch):
+    _cleanup(db_conn)
+    _cleanup_failures(db_conn, ["alice"])
+    _seed_match(db_conn, played_at="2026-08-01T00:00:00Z", usernames=("alice",))
+    cur = db_conn.cursor()
+    cur.execute(
+        "INSERT INTO rank_lookup_failures (username, failed_at) "
+        "VALUES ('alice', now() - interval '48 hours')"
+    )
+    db_conn.commit()
+
+    monkeypatch.setattr(
+        rank_enrichment.live_stats, "get_live_stats",
+        lambda u, p, s: {"rows": [{"timestamp": "2026-08-01T06:00:00+00:00",
+                                    "rank_points": 3100, "rank_name": "Gold II",
+                                    "rank_color": "#abc"}], "error": None, "warning": None},
+    )
+    try:
+        rank_enrichment.enrich_ranks(match_ids=[TEST_MATCH_ID])
+        cur.execute("SELECT failed_at FROM rank_lookup_failures WHERE username = 'alice'")
+        assert cur.fetchone() is None
+    finally:
+        _cleanup(db_conn)
+        _cleanup_failures(db_conn, ["alice"])
+
+
+def test_enrich_ranks_respects_max_calls_per_sweep(db_conn, monkeypatch):
+    _cleanup(db_conn)
+    second_match_id = TEST_MATCH_ID + "-cap"
+    _cleanup_failures(db_conn, ["alice", "bob"])
+    cur = db_conn.cursor()
+    cur.execute(
+        "INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count, source) "
+        "VALUES (%s, '2026-08-01T00:00:00Z', 'Border', 'Bomb', 1, 'rec-parser')",
+        (second_match_id,),
+    )
+    cur.execute(
+        "INSERT INTO replay_operator_round_stats "
+        "(match_id, round_number, username, kills, deaths) VALUES (%s, 1, 'alice', 0, 0)",
+        (second_match_id,),
+    )
+    cur.execute(
+        "INSERT INTO replay_operator_round_stats "
+        "(match_id, round_number, username, kills, deaths) VALUES (%s, 1, 'bob', 0, 0)",
+        (second_match_id,),
+    )
+    db_conn.commit()
+
+    monkeypatch.setattr(rank_enrichment, "MAX_CALLS_PER_SWEEP", 1)
+    calls = []
+
+    def fake_get_live_stats(username, platform, stat_type):
+        calls.append(username)
+        return {"rows": [], "error": None, "warning": None}
+
+    monkeypatch.setattr(rank_enrichment.live_stats, "get_live_stats", fake_get_live_stats)
+    try:
+        summary = rank_enrichment.enrich_ranks(match_ids=[second_match_id])
+        assert len(calls) == 1
+        assert summary == {"resolved": 0, "unresolved": 2}
+    finally:
+        cur.execute("DELETE FROM replay_player_ranks WHERE match_id = %s", (second_match_id,))
+        cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (second_match_id,))
+        cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (second_match_id,))
+        db_conn.commit()
+        _cleanup_failures(db_conn, ["alice", "bob"])

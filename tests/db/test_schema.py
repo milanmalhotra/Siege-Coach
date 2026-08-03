@@ -211,3 +211,9 @@ def test_replay_player_ranks_has_unique_match_username_constraint():
         WHERE t.relname = 'replay_player_ranks' AND c.contype = 'u'
         """
     ) == 1
+
+
+# --- rank enrichment quota hardening (issues #185, #186) ----------------------------------------
+
+def test_rank_lookup_failures_table_exists():
+    assert _column_exists("rank_lookup_failures", "failed_at")

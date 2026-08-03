@@ -66,6 +66,7 @@ observed ~13-14 days deep, not a permanent archive.
   r6data quota usage against the same shared budget every other live-data feature draws from.
   Batching by unique player per sweep (via the existing cache) is the mitigation; if quota
   becomes binding in practice, revisiting "all players" scope is the first lever, not a bigger
-  plan tier.
+  plan tier. Issues #185 (negative-caching backoff) and #186 (per-sweep call cap) landed shortly
+  after this ADR to bound this cost in practice, rather than leaving it fully open-ended.
 - `r6data_client.py`'s single-caller invariant (`data/live_stats.py` only) is preserved --
   `rank_enrichment.py` never imports it directly.

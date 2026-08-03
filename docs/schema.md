@@ -356,6 +356,11 @@ erDiagram
         timestamptz rank_resolved_at "NULL until resolved; immutable once set"
     }
 
+    rank_lookup_failures {
+        text username PK
+        timestamptz failed_at
+    }
+
     replay_match_player_summary {
         text match_id
         timestamptz played_at
@@ -392,6 +397,12 @@ duplicate the same value across every round of a match). `NULL` means not yet re
 `rank_resolved_at` is set, the row is immutable history that a later enrichment pass must never
 overwrite. It is populated by `siege_coach_backend/data/rank_enrichment.py`, not by
 `replay_ingest.py` directly.
+
+**Quota hardening (issues #185, #186):** `rank_lookup_failures` backs off re-fetching a player
+whose last r6data lookup failed (wrong platform, private profile, deleted account) for
+`RANK_ENRICHMENT_BACKOFF_HOURS` (default 24h), and `enrich_ranks()` caps real r6data calls to
+`RANK_ENRICHMENT_MAX_CALLS_PER_SWEEP` (default 10) per invocation — both read by
+`siege_coach_backend/data/rank_enrichment.py`, neither touches `live_stats.py`'s shared cache.
 
 **`mode` vs. `match_type`:** two distinct r6-rec-parser fields, easy to conflate. `mode` is
 `gamemode.name` — the objective type (Bomb, SecureArea, Hostage). `match_type` is
