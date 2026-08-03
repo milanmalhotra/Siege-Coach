@@ -98,5 +98,15 @@ def fetch_seasons_stats(username: str, platform: str) -> dict:
     return _request({"type": "seasonsStats", "nameOnPlatform": username, "platformType": platform})
 
 
+def fetch_rank_points_history(username: str, platform: str) -> dict:
+    """
+    Per-snapshot rank-points ledger (type=seasonalStats -- distinct from fetch_seasons_stats's
+    type=seasonsStats, a per-season aggregate). Response shape: data.history.data is an array of
+    [isoTimestamp, {value, metadata: {rank, color}, ...}] tuples. Confirmed against r6data's
+    public API docs, 2026-08-03; observed window ~13-14 days deep for a test profile.
+    """
+    return _request({"type": "seasonalStats", "nameOnPlatform": username, "platformType": platform})
+
+
 def fetch_is_banned(username: str, platform: str) -> dict:
     return _request({"type": "isBanned", "nameOnPlatform": username, "platformType": platform})
