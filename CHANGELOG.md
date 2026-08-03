@@ -1,5 +1,21 @@
 # Changelog
 
+## v3.62 — Unranked Badge Fix (Issue #178)
+**vitest full suite green (`npm run test`, 122/122), no regressions. Pure frontend change,
+verified live against the running app via browser automation (Chrome).**
+
+Fixed a bug flagged during v3.61's final whole-branch review: `rankTierAndIcon()`'s
+`rank_points === null` branch was unreachable in practice, since `statsCards()` filters out
+`null` rank rows before a rank card is ever built. Real "no rank yet" data (e.g. a casual-board
+profile) actually reports `rank_points: 0`, not `null` — confirmed against
+`eval/live_fixtures/greasyjam_uplay_stats.json` — so genuinely unranked players saw a fabricated
+`Copper 5` badge instead of "Unranked." `tierFromRankPoints()` and `rankTierAndIcon()` now both
+treat `rank_points === 0` as Unranked, making the `unranked.png` asset (added in #152) reachable
+for the first time. Pre-existing behavior, not a v3.61 regression — `tierFromRankPoints(0) ===
+'Copper 5'` predates #152 and was locked in by an existing test, now corrected.
+
+Part of the 2026-07-28 follow-up to the #134 visualization coverage review.
+
 ## v3.61 — Icon Polish + Scoreboard/Impact-Score Operator Icons (Issue #152 follow-up)
 **vitest full suite green (`npm run test`, 120/120), no regressions. Pure frontend change,
 verified live against the running app via browser automation (Chrome), both themes.**
