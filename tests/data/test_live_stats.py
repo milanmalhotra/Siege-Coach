@@ -437,6 +437,72 @@ def test_normalize_live_rows_rank_history_handles_missing_history():
     assert live_stats.normalize_live_rows("rank_history", {"data": {}}) == []
 
 
+def test_normalize_live_rows_rank_history_skips_non_list_entry():
+    """Finding 3: a bare string in the entries list (instead of a [timestamp, payload] pair)
+    must be skipped, not raise, and must not block valid entries alongside it."""
+    raw_json = {
+        "data": {
+            "history": {
+                "data": [
+                    "not-a-list-entry",
+                    ["2026-08-03T00:00:00.000+00:00",
+                     {"value": 3150, "metadata": {"rank": "GOLD II", "color": "#c9a227"}}],
+                ]
+            }
+        }
+    }
+    rows = live_stats.normalize_live_rows("rank_history", raw_json)
+    assert rows == [
+        {"timestamp": "2026-08-03T00:00:00.000+00:00", "rank_points": 3150,
+         "rank_name": "GOLD II", "rank_color": "#c9a227"},
+    ]
+
+
+def test_normalize_live_rows_rank_history_skips_wrong_length_entry():
+    """Finding 3: an entry with the wrong number of elements (e.g. 3 instead of the expected
+    [timestamp, payload] pair) must be skipped, not raise or misparse."""
+    raw_json = {
+        "data": {
+            "history": {
+                "data": [
+                    ["2026-08-01T00:00:00.000+00:00", {"value": 3000}, "extra-element"],
+                    ["2026-08-03T00:00:00.000+00:00",
+                     {"value": 3150, "metadata": {"rank": "GOLD II", "color": "#c9a227"}}],
+                ]
+            }
+        }
+    }
+    rows = live_stats.normalize_live_rows("rank_history", raw_json)
+    assert rows == [
+        {"timestamp": "2026-08-03T00:00:00.000+00:00", "rank_points": 3150,
+         "rank_name": "GOLD II", "rank_color": "#c9a227"},
+    ]
+
+
+def test_normalize_live_rows_rank_history_skips_non_dict_payload():
+    """Finding 3: an entry whose second element is not a dict (e.g. a bare number) must not
+    raise when the code calls .get() on it -- rank_points/rank_name/rank_color fall back to
+    None/missing rather than crashing."""
+    raw_json = {
+        "data": {
+            "history": {
+                "data": [
+                    ["2026-08-01T00:00:00.000+00:00", 12345],
+                    ["2026-08-03T00:00:00.000+00:00",
+                     {"value": 3150, "metadata": {"rank": "GOLD II", "color": "#c9a227"}}],
+                ]
+            }
+        }
+    }
+    rows = live_stats.normalize_live_rows("rank_history", raw_json)
+    assert rows == [
+        {"timestamp": "2026-08-01T00:00:00.000+00:00", "rank_points": None,
+         "rank_name": None, "rank_color": None},
+        {"timestamp": "2026-08-03T00:00:00.000+00:00", "rank_points": 3150,
+         "rank_name": "GOLD II", "rank_color": "#c9a227"},
+    ]
+
+
 def test_fetchers_has_rank_history_entry(monkeypatch):
     calls = []
     monkeypatch.setattr(live_stats.live_client, "fetch_rank_points_history",

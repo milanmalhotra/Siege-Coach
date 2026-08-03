@@ -26,7 +26,11 @@ observed ~13-14 days deep, not a permanent archive.
   Once `rank_resolved_at` is set, the row is never overwritten by a later pass.
 - Resolution picks the earliest history snapshot at or after the match's `played_at` -- never
   the closest snapshot *before* it, and never a fallback guess when nothing qualifies. A match
-  outside the ~14-day window resolves to nothing, by design, not as an error.
+  outside the ~14-day window resolves to nothing, by design, not as an error. This means the
+  stored value is the rank the player ended up at once the match's result was already applied --
+  the *post-match* rank, not the rank they carried into the match. That is deliberate (a
+  same-or-later snapshot is the closest verifiable data point r6data offers), not an oversight;
+  a future reader should not assume this column holds the pre-match rank.
 - The new r6data endpoint is wired through `live_stats.py`'s *existing* cache/budget pipeline
   (a new `"rank_history"` stat_type) rather than a new ad hoc call path. This is the first
   feature where r6data traffic originates from the ingestion pipeline instead of only from an

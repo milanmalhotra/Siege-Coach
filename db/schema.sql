@@ -465,7 +465,9 @@ ALTER TABLE ranks ADD COLUMN IF NOT EXISTS tier_id SMALLINT REFERENCES rank_tier
 -- "not yet resolved" (never attempted, or a resolution attempt that couldn't find a matching
 -- history snapshot) -- see rank_resolved_at. Once rank_resolved_at is set, the row is immutable
 -- history: a later enrichment pass must never overwrite it (enforced by the upsert's WHERE
--- clause in rank_enrichment.py, not by a DB constraint).
+-- clause in rank_enrichment.py, not by a DB constraint). Resolution picks the earliest r6data
+-- snapshot AT OR AFTER played_at, so rank_points_at_match is the rank the player ended up at
+-- once the match's result was applied -- NOT the rank they carried INTO the match.
 CREATE TABLE IF NOT EXISTS replay_player_ranks (
     id                      BIGSERIAL PRIMARY KEY,
     match_id                TEXT NOT NULL REFERENCES replay_matches(match_id) ON DELETE CASCADE,

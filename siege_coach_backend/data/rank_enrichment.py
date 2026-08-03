@@ -46,8 +46,22 @@ def resolve_rank_at_match(history_rows: List[Dict], played_at: datetime) -> Opti
     for row in history_rows:
         if row.get("timestamp") is None or row.get("rank_points") is None:
             continue
-        ts = _parse_timestamp(row["timestamp"])
-        if ts >= played_at:
+        rank_points = row.get("rank_points")
+        if not isinstance(rank_points, int) or isinstance(rank_points, bool):
+            # A non-numeric (or bool -- JSON true/false is not a valid rank_points) value would
+            # otherwise reach _upsert_rank's SQL and abort the whole enrichment transaction.
+            continue
+        try:
+            # Parsing AND the comparison both live in this try: a naive (offset-less) timestamp
+            # string parses successfully but then raises TypeError when compared against the
+            # tz-aware played_at below -- that failure is just as much "one bad row" as a
+            # ValueError from a malformed string or an AttributeError from a non-string value,
+            # and must not abort the whole sweep either.
+            ts = _parse_timestamp(row["timestamp"])
+            is_candidate = ts >= played_at
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if is_candidate:
             candidates.append((ts, row))
 
     if not candidates:

@@ -59,6 +59,57 @@ def test_resolve_rank_at_match_handles_naive_played_at():
     assert entry["rank_points"] == 3100
 
 
+def test_resolve_rank_at_match_skips_naive_history_timestamp_without_crashing():
+    """Finding 1, crash mode 1: an offset-less timestamp string in r6data's history parses to a
+    naive datetime, which raises TypeError when compared against played_at (always tz-aware).
+    That one row must be skipped, not fatal -- the valid row alongside it still resolves."""
+    history = [
+        _row("2026-08-02T00:00:00", 9999),  # naive -- no +00:00 offset
+        _row("2026-08-03T00:00:00+00:00", 3100),
+    ]
+    played_at = datetime(2026, 8, 1, tzinfo=timezone.utc)
+    entry = rank_enrichment.resolve_rank_at_match(history, played_at)
+    assert entry["rank_points"] == 3100
+
+
+def test_resolve_rank_at_match_skips_malformed_timestamp_string_without_crashing():
+    """Finding 1, crash mode 2: a malformed timestamp string raises ValueError from
+    datetime.fromisoformat. Must be skipped, not fatal."""
+    history = [
+        _row("not-a-real-timestamp", 9999),
+        _row("2026-08-03T00:00:00+00:00", 3100),
+    ]
+    played_at = datetime(2026, 8, 1, tzinfo=timezone.utc)
+    entry = rank_enrichment.resolve_rank_at_match(history, played_at)
+    assert entry["rank_points"] == 3100
+
+
+def test_resolve_rank_at_match_skips_non_string_timestamp_without_crashing():
+    """Finding 1, crash mode 3: a non-string timestamp value (e.g. an int) raises AttributeError
+    from .replace(). Must be skipped, not fatal."""
+    history = [
+        _row(1754000000, 9999),  # int, not str
+        _row("2026-08-03T00:00:00+00:00", 3100),
+    ]
+    played_at = datetime(2026, 8, 1, tzinfo=timezone.utc)
+    entry = rank_enrichment.resolve_rank_at_match(history, played_at)
+    assert entry["rank_points"] == 3100
+
+
+def test_resolve_rank_at_match_skips_non_numeric_rank_points():
+    """Finding 2: a non-numeric rank_points (or a bool, since bool is an int subclass in Python
+    but JSON true/false is not a valid rank_points) would otherwise reach _upsert_rank's SQL and
+    abort the transaction. Must be skipped at the call site instead."""
+    history = [
+        _row("2026-08-02T00:00:00+00:00", "not-a-number"),
+        _row("2026-08-02T12:00:00+00:00", True),
+        _row("2026-08-03T00:00:00+00:00", 3100),
+    ]
+    played_at = datetime(2026, 8, 1, tzinfo=timezone.utc)
+    entry = rank_enrichment.resolve_rank_at_match(history, played_at)
+    assert entry["rank_points"] == 3100
+
+
 TEST_MATCH_ID = "test-fixture-rank-enrichment-do-not-use-elsewhere"
 
 
@@ -137,6 +188,32 @@ def test_find_unresolved_candidates_includes_a_prior_null_attempt(db_conn):
     try:
         candidates = rank_enrichment.find_unresolved_candidates(cur, match_ids=[TEST_MATCH_ID])
         assert [c["username"] for c in candidates] == ["alice"]
+    finally:
+        _cleanup(db_conn)
+
+
+def test_find_unresolved_candidates_deduplicates_multiple_rounds_per_player(db_conn):
+    """Finding 4: a real match has 5-9 rounds per player, so replay_operator_round_stats has
+    multiple rows per (match, username) in production -- exactly why the query uses SELECT
+    DISTINCT. Every existing fixture seeds only one round; this proves a regression that dropped
+    DISTINCT (duplicate candidates, inflated resolved/unresolved counts) would be caught."""
+    _cleanup(db_conn)
+    _seed_match(db_conn, usernames=("alice",))
+    cur = db_conn.cursor()
+    # _seed_match already inserted round_number=1 for alice; add rounds 2 and 3 for the same
+    # match_id/username to simulate a real multi-round match.
+    for round_number in (2, 3):
+        cur.execute(
+            "INSERT INTO replay_operator_round_stats "
+            "(match_id, round_number, username, kills, deaths) VALUES (%s, %s, 'alice', 0, 0)",
+            (TEST_MATCH_ID, round_number),
+        )
+    db_conn.commit()
+    try:
+        candidates = rank_enrichment.find_unresolved_candidates(cur, match_ids=[TEST_MATCH_ID])
+        assert len(candidates) == 1
+        assert candidates[0]["username"] == "alice"
+        assert candidates[0]["match_id"] == TEST_MATCH_ID
     finally:
         _cleanup(db_conn)
 
