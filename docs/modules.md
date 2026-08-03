@@ -42,6 +42,7 @@ flowchart TD
         LSTAT["data/live_stats.py"]
         LBUD["data/live_budget.py"]
         RING["data/replay_ingest.py"]
+        RANKENR["data/rank_enrichment.py"]
     end
     subgraph L5 ["External clients (single doors)"]
         ANTH["clients/anthropic_client.py"]
@@ -87,6 +88,8 @@ flowchart TD
     LBUD --> CONN
     RING --> RECP
     RING --> CONN
+    RING --> RANKENR
+    RANKENR --> LSTAT
 ```
 
 ## 2. Backend modules
@@ -120,7 +123,7 @@ into `{"error": ...}` or empty rows (see ADR-0005).
 | Module | One job | Key functions | Called by |
 |---|---|---|---|
 | `anthropic_client.py` | The only module that talks to the Anthropic API; SDK retry/backoff config lives here | `ask_model()` | every LLM call site (see architecture.md §5) |
-| `r6data_client.py` | Raw HTTP transport to r6data — no caching, no budget knowledge; every call here spends real quota | fetch functions per stat endpoint | `data/live_stats.py` only |
+| `r6data_client.py` | Raw HTTP transport to r6data — no caching, no budget knowledge; every call here spends real quota; now also serves the `rank_history` stat_type | fetch functions per stat endpoint | `data/live_stats.py` only |
 | `rec_parser_client.py` | The only module that imports the sibling r6-rec-parser; lazily imported so the app runs without it installed | `parse_match_local()` | `data/replay_ingest.py` only |
 
 ### `data/` — Postgres access and external-data orchestration
@@ -130,9 +133,10 @@ into `{"error": ...}` or empty rows (see ADR-0005).
 | `connection.py` | Single source of truth for DB connections; `get_agent_conn()` is the locked-down one for LLM SQL (SELECT-only role, 15s timeout, read-only transaction) | `get_conn()`, `get_agent_conn()` | everything that touches Postgres |
 | `schema_context.py` | RAG retrieval of schema chunks for the SQL prompt (Voyage embeddings + pgvector); falls back to `STATIC_SCHEMA_FALLBACK` (derived from `schema_chunks.CHUNKS`) when retrieval fails or returns nothing | `get_schema_context()` | `dispatch.py` |
 | `schema_chunks.py` | The schema-description chunk texts — one source of truth for both the embedded RAG chunks (`scripts/embed_schema.py`) and the static fallback, so the two can't drift (issue #124) | `CHUNKS` | `schema_context.py`, `scripts/embed_schema.py` |
-| `live_stats.py` | Orchestrates a live lookup: cache → budget → API call → cache update → normalize into flat rows. The only module that decides whether a real API call happens | `get_live_stats()` | `agents/live.py`, `agents/evaluation_flow.py`, `server.py` (gamertag validation) |
+| `live_stats.py` | Orchestrates a live lookup: cache → budget → API call → cache update → normalize into flat rows. The only module that decides whether a real API call happens | `get_live_stats()` | `agents/live.py`, `agents/evaluation_flow.py`, `server.py` (gamertag validation), `data/rank_enrichment.py` |
 | `live_budget.py` | r6data rate-limit ledger (40/min, 400/hr, 2500/day — confirmed from response headers); refuses calls near a cap | atomic reserve/release functions | `data/live_stats.py` |
 | `replay_ingest.py` | Everything replay: folder scanning, ingestion (via rec_parser_client), and the deterministic read APIs over ingested data | `sync_replays()`, `sync_replays_with_progress()`, `get_match_history()`, `get_match_detail()`, `get_coaching_signals()` | `server.py`, `cli.py`, the three replay-reading agents |
+| `rank_enrichment.py` | Resolves each match participant's rank at match time from r6data's rank-points history, via `live_stats.py`'s cache/budget pipeline | `enrich_ranks()`, `resolve_rank_at_match()`, `find_unresolved_candidates()` | `data/replay_ingest.py`, `scripts/backfill_replay_ranks.py` |
 
 ### `domain/` and `config/`
 
