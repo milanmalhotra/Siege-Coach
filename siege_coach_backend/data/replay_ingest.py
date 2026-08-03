@@ -1319,7 +1319,8 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
      "rounds": [{"round_number",
                  "attack":  [{"username", "operator", "primary_weapon", "secondary_weapon",
                               "kills", "deaths", "shots_fired", "shots_hit",
-                              "shot_accuracy_pct", "headshots", "headshot_pct", "is_clutch"}, ...],
+                              "shot_accuracy_pct", "headshots", "headshot_pct", "is_clutch",
+                              "rank_points_at_match"}, ...],
                  "defense": [ ...same shape... ],
                  "kill_feed": [{"type", "text", "time_in_seconds"}, ...]}, ...]}
     Every captured player is included, not just `username` -- the side split comes from the
@@ -1366,18 +1367,22 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
 
             cur.execute(
                 """
-                SELECT round_number, username, side, operator, primary_weapon, secondary_weapon,
-                       kills, deaths, shots_fired, shots_hit, shot_accuracy_pct,
-                       headshots, headshot_pct, is_clutch
-                FROM replay_operator_round_stats
-                WHERE match_id = %s
-                ORDER BY round_number, side, LOWER(username)
+                SELECT r.round_number, r.username, r.side, r.operator, r.primary_weapon,
+                       r.secondary_weapon, r.kills, r.deaths, r.shots_fired, r.shots_hit,
+                       r.shot_accuracy_pct, r.headshots, r.headshot_pct, r.is_clutch,
+                       rpr.rank_points_at_match
+                FROM replay_operator_round_stats r
+                LEFT JOIN replay_player_ranks rpr
+                    ON rpr.match_id = r.match_id AND LOWER(rpr.username) = LOWER(r.username)
+                WHERE r.match_id = %s
+                ORDER BY r.round_number, r.side, LOWER(r.username)
                 """,
                 (match_id,),
             )
             player_columns = ["round_number", "username", "side", "operator", "primary_weapon",
                               "secondary_weapon", "kills", "deaths", "shots_fired", "shots_hit",
-                              "shot_accuracy_pct", "headshots", "headshot_pct", "is_clutch"]
+                              "shot_accuracy_pct", "headshots", "headshot_pct", "is_clutch",
+                              "rank_points_at_match"]
             by_round = {}
             for r in cur.fetchall():
                 d = dict(zip(player_columns, r))

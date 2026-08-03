@@ -2090,6 +2090,29 @@ def test_get_match_detail_returns_full_shape(match_detail_fixture):
     ]
 
 
+def test_get_match_detail_includes_rank_points_at_match(match_detail_fixture):
+    cur = match_detail_fixture.cursor()
+    cur.execute(
+        "INSERT INTO replay_player_ranks (match_id, username, rank_points_at_match, "
+        "rank_resolved_at) VALUES (%s, %s, 3100, now())",
+        (MATCH_DETAIL_ID, MATCH_DETAIL_USERNAME),
+    )
+    match_detail_fixture.commit()
+    try:
+        detail = replay_ingest.get_match_detail(MATCH_DETAIL_USERNAME, MATCH_DETAIL_ID)
+        player = detail["rounds"][0]["attack"][0]
+        assert player["rank_points_at_match"] == 3100
+    finally:
+        cur.execute("DELETE FROM replay_player_ranks WHERE match_id = %s", (MATCH_DETAIL_ID,))
+        match_detail_fixture.commit()
+
+
+def test_get_match_detail_rank_points_at_match_is_none_when_unresolved(match_detail_fixture):
+    detail = replay_ingest.get_match_detail(MATCH_DETAIL_USERNAME, MATCH_DETAIL_ID)
+    player = detail["rounds"][0]["attack"][0]
+    assert player["rank_points_at_match"] is None
+
+
 def test_get_match_detail_defaults_to_most_recent_match(match_detail_fixture):
     detail = replay_ingest.get_match_detail(MATCH_DETAIL_USERNAME)
     assert detail["match_id"] == MATCH_DETAIL_ID
