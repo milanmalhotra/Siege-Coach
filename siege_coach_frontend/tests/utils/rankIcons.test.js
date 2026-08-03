@@ -11,6 +11,11 @@ describe('rankTierAndIcon', () => {
     expect(rankTierAndIcon(null, OLD_SEASON).iconUrl).toMatch(/ranked_icons_old\/unranked\.png/)
     expect(rankTierAndIcon(null, NEW_SEASON).iconUrl).toMatch(/ranked_icons_old\/unranked\.png/)
   })
+  it('rank_points: 0 -> Unranked, not Copper 5 (issue #178)', () => {
+    expect(rankTierAndIcon(0, OLD_SEASON)).toMatchObject({ text: 'Unranked' })
+    expect(rankTierAndIcon(0, OLD_SEASON).iconUrl).toMatch(/ranked_icons_old\/unranked\.png/)
+    expect(rankTierAndIcon(0, NEW_SEASON).iconUrl).toMatch(/ranked_icons_old\/unranked\.png/)
+  })
   it('pre-System-Override season: unchanged tier text, old-set icon', () => {
     const result = rankTierAndIcon(3041, OLD_SEASON)
     expect(result.text).toBe('Platinum 5')
