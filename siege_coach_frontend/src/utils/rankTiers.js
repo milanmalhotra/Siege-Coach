@@ -13,7 +13,9 @@ export function tierAndDivision(rankPoints) {
 }
 
 export function tierFromRankPoints(rankPoints) {
-  if (rankPoints === null || rankPoints === undefined) return 'Unranked'
+  // rank_points: 0 is real data's "no rank yet" signal, not a legitimately low rank -- the
+  // ladder floor is 1,000 (issue #178).
+  if (rankPoints === null || rankPoints === undefined || rankPoints === 0) return 'Unranked'
   if (rankPoints >= 4500) return 'Champions'
   const { tier, sub } = tierAndDivision(rankPoints)
   return `${tier} ${sub}`

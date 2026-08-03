@@ -43,7 +43,9 @@ function championBand(rankPoints) {
 // Returns { text, iconUrl }. iconUrl is null on any lookup miss -- callers render
 // text-only, never a broken image.
 export function rankTierAndIcon(rankPoints, seasonId) {
-  if (rankPoints === null || rankPoints === undefined) {
+  // rank_points: 0 is real data's "no rank yet" signal, not a legitimately low rank -- the
+  // ladder floor is 1,000 (issue #178).
+  if (rankPoints === null || rankPoints === undefined || rankPoints === 0) {
     return { text: 'Unranked', iconUrl: OLD.unranked ?? null }
   }
   const isNewEra = seasonId != null && seasonId >= RANKED_3_0_SEASON_ID
