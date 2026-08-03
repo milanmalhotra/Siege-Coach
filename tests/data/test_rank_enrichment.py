@@ -150,3 +150,135 @@ def test_find_unresolved_candidates_excludes_matches_outside_the_window(db_conn)
         assert candidates == []
     finally:
         _cleanup(db_conn)
+
+
+def test_enrich_ranks_resolves_and_persists(db_conn, monkeypatch):
+    _cleanup(db_conn)
+    _seed_match(db_conn, played_at="2026-08-01T00:00:00Z", usernames=("alice",))
+
+    def fake_get_live_stats(username, platform, stat_type):
+        assert stat_type == "rank_history"
+        assert platform == "uplay"
+        return {"rows": [{"timestamp": "2026-08-01T06:00:00+00:00", "rank_points": 3100,
+                           "rank_name": "Gold II", "rank_color": "#abc"}],
+                "error": None, "warning": None}
+
+    monkeypatch.setattr(rank_enrichment.live_stats, "get_live_stats", fake_get_live_stats)
+    try:
+        summary = rank_enrichment.enrich_ranks(match_ids=[TEST_MATCH_ID])
+        assert summary == {"resolved": 1, "unresolved": 0}
+
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT rank_points_at_match, rank_name_at_match, rank_resolved_at "
+            "FROM replay_player_ranks WHERE match_id = %s AND username = 'alice'",
+            (TEST_MATCH_ID,),
+        )
+        points, name, resolved_at = cur.fetchone()
+        assert points == 3100
+        assert name == "Gold II"
+        assert resolved_at is not None
+    finally:
+        _cleanup(db_conn)
+
+
+def test_enrich_ranks_leaves_null_when_no_snapshot_after_match(db_conn, monkeypatch):
+    _cleanup(db_conn)
+    _seed_match(db_conn, played_at="2026-08-05T00:00:00Z", usernames=("alice",))
+
+    def fake_get_live_stats(username, platform, stat_type):
+        return {"rows": [{"timestamp": "2026-08-01T00:00:00+00:00", "rank_points": 3000,
+                           "rank_name": "Gold III", "rank_color": "#abc"}],
+                "error": None, "warning": None}
+
+    monkeypatch.setattr(rank_enrichment.live_stats, "get_live_stats", fake_get_live_stats)
+    try:
+        summary = rank_enrichment.enrich_ranks(match_ids=[TEST_MATCH_ID])
+        assert summary == {"resolved": 0, "unresolved": 1}
+
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT rank_points_at_match, rank_resolved_at FROM replay_player_ranks "
+            "WHERE match_id = %s AND username = 'alice'",
+            (TEST_MATCH_ID,),
+        )
+        points, resolved_at = cur.fetchone()
+        assert points is None
+        assert resolved_at is None
+    finally:
+        _cleanup(db_conn)
+
+
+def test_enrich_ranks_never_overwrites_a_resolved_row(db_conn, monkeypatch):
+    _cleanup(db_conn)
+    _seed_match(db_conn, usernames=("alice",))
+    cur = db_conn.cursor()
+    cur.execute(
+        "INSERT INTO replay_player_ranks (match_id, username, rank_points_at_match, "
+        "rank_resolved_at) VALUES (%s, 'alice', 9999, now())",
+        (TEST_MATCH_ID,),
+    )
+    db_conn.commit()
+
+    def fail_if_called(*a, **kw):
+        raise AssertionError("get_live_stats should not be called -- alice already resolved")
+
+    monkeypatch.setattr(rank_enrichment.live_stats, "get_live_stats", fail_if_called)
+    try:
+        summary = rank_enrichment.enrich_ranks(match_ids=[TEST_MATCH_ID])
+        assert summary == {"resolved": 0, "unresolved": 0}
+        cur.execute(
+            "SELECT rank_points_at_match FROM replay_player_ranks "
+            "WHERE match_id = %s AND username = 'alice'", (TEST_MATCH_ID,),
+        )
+        assert cur.fetchone()[0] == 9999
+    finally:
+        _cleanup(db_conn)
+
+
+def test_enrich_ranks_fetches_each_unique_player_once_across_matches(db_conn, monkeypatch):
+    """Batching requirement: two matches, same player -- one get_live_stats call, not two."""
+    _cleanup(db_conn)
+    _seed_match(db_conn, played_at="2026-08-01T00:00:00Z", usernames=("alice",))
+    second_match_id = TEST_MATCH_ID + "-2"
+    cur = db_conn.cursor()
+    cur.execute(
+        "INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count, source) "
+        "VALUES (%s, '2026-08-02T00:00:00Z', 'Border', 'Bomb', 1, 'rec-parser')",
+        (second_match_id,),
+    )
+    cur.execute(
+        "INSERT INTO replay_operator_round_stats "
+        "(match_id, round_number, username, kills, deaths) VALUES (%s, 1, 'alice', 0, 0)",
+        (second_match_id,),
+    )
+    db_conn.commit()
+
+    calls = []
+
+    def fake_get_live_stats(username, platform, stat_type):
+        calls.append(username)
+        return {"rows": [{"timestamp": "2026-08-05T00:00:00+00:00", "rank_points": 3200,
+                           "rank_name": "Gold I", "rank_color": "#abc"}],
+                "error": None, "warning": None}
+
+    monkeypatch.setattr(rank_enrichment.live_stats, "get_live_stats", fake_get_live_stats)
+    try:
+        summary = rank_enrichment.enrich_ranks(match_ids=[TEST_MATCH_ID, second_match_id])
+        assert summary == {"resolved": 2, "unresolved": 0}
+        assert calls == ["alice"]
+    finally:
+        _cleanup(db_conn)
+        cur.execute("DELETE FROM replay_player_ranks WHERE match_id = %s", (second_match_id,))
+        cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (second_match_id,))
+        cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (second_match_id,))
+        db_conn.commit()
+
+
+def test_enrich_ranks_returns_zero_zero_when_nothing_to_do(db_conn):
+    _cleanup(db_conn)
+    try:
+        summary = rank_enrichment.enrich_ranks(match_ids=["no-such-match"])
+        assert summary == {"resolved": 0, "unresolved": 0}
+    finally:
+        _cleanup(db_conn)

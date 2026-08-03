@@ -85,3 +85,76 @@ def find_unresolved_candidates(cur, match_ids: Optional[List[str]] = None) -> Li
         {"match_id": match_id, "played_at": played_at, "username": username}
         for match_id, played_at, username in cur.fetchall()
     ]
+
+
+def _upsert_rank(cur, match_id: str, username: str, entry: Optional[Dict],
+                  resolved_at: Optional[datetime]) -> None:
+    """
+    The WHERE clause on the UPDATE branch is what makes a resolved row immutable: once
+    rank_resolved_at IS NOT NULL, this upsert becomes a no-op for that row no matter what a
+    later pass tries to write. A row written with entry=None (resolution failed) leaves
+    rank_resolved_at NULL, so find_unresolved_candidates() picks it up again next sweep.
+    """
+    cur.execute(
+        """
+        INSERT INTO replay_player_ranks
+            (match_id, username, rank_name_at_match, rank_points_at_match, rank_color_at_match,
+             rank_resolved_at)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        ON CONFLICT (match_id, username) DO UPDATE SET
+            rank_name_at_match = EXCLUDED.rank_name_at_match,
+            rank_points_at_match = EXCLUDED.rank_points_at_match,
+            rank_color_at_match = EXCLUDED.rank_color_at_match,
+            rank_resolved_at = EXCLUDED.rank_resolved_at
+        WHERE replay_player_ranks.rank_resolved_at IS NULL
+        """,
+        (
+            match_id, username,
+            entry.get("rank_name") if entry else None,
+            entry.get("rank_points") if entry else None,
+            entry.get("rank_color") if entry else None,
+            resolved_at,
+        ),
+    )
+
+
+def enrich_ranks(match_ids: Optional[List[str]] = None) -> Dict[str, int]:
+    """
+    Resolves rank-at-match-time for every (match, player) pair find_unresolved_candidates()
+    returns. Never raises: a resolution failure for one player must not abort the batch for
+    everyone else (spec requirement) -- get_live_stats() already folds every r6data failure mode
+    into an empty rows list, so a per-player try/except here would be redundant, not protective.
+
+    Called with no match_ids after every ingestion session (replay_ingest.py) and from the
+    standalone backfill script (scripts/backfill_replay_ranks.py) -- both call sites are
+    identical; match_ids exists only to let tests scope a run to one fixture match.
+    """
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        candidates = find_unresolved_candidates(cur, match_ids=match_ids)
+        if not candidates:
+            return {"resolved": 0, "unresolved": 0}
+
+        unique_players = sorted({c["username"] for c in candidates})
+        histories = {
+            username: live_stats.get_live_stats(username, DEFAULT_LIVE_PLATFORM, "rank_history")["rows"]
+            for username in unique_players
+        }
+
+        now = datetime.now(timezone.utc)
+        resolved = 0
+        unresolved = 0
+        for c in candidates:
+            entry = resolve_rank_at_match(histories[c["username"]], c["played_at"])
+            if entry:
+                _upsert_rank(cur, c["match_id"], c["username"], entry, now)
+                resolved += 1
+            else:
+                _upsert_rank(cur, c["match_id"], c["username"], None, None)
+                unresolved += 1
+
+        conn.commit()
+        return {"resolved": resolved, "unresolved": unresolved}
+    finally:
+        conn.close()
