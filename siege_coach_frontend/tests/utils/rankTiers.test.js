@@ -18,9 +18,11 @@ describe('tierFromRankPoints', () => {
   })
   it('clamps below the floor and handles missing values', () => {
     expect(tierFromRankPoints(800)).toBe('Copper 5')
-    expect(tierFromRankPoints(0)).toBe('Copper 5')
     expect(tierFromRankPoints(null)).toBe('Unranked')
     expect(tierFromRankPoints(undefined)).toBe('Unranked')
+  })
+  it('treats rank_points: 0 as Unranked, not a real Copper 5 rank (issue #178)', () => {
+    expect(tierFromRankPoints(0)).toBe('Unranked')
   })
 })
 
