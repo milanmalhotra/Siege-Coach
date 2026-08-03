@@ -1710,6 +1710,64 @@ def test_sync_with_progress_never_raises_even_if_callback_raises(tmp_path):
     replay_ingest.sync_replays_with_progress(str(tmp_path), bad_cb)  # must not raise
 
 
+def test_sync_replays_with_progress_runs_rank_enrichment_after_ingestion(monkeypatch, tmp_path):
+    fake_folder = tmp_path / "fake-match"
+    fake_folder.mkdir()
+
+    monkeypatch.setattr(replay_ingest, "scan_match_folders", lambda p: [fake_folder])
+    monkeypatch.setattr(replay_ingest, "_stored_versions", lambda cur: {})
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "current_parser_version", lambda: "0.2.0")
+    monkeypatch.setattr(
+        replay_ingest, "plan_ingestion",
+        lambda folders, stored, current: [{"folder": fake_folder}],
+    )
+    monkeypatch.setattr(replay_ingest, "_ingest_one_folder", lambda conn, folder: 0)
+
+    calls = []
+    monkeypatch.setattr(replay_ingest.rank_enrichment, "enrich_ranks", lambda: calls.append(1))
+
+    replay_ingest.sync_replays_with_progress(str(tmp_path), lambda p: None)
+
+    assert calls == [1]
+
+
+def test_sync_replays_with_progress_ingestion_unaffected_by_enrichment_failure(monkeypatch, tmp_path):
+    fake_folder = tmp_path / "fake-match"
+    fake_folder.mkdir()
+
+    monkeypatch.setattr(replay_ingest, "scan_match_folders", lambda p: [fake_folder])
+    monkeypatch.setattr(replay_ingest, "_stored_versions", lambda cur: {})
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "current_parser_version", lambda: "0.2.0")
+    monkeypatch.setattr(
+        replay_ingest, "plan_ingestion",
+        lambda folders, stored, current: [{"folder": fake_folder}],
+    )
+    ingested = []
+    monkeypatch.setattr(replay_ingest, "_ingest_one_folder",
+                         lambda conn, folder: ingested.append(1) or 3)
+
+    def raise_enrich():
+        raise RuntimeError("r6data down")
+
+    monkeypatch.setattr(replay_ingest.rank_enrichment, "enrich_ranks", raise_enrich)
+
+    reports = []
+    replay_ingest.sync_replays_with_progress(str(tmp_path), lambda p: reports.append(p))
+
+    assert ingested == [1]
+    assert reports[-1] == {"matches_done": 1, "matches_total": 1, "rounds_ingested": 3}
+
+
+def test_sync_replays_with_progress_skips_enrichment_when_no_folders(monkeypatch, tmp_path):
+    monkeypatch.setattr(replay_ingest, "scan_match_folders", lambda p: [])
+    calls = []
+    monkeypatch.setattr(replay_ingest.rank_enrichment, "enrich_ranks", lambda: calls.append(1))
+
+    replay_ingest.sync_replays_with_progress(str(tmp_path), lambda p: None)
+
+    assert calls == []
+
+
 def test_ingest_one_folder_local_returns_round_stat_count(tmp_path, monkeypatch, db_conn):
     folder = tmp_path / "Match-test-fixture-count"
     folder.mkdir()

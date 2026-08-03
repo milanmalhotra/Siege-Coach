@@ -18,6 +18,7 @@ import psycopg2
 import psycopg2.extras
 
 import siege_coach_backend.clients.rec_parser_client as rec_parser_client
+import siege_coach_backend.data.rank_enrichment as rank_enrichment
 from siege_coach_backend.data.connection import get_conn
 
 logger = logging.getLogger(__name__)
@@ -669,6 +670,14 @@ def sync_replays_with_progress(replay_dir_str: Optional[str], progress_cb) -> No
                 _report(done, total, rounds)
         finally:
             conn.close()
+
+        try:
+            rank_enrichment.enrich_ranks()
+        except Exception:
+            logger.exception(
+                "sync_replays_with_progress: rank enrichment failed -- ingested matches "
+                "already committed and are unaffected"
+            )
     except Exception:
         logger.exception("sync_replays_with_progress failed for replay_dir=%s", replay_dir_str)
 

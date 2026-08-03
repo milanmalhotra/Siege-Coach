@@ -63,6 +63,11 @@ Key properties visible at this level:
 - **The CLI and the server share the exact same pipeline.** `server.py` adds
   `resolve_followup()` (the CLI is single-turn and skips it) and a `default_username`
   backfill from the signed-in gamertag; everything downstream is identical.
+- **`INGEST` triggers a decoupled rank-enrichment pass after each sync.** Once a sync's
+  ingestion loop closes its connection, `replay_ingest` calls `rank_enrichment.enrich_ranks()`
+  in its own try/except (an r6data outage can never affect already-committed match ingestion)
+  to resolve each match participant's rank at match time, drawing from the same rate-limit
+  budget as live queries (`data/live_budget.py`).
 
 ## 2. The four data planes
 
