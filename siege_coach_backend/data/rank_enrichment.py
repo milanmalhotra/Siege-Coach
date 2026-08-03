@@ -1,0 +1,55 @@
+"""
+Resolves each match participant's rank at the time their match was played, from r6data's
+per-snapshot rank-points history (live_stats.py's "rank_history" stat_type -- this module never
+calls r6data_client directly, preserving live_stats.py as the sole gate on real API calls).
+
+enrich_ranks() is the single entry point for both cases: called with no match_ids after every
+replay-ingestion session (siege_coach_backend/data/replay_ingest.py), and called with no
+match_ids from the standalone scripts/backfill_replay_ranks.py sweep. There is no separate
+"live" vs "backfill" code path -- find_unresolved_candidates() naturally covers matches from
+this session, matches ingested before this feature existed, and matches where a prior attempt
+left a NULL row, all with the same query.
+"""
+
+import logging
+from datetime import datetime, timezone
+from typing import Dict, List, Optional
+
+import siege_coach_backend.data.live_stats as live_stats
+from siege_coach_backend.data.connection import get_conn
+from siege_coach_backend.data.live_stats import DEFAULT_LIVE_PLATFORM
+
+logger = logging.getLogger(__name__)
+
+# r6data's rank-points history is a rolling window, observed ~13-14 days deep (design spec,
+# 2026-08-03) -- not a permanent archive. A match older than this can never resolve; that's an
+# expected outcome (see find_unresolved_candidates), not something to retry indefinitely.
+RANK_HISTORY_WINDOW_DAYS = 14
+
+
+def _parse_timestamp(ts: str) -> datetime:
+    return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+
+
+def resolve_rank_at_match(history_rows: List[Dict], played_at: datetime) -> Optional[Dict]:
+    """
+    Picks the history entry with the earliest timestamp at or after played_at -- the rank value
+    r6data recorded closest to (and not before) the match, per the approved design. Returns None
+    when every entry predates played_at (the match falls outside the tracked window) rather than
+    falling back to the closest earlier snapshot -- a stale "current-looking" value would be
+    actively misleading, which is the exact problem this feature exists to fix.
+    """
+    if played_at.tzinfo is None:
+        played_at = played_at.replace(tzinfo=timezone.utc)
+
+    candidates = []
+    for row in history_rows:
+        if row.get("timestamp") is None or row.get("rank_points") is None:
+            continue
+        ts = _parse_timestamp(row["timestamp"])
+        if ts >= played_at:
+            candidates.append((ts, row))
+
+    if not candidates:
+        return None
+    return min(candidates, key=lambda pair: pair[0])[1]
