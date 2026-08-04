@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { applyTheme, getInitialTheme } from './utils/theme.js'
 import { postAsk } from './utils/api.js'
 import { renderAnswer, buildHistory } from './utils/chatLogic.js'
@@ -30,6 +30,10 @@ export default function App() {
   const [messages, setMessages] = useState([])
   const [loading, setLoading] = useState(false)
   const nextMessageId = useRef(0)
+  // findLatestVizSpec builds a fresh object every call -- memoized on messages so its identity
+  // stays stable across unrelated re-renders (e.g. toggling theme), which VizPanel relies on
+  // (spec !== prevSpec) to know a genuinely new question was asked and close any open replay.
+  const spec = useMemo(() => findLatestVizSpec(messages), [messages])
 
   function handleStarted(p) {
     localStorage.setItem('sc-profile', JSON.stringify(p))
@@ -74,8 +78,6 @@ export default function App() {
   if (!profile) {
     return <WelcomeCard defaults={loadProfile()} onStarted={handleStarted} />
   }
-
-  const spec = findLatestVizSpec(messages)
 
   return (
     <div className="app-shell">

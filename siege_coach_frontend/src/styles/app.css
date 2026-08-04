@@ -974,7 +974,7 @@
 }
 
 .replay-game-time {
-  color: var(--chart-2);
+  color: var(--accent);
   font-size: 1.5rem;
   font-weight: 600;
   text-align: center;
