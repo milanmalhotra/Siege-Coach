@@ -20,8 +20,23 @@ describe('frameAtElapsed', () => {
     expect(frameAtElapsed(FRAMES, 999)).toBe(FRAMES[2])
   })
 
-  it('returns the nearest frame for a time in between', () => {
-    expect(frameAtElapsed(FRAMES, 0.21)).toBe(FRAMES[1])
+  it('returns the exact frame object at an exact sample time', () => {
+    expect(frameAtElapsed(FRAMES, 0.2)).toBe(FRAMES[1])
+  })
+
+  it('linearly interpolates position between the two bracketing frames', () => {
+    // Halfway between FRAMES[0] (x=0, t=0.0) and FRAMES[1] (x=1, t=0.2).
+    const result = frameAtElapsed(FRAMES, 0.1)
+    expect(result.x).toBeCloseTo(0.5)
+    expect(result.y).toBeCloseTo(0)
+    expect(result.z).toBeCloseTo(0)
+    expect(result.t).toBe(0.1)
+  })
+
+  it('holds yaw from the earlier frame rather than interpolating it', () => {
+    // FRAMES[0].yaw=0, FRAMES[1].yaw=10 -- interpolating would give 5, holding gives 0.
+    const result = frameAtElapsed(FRAMES, 0.1)
+    expect(result.yaw).toBe(0)
   })
 })
 
