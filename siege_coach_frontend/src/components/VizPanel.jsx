@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import EChart from './charts/EChart.jsx'
 import TileRow from './charts/TileRow.jsx'
 import RankCard from './charts/RankCard.jsx'
@@ -24,10 +24,11 @@ export const RENDERERS = {
 
 export default function VizPanel({ spec }) {
   const [openReplay, setOpenReplay] = useState(null)
-
-  useEffect(() => {
+  const [prevSpec, setPrevSpec] = useState(spec)
+  if (spec !== prevSpec) {
+    setPrevSpec(spec)
     setOpenReplay(null)
-  }, [spec])
+  }
 
   if (openReplay) {
     return (

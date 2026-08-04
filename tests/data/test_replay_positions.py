@@ -209,3 +209,35 @@ def test_get_match_replay_derives_duration_from_max_trace_start_across_players(d
     assert result["duration_s"] == 150.0  # the MAX across both players, not Mxagic's 120.0
 
     _cleanup(db_conn)
+
+
+def test_get_match_replay_truncates_duration_to_last_real_trace_data(db_conn):
+    _cleanup(db_conn)
+    round_ending_early = {
+        "positions": {
+            "players": [
+                {
+                    "username": "GreasyJam",
+                    "attribution": "binding",
+                    # Nominal timer (origin) is 180s, but this player's trace stops recording
+                    # at countdown 120.0 -- elapsed 60.0s -- well before the timer would hit
+                    # zero (the round ended early via objective/elimination).
+                    "trace": [[180.0, 0.0, 0.0, 0.0], [120.0, 5.0, 0.0, 0.0]],
+                    "yaw": [[180.0, 0.0]],
+                    "death": None,
+                },
+            ]
+        },
+    }
+    _insert_match(db_conn, {"rounds": [round_ending_early]})
+    _insert_round_stats(db_conn, 0, [("GreasyJam", "Attacker", "Ace")])
+
+    result = get_match_replay(TEST_MATCH_ID, 0)
+
+    assert result["available"] is True
+    # duration_s must reflect the real content span (60.0s), not the nominal 180s timer.
+    assert result["duration_s"] == 60.0
+    frames = result["players"][0]["frames"]
+    assert frames[-1]["t"] == 60.0  # no frames generated past the real data
+
+    _cleanup(db_conn)

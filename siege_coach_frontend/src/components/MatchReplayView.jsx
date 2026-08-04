@@ -13,14 +13,24 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
   const [elapsed, setElapsed] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [hiddenPlayers, setHiddenPlayers] = useState(() => new Set())
+  const [prevRoundNumber, setPrevRoundNumber] = useState(roundNumber)
   const rafRef = useRef(null)
   const lastTickRef = useRef(null)
+
+  if (roundNumber !== prevRoundNumber) {
+    setPrevRoundNumber(roundNumber)
+    setElapsed(0)
+    setPlaying(false)
+  }
 
   const round = roundsCache[roundNumber]
 
   useEffect(() => {
     if (roundsCache[roundNumber] !== undefined) return
     let cancelled = false
+    // This is a real network fetch (getReplay), not a value derivable during render --
+    // the lint rule's "adjust state during render" pattern doesn't apply here.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true)
     getReplay(matchId, roundNumber)
       .then((data) => {
@@ -39,11 +49,6 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
       })
     return () => { cancelled = true }
   }, [matchId, roundNumber, roundsCache])
-
-  useEffect(() => {
-    setElapsed(0)
-    setPlaying(false)
-  }, [roundNumber])
 
   useEffect(() => {
     if (!playing || !round?.available) return

@@ -25,7 +25,7 @@ export function conePoints(px, py, yawDeg) {
 }
 
 export default function ReplayMapViewport({ calibration, players, hiddenPlayers, elapsed, focalUsername }) {
-  const focalPlayer = players.find((p) => p.username === focalUsername)
+  const focalPlayer = players.find((p) => p.username.toLowerCase() === focalUsername?.toLowerCase())
   const focalFrame = focalPlayer ? frameAtElapsed(focalPlayer.frames, elapsed) : null
   const floor = selectFloor(calibration.floors, focalFrame?.z)
 
@@ -41,7 +41,7 @@ export default function ReplayMapViewport({ calibration, players, hiddenPlayers,
           const dead = isDead(p.death, elapsed)
           const iconUrl = dead ? deathSkullUrl : operatorIconUrl(p.operator)
           const ringClass = p.side === 'attack' ? 'replay-token-ring-attack' : 'replay-token-ring-defense'
-          const isFocal = p.username === focalUsername
+          const isFocal = p.username.toLowerCase() === focalUsername?.toLowerCase()
           return (
             <g key={p.username} className="replay-token">
               {!dead && frame.yaw != null && (

@@ -49,10 +49,23 @@ def get_match_replay(match_id: str, round_number: int) -> dict:
 
             # r6-rec-parser's round dict has no authoritative "round duration" field --
             # traces are stored countdown-descending (round start = highest countdown value),
-            # so the largest first-trace-entry value across all players IS the round's
-            # duration, derived from the same data the frames themselves come from.
+            # so the largest first-trace-entry value across all players is the round's nominal
+            # timer at round start (`origin`), used below as the countdown->elapsed conversion
+            # basis for resampling and death-time conversion.
             trace_starts = [pp["trace"][0][0] for pp in players_positions if pp.get("trace")]
-            duration_s = max(trace_starts) if trace_starts else None
+            origin = max(trace_starts) if trace_starts else None
+            if not origin:
+                return {"available": False, "reason": "no positions captured for this round"}
+
+            # `origin` is the FULL nominal round timer, but rounds routinely end early
+            # (objective/elimination) well before that timer hits zero -- reporting `origin`
+            # as the playback length leaves most replays with a long tail of every player
+            # frozen at their last real position. duration_s is instead the latest elapsed
+            # moment ANY player has real trace data for: whichever player's tracking ran
+            # latest into the round (the smallest last-trace-entry countdown value, converted
+            # to elapsed via the same origin).
+            trace_ends = [pp["trace"][-1][0] for pp in players_positions if pp.get("trace")]
+            duration_s = round(origin - min(trace_ends), 3) if trace_ends else None
             if not duration_s:
                 return {"available": False, "reason": "no positions captured for this round"}
 
@@ -80,20 +93,21 @@ def get_match_replay(match_id: str, round_number: int) -> dict:
                 meta = meta_by_username.get(username.lower())
 
                 position_frames = resample_position_trace(
-                    pp.get("trace") or [], RESAMPLE_HZ, duration_s)
-                yaw_frames = resample_yaw(pp.get("yaw") or [], RESAMPLE_HZ, duration_s)
+                    pp.get("trace") or [], RESAMPLE_HZ, origin)
+                yaw_frames = resample_yaw(pp.get("yaw") or [], RESAMPLE_HZ, origin)
                 yaw_by_t = dict(yaw_frames)
 
                 frames = [
                     {"t": t, "x": x, "y": y, "z": z, "yaw": yaw_by_t.get(t)}
                     for t, x, y, z in position_frames
+                    if t <= duration_s + 1e-9
                 ]
 
                 death = pp.get("death")
                 death_out = None
                 if death and death.get("timeSecs") is not None:
                     death_out = {
-                        "t": round(duration_s - death["timeSecs"], 3),
+                        "t": round(origin - death["timeSecs"], 3),
                         "x": death["x"], "y": death["y"], "z": death["z"],
                     }
 
