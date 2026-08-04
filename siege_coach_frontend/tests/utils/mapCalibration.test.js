@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { getMapCalibration, worldToMapPixel } from '../../src/utils/mapCalibration.js'
+import { selectFloor } from '../../src/utils/replayFloors.js'
 
 describe('getMapCalibration', () => {
   it('returns Border\'s calibration', () => {
@@ -10,6 +11,12 @@ describe('getMapCalibration', () => {
 
   it('returns null for an uncalibrated map', () => {
     expect(getMapCalibration('Chalet')).toBeNull()
+  })
+
+  it('resolves Border\'s confirmed 1F/2F z-boundary (z>=3.0 is 2F, z<=2.9 is 1F)', () => {
+    const { floors } = getMapCalibration('Border')
+    expect(selectFloor(floors, 2.9).id).toBe('1F')
+    expect(selectFloor(floors, 3.0).id).toBe('2F')
   })
 })
 

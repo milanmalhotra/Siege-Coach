@@ -1,24 +1,27 @@
 import border1F from '../../resources/maps/border/r6-maps-border-blueprint-1.jpg'
+import border2F from '../../resources/maps/border/r6-maps-border-blueprint-2.jpg'
 
 // Rotation/scale/offset ported verbatim from r6-rec-parser's
 // tools/research/ground_truth/border/calibration.json -- explicitly logged there as
-// low-confidence (single match, coarse grid search). A starting point to refine visually
-// (Task 11's manual verification), not a finished transform.
+// low-confidence (single match, coarse grid search). A starting point to refine visually,
+// not a finished transform.
 //
-// Single floor for v1: Border has three blueprint images (all 1600x900, same framing), and
-// they all share this ONE transform -- Ubisoft frames every floor of a map identically, only
-// the floor artwork differs. But the z-ranges that would trigger switching between floors
-// haven't been measured (that requires watching known stairwell crossings in the in-game
-// replay viewer, the same manual process the rotation/scale calibration itself used -- not
-// something derivable from the trace data alone). A wide-open [-Infinity, Infinity] range
-// means every player always resolves to 1F for now; adding real floor-follow later is just
-// adding more entries here with measured minZ/maxZ, no code changes required.
+// Both floors share this ONE transform -- Ubisoft frames every floor of a map identically,
+// only the floor artwork differs. z-boundary between 1F and 2F confirmed by manual
+// observation against a real replay (2026-08-04): z >= 3.0 is 2F, z <= 2.9 is 1F. Border's
+// third blueprint image (r6-maps-border-blueprint-3.jpg) is the rooftop, not a third
+// walkable floor with its own room layout -- its z-threshold isn't measured yet, so roof
+// players currently still resolve to 2F (the last real floor band) until that threshold is
+// added as one more entry below.
 const BORDER_CALIBRATION = {
   rotationDeg: 90,
   scale: 10.0,
   offsetX: -50.69502639770508,
   offsetY: -447.9841499328613,
-  floors: [{ id: '1F', image: border1F, minZ: -Infinity, maxZ: Infinity }],
+  floors: [
+    { id: '1F', image: border1F, minZ: -Infinity, maxZ: 3.0 },
+    { id: '2F', image: border2F, minZ: 3.0, maxZ: Infinity },
+  ],
 }
 
 const MAP_CALIBRATIONS = { Border: BORDER_CALIBRATION }
