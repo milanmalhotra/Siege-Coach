@@ -34,4 +34,17 @@ describe('worldToMapPixel', () => {
     expect(px).toBeCloseTo(0, 5)
     expect(py).toBeCloseTo(1, 5)
   })
+
+  it('flips the rotated X axis when mirror is set', () => {
+    const calib = { rotationDeg: 0, scale: 10, offsetX: 0, offsetY: 0, mirror: true }
+    const { px, py } = worldToMapPixel(1, 2, calib)
+    expect(px).toBeCloseTo(-10)
+    expect(py).toBeCloseTo(20)
+  })
+
+  it('does not mirror by default when the flag is absent', () => {
+    const calib = { rotationDeg: 0, scale: 10, offsetX: 0, offsetY: 0 }
+    const { px } = worldToMapPixel(1, 2, calib)
+    expect(px).toBeCloseTo(10)
+  })
 })

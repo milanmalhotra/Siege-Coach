@@ -952,6 +952,16 @@
   width: 110px;
 }
 
+.replay-calibration-checkbox {
+  align-items: center;
+  flex-direction: row;
+  gap: 6px;
+}
+
+.replay-calibration-checkbox input {
+  width: auto;
+}
+
 .replay-calibration-actions {
   display: flex;
   gap: 8px;

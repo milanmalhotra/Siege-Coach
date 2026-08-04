@@ -18,6 +18,7 @@ function formatValues(calibration) {
     `scale: ${calibration.scale},`,
     `offsetX: ${calibration.offsetX},`,
     `offsetY: ${calibration.offsetY},`,
+    `mirror: ${calibration.mirror ?? false},`,
   ].join('\n')
 }
 
@@ -38,6 +39,14 @@ export default function ReplayCalibrationPanel({ calibration, onChange, onReset 
         {numberField('Scale (px/m)', calibration.scale, set('scale'), 0.1)}
         {numberField('Offset X', calibration.offsetX, set('offsetX'), 0.5)}
         {numberField('Offset Y', calibration.offsetY, set('offsetY'), 0.5)}
+        <label className="replay-calibration-field replay-calibration-checkbox">
+          Mirror
+          <input
+            type="checkbox"
+            checked={!!calibration.mirror}
+            onChange={(e) => set('mirror')(e.target.checked)}
+          />
+        </label>
       </div>
       <div className="replay-calibration-actions">
         <button type="button" className="replay-calibration-button" onClick={copyValues}>
@@ -50,7 +59,7 @@ export default function ReplayCalibrationPanel({ calibration, onChange, onReset 
       <textarea
         className="replay-calibration-output mono"
         readOnly
-        rows={4}
+        rows={5}
         value={formatValues(calibration)}
       />
     </div>
