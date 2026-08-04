@@ -1,0 +1,144 @@
+import pytest
+
+from siege_coach_backend.data.connection import get_conn
+from siege_coach_backend.data.replay_positions import get_match_replay
+
+TEST_MATCH_ID = "test-replay-positions-match-0001"
+
+
+@pytest.fixture
+def db_conn():
+    conn = get_conn()
+    yield conn
+    conn.close()
+
+
+def _cleanup(conn):
+    cur = conn.cursor()
+    cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (TEST_MATCH_ID,))
+    cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (TEST_MATCH_ID,))
+    conn.commit()
+
+
+def _insert_match(conn, raw_response, source="rec-parser"):
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count, raw_response, source)
+        VALUES (%s, NOW(), 'Border', 'Bomb', %s, %s, %s)
+        ON CONFLICT (match_id) DO UPDATE SET raw_response = EXCLUDED.raw_response, source = EXCLUDED.source
+        """,
+        (TEST_MATCH_ID, len(raw_response["rounds"]), psycopg2_json(raw_response), source),
+    )
+    conn.commit()
+
+
+def psycopg2_json(value):
+    import json
+    from psycopg2.extras import Json
+    return Json(value)
+
+
+def _insert_round_stats(conn, round_number, rows):
+    cur = conn.cursor()
+    for username, side, operator in rows:
+        cur.execute(
+            """
+            INSERT INTO replay_operator_round_stats
+                (match_id, round_number, username, side, operator, primary_weapon, secondary_weapon,
+                 kills, deaths, shots_fired, shots_hit)
+            VALUES (%s, %s, %s, %s, %s, 'R4-C', 'M45 MEUSOC', 0, 0, 0, 0)
+            """,
+            (TEST_MATCH_ID, round_number, username, side, operator),
+        )
+    conn.commit()
+
+
+def _round_with_positions():
+    return {
+        "roundDuration": 2.0,
+        "positions": {
+            "players": [
+                {
+                    "username": "GreasyJam",
+                    "attribution": "binding",
+                    "trace": [[2.0, 0.0, 0.0, 0.0], [0.0, 5.0, 0.0, 0.0]],
+                    "yaw": [[2.0, 0.0]],
+                    "death": None,
+                },
+                {
+                    "username": "Mxagic",
+                    "attribution": "elimination",
+                    "trace": [[2.0, 10.0, 10.0, 0.0], [1.0, 10.0, 10.0, 0.0]],
+                    "yaw": [[2.0, 180.0]],
+                    "death": {"timeSecs": 1.0, "x": 10.0, "y": 10.0, "z": 0.0},
+                },
+            ]
+        },
+    }
+
+
+def test_get_match_replay_returns_frames_and_joins_side_and_operator(db_conn):
+    _cleanup(db_conn)
+    _insert_match(db_conn, {"rounds": [_round_with_positions()]})
+    _insert_round_stats(db_conn, 0, [
+        ("GreasyJam", "Attacker", "Ace"),
+        ("Mxagic", "Defender", "Rook"),
+    ])
+
+    result = get_match_replay(TEST_MATCH_ID, 0)
+
+    assert result["available"] is True
+    assert result["duration_s"] == 2.0
+    by_username = {p["username"]: p for p in result["players"]}
+    assert by_username["GreasyJam"]["side"] == "attack"
+    assert by_username["GreasyJam"]["operator"] == "Ace"
+    assert by_username["Mxagic"]["side"] == "defense"
+    assert by_username["Mxagic"]["death"] == {"t": 1.0, "x": 10.0, "y": 10.0, "z": 0.0}
+    assert len(by_username["GreasyJam"]["frames"]) > 0
+    assert by_username["GreasyJam"]["frames"][0]["t"] == 0.0
+
+    _cleanup(db_conn)
+
+
+def test_get_match_replay_returns_unavailable_for_unknown_match(db_conn):
+    _cleanup(db_conn)
+    result = get_match_replay("no-such-match-id", 0)
+    assert result == {"available": False, "reason": "no stored replay data for this match"}
+
+
+def test_get_match_replay_returns_unavailable_for_non_rec_parser_source(db_conn):
+    _cleanup(db_conn)
+    _insert_match(db_conn, {"rounds": [_round_with_positions()]}, source="r6data")
+    result = get_match_replay(TEST_MATCH_ID, 0)
+    assert result["available"] is False
+    assert "rec-parser" in result["reason"]
+    _cleanup(db_conn)
+
+
+def test_get_match_replay_returns_unavailable_for_out_of_range_round(db_conn):
+    _cleanup(db_conn)
+    _insert_match(db_conn, {"rounds": [_round_with_positions()]})
+    result = get_match_replay(TEST_MATCH_ID, 5)
+    assert result == {"available": False, "reason": "round_number out of range"}
+    _cleanup(db_conn)
+
+
+def test_get_match_replay_returns_unavailable_when_round_has_no_positions(db_conn):
+    _cleanup(db_conn)
+    empty_round = {"roundDuration": 2.0, "positions": {"players": []}}
+    _insert_match(db_conn, {"rounds": [empty_round]})
+    result = get_match_replay(TEST_MATCH_ID, 0)
+    assert result == {"available": False, "reason": "no positions captured for this round"}
+    _cleanup(db_conn)
+
+
+def test_get_match_replay_never_raises_on_db_error(monkeypatch):
+    import siege_coach_backend.data.replay_positions as replay_positions
+
+    def raise_db_error():
+        raise RuntimeError("connection refused")
+
+    monkeypatch.setattr(replay_positions, "get_conn", raise_db_error)
+    result = replay_positions.get_match_replay(TEST_MATCH_ID, 0)
+    assert result == {"available": False, "reason": "internal error"}
