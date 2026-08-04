@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { conePath } from '../../src/components/ReplayMapViewport.jsx'
+import { conePath, chevronPoints } from '../../src/components/ReplayMapViewport.jsx'
 
 const CONE_LENGTH = 60
 const CONE_HALF_ANGLE_DEG = 45
@@ -32,5 +32,26 @@ describe('conePath', () => {
     expect(lx90).toBeGreaterThan(0)
     expect(rx90).toBeGreaterThan(0)
     expect(ly90).toBeLessThan(ry90) // left point rotated toward -y relative to right point
+  })
+})
+
+function parseChevron(points) {
+  return points.trim().split(' ').map((pair) => pair.split(',').map(Number))
+}
+
+describe('chevronPoints', () => {
+  it('draws an open "^" (tip above the two base points) for "above"', () => {
+    const [[lx, ly], [tx, ty], [rx, ry]] = parseChevron(chevronPoints(100, 100, 'above'))
+    expect(ty).toBeLessThan(ly) // tip is higher (smaller y) than the base
+    expect(ty).toBeLessThan(ry)
+    expect(tx).toBe(100)
+    expect(lx).toBeLessThan(tx)
+    expect(rx).toBeGreaterThan(tx)
+  })
+
+  it('draws an open "v" (tip below the two base points) for "below"', () => {
+    const [[, ly], [, ty], [, ry]] = parseChevron(chevronPoints(100, 100, 'below'))
+    expect(ty).toBeGreaterThan(ly) // tip is lower (larger y) than the base
+    expect(ty).toBeGreaterThan(ry)
   })
 })

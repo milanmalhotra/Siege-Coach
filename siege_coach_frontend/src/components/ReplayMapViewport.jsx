@@ -9,6 +9,8 @@ const VIEWPORT_H = 900
 const TOKEN_RADIUS = 16
 const CONE_LENGTH = 60
 const CONE_HALF_ANGLE_DEG = 45
+const CHEVRON_HALF_WIDTH = 5
+const CHEVRON_HEIGHT = 3
 
 // Exported (not just used internally) so it's unit-testable as pure geometry -- no vitest
 // component-rendering setup exists in this package, so this is the one piece of this file's
@@ -24,6 +26,17 @@ export function conePath(px, py, yawDeg) {
   const rightX = px + CONE_LENGTH * Math.sin(rightRad)
   const rightY = py - CONE_LENGTH * Math.cos(rightRad)
   return `M ${px} ${py} L ${leftX} ${leftY} A ${CONE_LENGTH} ${CONE_LENGTH} 0 0 1 ${rightX} ${rightY} Z`
+}
+
+// Open "^"/"v" chevron (two strokes meeting at a point), not a filled triangle glyph -- drawn
+// as a polyline (stroked, unfilled) so it reads as a direction indicator, not another token.
+export function chevronPoints(cx, cy, direction) {
+  const sign = direction === 'above' ? 1 : -1
+  return [
+    `${cx - CHEVRON_HALF_WIDTH},${cy + sign * CHEVRON_HEIGHT}`,
+    `${cx},${cy - sign * CHEVRON_HEIGHT}`,
+    `${cx + CHEVRON_HALF_WIDTH},${cy + sign * CHEVRON_HEIGHT}`,
+  ].join(' ')
 }
 
 export default function ReplayMapViewport({ calibration, players, hiddenPlayers, elapsed, focalUsername }) {
@@ -98,13 +111,11 @@ export default function ReplayMapViewport({ calibration, players, hiddenPlayers,
                 )}
               </g>
               {offFloor && floorDirection && (
-                <text
-                  x={px + TOKEN_RADIUS + 3}
-                  y={py - TOKEN_RADIUS + 2}
+                <polyline
+                  points={chevronPoints(px + TOKEN_RADIUS + 8, py - TOKEN_RADIUS, floorDirection)}
                   className={`replay-token-floor-arrow replay-token-floor-arrow-${sideSuffix}`}
-                >
-                  {floorDirection === 'above' ? '▲' : '▼'}
-                </text>
+                  fill="none"
+                />
               )}
             </g>
           )

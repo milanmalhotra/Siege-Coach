@@ -915,17 +915,17 @@
 }
 
 .replay-token-floor-arrow {
-  font-size: 20px;
-  font-weight: bold;
-  text-anchor: middle;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.5;
 }
 
 .replay-token-floor-arrow-attack {
-  fill: var(--accent);
+  stroke: var(--accent);
 }
 
 .replay-token-floor-arrow-defense {
-  fill: var(--chart-2);
+  stroke: var(--chart-2);
 }
 
 .replay-launch-button {
