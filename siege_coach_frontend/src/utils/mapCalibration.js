@@ -19,15 +19,14 @@ const BORDER_CALIBRATION = {
   offsetX: -658.695026397705,
   offsetY: -836.984149932861,
   mirror: true,
-  // Yaw's raw quaternion has a different zero/sign convention than the position axes --
-  // r6-rec-parser's own research (docs/research/phase-3-findings.md, session validating
-  // Border 2F) found the cone needs its raw yaw FLIPPED, then a fixed +92 degree offset,
-  // independently of whatever rotation/mirror the position transform above uses. That
-  // research's position transform (scale 15.8, rotation 178, mirror on) is nearly identical
-  // to the one confirmed above, so seeding from it here is a validated starting point, not
-  // a guess -- tune live via ReplayCalibrationPanel.jsx if it's not perfect for this exact
-  // transform.
-  coneCalibration: { mirror: true, offsetDeg: 92 },
+  // Yaw's raw quaternion has a different zero/sign convention than the position axes, and
+  // the mismatch is corrected independently of whatever rotation/mirror the position
+  // transform above uses. r6-rec-parser's own research (docs/research/phase-3-findings.md)
+  // found flip + a +92 degree offset for Border 2F under a nearly-identical position
+  // transform -- a validated starting point that got refined live via
+  // ReplayCalibrationPanel.jsx to these exact values, confirmed against real gameplay
+  // (2026-08-04).
+  coneCalibration: { mirror: true, offsetDeg: -7 },
   floors: [
     { id: '1F', image: border1F, minZ: -Infinity, maxZ: 3.0 },
     { id: '2F', image: border2F, minZ: 3.0, maxZ: Infinity },

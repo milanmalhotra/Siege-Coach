@@ -7,7 +7,7 @@ describe('getMapCalibration', () => {
     const calib = getMapCalibration('Border')
     expect(calib).not.toBeNull()
     expect(calib.floors.length).toBeGreaterThan(0)
-    expect(calib.coneCalibration).toEqual({ mirror: true, offsetDeg: 92 })
+    expect(calib.coneCalibration).toEqual({ mirror: true, offsetDeg: -7 })
   })
 
   it('returns null for an uncalibrated map', () => {
