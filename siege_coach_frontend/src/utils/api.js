@@ -35,3 +35,8 @@ export async function postAsk(question, history, gamertag) {
   })
   return parseJsonResponse(res) // the full answer() result dict
 }
+
+export async function getReplay(matchId, roundNumber) {
+  const res = await fetch(`${BASE}/api/replay/${encodeURIComponent(matchId)}/${roundNumber}`)
+  return parseJsonResponse(res) // {available, duration_s, players} or {available: false, reason}
+}
