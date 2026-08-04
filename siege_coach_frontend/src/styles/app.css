@@ -974,7 +974,13 @@
 }
 
 .replay-game-time {
-  color: var(--text);
-  font-size: 1.1rem;
+  color: var(--chart-2);
+  font-size: 1.5rem;
   font-weight: 600;
+  text-align: center;
+}
+
+.replay-legend-hint {
+  color: var(--text-dim);
+  font-size: 0.8rem;
 }

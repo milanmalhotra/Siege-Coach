@@ -117,6 +117,7 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
 
       {round?.available && calibration && (
         <>
+          <p className="rajdhani replay-legend-hint">Toggle an operator to hide them from the replay</p>
           <PlayerLegend players={round.players} hiddenPlayers={hiddenPlayers} onToggle={togglePlayer} />
           <p className="mono replay-game-time">{fmtGameClock(round.origin - elapsed)}</p>
           <ReplayMapViewport
