@@ -974,6 +974,16 @@
 }
 
 .replay-map-wrapper {
+  /* The map blueprint image and player/scoreboard overlay colors are tuned against the dark
+     theme's palette and never change with it -- there's no separate light-mode design for
+     what's drawn on top of a fixed map image. Redefining these custom properties here (not
+     relying on :root[data-theme='light']'s values) pins every var(--panel)/var(--text)/etc.
+     used by the map viewport, tokens, cones, and score bar below to the dark values regardless
+     of the app's global theme, without touching any of those declarations individually. */
+  --panel: #1b1f24; --inset: #14171b; --border: #2a3038;
+  --text: #e8eaed; --text-dim: #9aa3ad;
+  --accent: #f2a33c; --accent-contrast: #121417;
+  --error: #f15258; --good: #46a758; --chart-2: #5b8db8;
   position: relative;
 }
 
