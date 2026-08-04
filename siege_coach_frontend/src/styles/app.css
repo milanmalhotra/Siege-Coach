@@ -979,8 +979,9 @@
 
 .replay-score-bar {
   align-items: stretch;
-  background: var(--panel);
-  border: 1px solid var(--border);
+  background: rgba(18, 20, 23, 0.55);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 8px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
   display: flex;
@@ -1001,11 +1002,19 @@
 }
 
 .replay-score-team-attack {
-  background: var(--accent);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 85%, transparent),
+    color-mix(in srgb, var(--accent) 55%, black) 90%
+  );
 }
 
 .replay-score-team-defense {
-  background: var(--chart-2);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--chart-2) 85%, transparent),
+    color-mix(in srgb, var(--chart-2) 55%, black) 90%
+  );
 }
 
 .replay-score-team-label {
