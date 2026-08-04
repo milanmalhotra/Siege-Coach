@@ -24,6 +24,37 @@ function IconCell({ src, label, children }) {
   )
 }
 
+function KillFeedEntry({ e }) {
+  if (e.type !== 'kill' || !e.killer || !e.target) {
+    return (
+      <li className="feed-item">
+        <span className="kill-feed-clock">{e.clock}</span>
+        <span className="kill-feed-icon">{KILL_FEED_ICONS[e.type] ?? '·'}</span>
+        {e.text}
+      </li>
+    )
+  }
+  return (
+    <li className="feed-item kill-feed-line">
+      <span className="kill-feed-clock">{e.clock}</span>
+      {e.killerOperatorIcon && (
+        <img className="kill-feed-op-icon" src={e.killerOperatorIcon}
+             alt={e.killerOperatorLabel ?? ''} title={e.killerOperatorLabel} />
+      )}
+      <span>{e.killer}</span>
+      {e.weaponIcon && (
+        <img className="kill-feed-weapon-icon" src={e.weaponIcon}
+             alt={e.weaponLabel ?? ''} title={e.weaponLabel} />
+      )}
+      <span>{e.target}</span>
+      {e.targetOperatorIcon && (
+        <img className="kill-feed-op-icon" src={e.targetOperatorIcon}
+             alt={e.targetOperatorLabel ?? ''} title={e.targetOperatorLabel} />
+      )}
+    </li>
+  )
+}
+
 function Scoreboard({ label, columns, rows, icons, rankIcons, rankLabels }) {
   // Columns are matched by name (columns.indexOf(...)), not a hardcoded position -- a future
   // reorder of SCOREBOARD_COLUMNS in descriptors.js must not silently misalign an icon with the
@@ -108,11 +139,7 @@ export default function RoundTabs({ card }) {
           <p className="rajdhani round-side-label">KILL FEED</p>
           <ol className="feed-list mono">
             {round.killFeed.map((e, i) => (
-              <li className="feed-item" key={i}>
-                <span className="kill-feed-clock">{e.clock}</span>
-                <span className="kill-feed-icon">{KILL_FEED_ICONS[e.type] ?? '·'}</span>
-                {e.text}
-              </li>
+              <KillFeedEntry e={e} key={i} />
             ))}
           </ol>
         </div>

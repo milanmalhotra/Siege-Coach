@@ -752,6 +752,20 @@
   min-width: 18px;
 }
 
+.kill-feed-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.kill-feed-op-icon,
+.kill-feed-weapon-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
 /* Match replay view */
 
 .match-replay-view {
