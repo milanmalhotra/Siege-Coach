@@ -43,9 +43,17 @@ def get_match_replay(match_id: str, round_number: int) -> dict:
                 return {"available": False, "reason": "round_number out of range"}
 
             round_data = rounds[round_number]
-            duration_s = round_data.get("roundDuration")
             players_positions = ((round_data.get("positions") or {}).get("players")) or []
-            if not players_positions or not duration_s:
+            if not players_positions:
+                return {"available": False, "reason": "no positions captured for this round"}
+
+            # r6-rec-parser's round dict has no authoritative "round duration" field --
+            # traces are stored countdown-descending (round start = highest countdown value),
+            # so the largest first-trace-entry value across all players IS the round's
+            # duration, derived from the same data the frames themselves come from.
+            trace_starts = [pp["trace"][0][0] for pp in players_positions if pp.get("trace")]
+            duration_s = max(trace_starts) if trace_starts else None
+            if not duration_s:
                 return {"available": False, "reason": "no positions captured for this round"}
 
             cur.execute(

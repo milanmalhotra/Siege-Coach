@@ -61,7 +61,6 @@ def _insert_round_stats(conn, round_number, rows):
 
 def _round_with_positions():
     return {
-        "roundDuration": 2.0,
         "positions": {
             "players": [
                 {
@@ -152,7 +151,7 @@ def test_get_match_replay_returns_unavailable_for_out_of_range_round(db_conn):
 
 def test_get_match_replay_returns_unavailable_when_round_has_no_positions(db_conn):
     _cleanup(db_conn)
-    empty_round = {"roundDuration": 2.0, "positions": {"players": []}}
+    empty_round = {"positions": {"players": []}}
     _insert_match(db_conn, {"rounds": [empty_round]})
     result = get_match_replay(TEST_MATCH_ID, 0)
     assert result == {"available": False, "reason": "no positions captured for this round"}
@@ -168,3 +167,41 @@ def test_get_match_replay_never_raises_on_db_error(monkeypatch):
     monkeypatch.setattr(replay_positions, "get_conn", raise_db_error)
     result = replay_positions.get_match_replay(TEST_MATCH_ID, 0)
     assert result == {"available": False, "reason": "internal error"}
+
+
+def test_get_match_replay_derives_duration_from_max_trace_start_across_players(db_conn):
+    _cleanup(db_conn)
+    round_with_varied_starts = {
+        "positions": {
+            "players": [
+                {
+                    "username": "GreasyJam",
+                    "attribution": "binding",
+                    "trace": [[150.0, 0.0, 0.0, 0.0], [0.0, 5.0, 0.0, 0.0]],
+                    "yaw": [[150.0, 0.0]],
+                    "death": None,
+                },
+                {
+                    "username": "Mxagic",
+                    "attribution": "elimination",
+                    # This player's trace starts LATER (lower countdown) than GreasyJam's --
+                    # duration_s must come from the MAX across players, not an arbitrary one.
+                    "trace": [[120.0, 10.0, 10.0, 0.0], [0.0, 10.0, 10.0, 0.0]],
+                    "yaw": [[120.0, 180.0]],
+                    "death": None,
+                },
+            ]
+        },
+    }
+    _insert_match(db_conn, {"rounds": [round_with_varied_starts]})
+    _insert_round_stats(db_conn, 0, [
+        ("GreasyJam", "Attacker", "Ace"),
+        ("Mxagic", "Defender", "Rook"),
+    ])
+
+    result = get_match_replay(TEST_MATCH_ID, 0)
+
+    assert result["available"] is True
+    assert result["duration_s"] == 150.0  # the MAX across both players, not Mxagic's 120.0
+
+    _cleanup(db_conn)
