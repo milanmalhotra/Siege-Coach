@@ -2,6 +2,18 @@ import { useState } from 'react'
 
 const KILL_FEED_ICONS = { kill: '×', plant: '▲', defuse: '▼', death: '·' }
 
+// Keyed by column name (not position) for the same reason IconCell below matches by name --
+// content-dependent auto-layout was the bug (attack/defense tables and different rounds each
+// sized columns off their own longest cell, so nothing lined up); these are the fix.
+const COLUMN_WIDTHS = {
+  PLAYER: '26%',
+  OPERATOR: '22%',
+  'K/D': '12%',
+  'HS%': '12%',
+  'ACC%': '12%',
+  WEAPON: '16%',
+}
+
 function IconCell({ src, label, children }) {
   if (!src) return children
   return (
@@ -28,7 +40,12 @@ function Scoreboard({ label, columns, rows, icons, rankIcons, rankLabels }) {
       {rows.length === 0 ? (
         <p className="round-side-empty">Not captured in this recording</p>
       ) : (
-        <table className="mono data-table">
+        <table className="mono data-table scoreboard-table">
+          <colgroup>
+            {columns.map((col, i) => (
+              <col key={i} style={{ width: COLUMN_WIDTHS[col] }} />
+            ))}
+          </colgroup>
           <thead>
             <tr>
               {columns.map((col, i) => (
