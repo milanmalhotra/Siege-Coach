@@ -1,10 +1,10 @@
 import border1F from '../../resources/maps/border/r6-maps-border-blueprint-1.jpg'
 import border2F from '../../resources/maps/border/r6-maps-border-blueprint-2.jpg'
 
-// Rotation/scale/offset ported verbatim from r6-rec-parser's
-// tools/research/ground_truth/border/calibration.json -- explicitly logged there as
-// low-confidence (single match, coarse grid search). A starting point to refine visually,
-// not a finished transform.
+// Rotation/scale/offset/mirror visually confirmed against real gameplay (2026-08-04) using
+// the in-app calibration panel (ReplayCalibrationPanel.jsx) -- superseding the original
+// low-confidence values ported from r6-rec-parser's own research folder (single match,
+// coarse grid search). This is now a verified transform, not a starting point.
 //
 // Both floors share this ONE transform -- Ubisoft frames every floor of a map identically,
 // only the floor artwork differs. z-boundary between 1F and 2F confirmed by manual
@@ -14,11 +14,11 @@ import border2F from '../../resources/maps/border/r6-maps-border-blueprint-2.jpg
 // players currently still resolve to 2F (the last real floor band) until that threshold is
 // added as one more entry below.
 const BORDER_CALIBRATION = {
-  rotationDeg: 90,
-  scale: 10.0,
-  offsetX: -50.69502639770508,
-  offsetY: -447.9841499328613,
-  mirror: false,
+  rotationDeg: 180,
+  scale: 16,
+  offsetX: -658.695026397705,
+  offsetY: -836.984149932861,
+  mirror: true,
   floors: [
     { id: '1F', image: border1F, minZ: -Infinity, maxZ: 3.0 },
     { id: '2F', image: border2F, minZ: 3.0, maxZ: Infinity },
