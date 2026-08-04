@@ -94,6 +94,7 @@ def test_get_match_replay_returns_frames_and_joins_side_and_operator(db_conn):
 
     assert result["available"] is True
     assert result["duration_s"] == 2.0
+    assert result["origin"] == 2.0  # max trace-start across players, the round's nominal timer
     by_username = {p["username"]: p for p in result["players"]}
     assert by_username["GreasyJam"]["side"] == "attack"
     assert by_username["GreasyJam"]["operator"] == "Ace"
@@ -238,6 +239,7 @@ def test_get_match_replay_truncates_duration_to_last_real_trace_data(db_conn):
     assert result["available"] is True
     # duration_s must reflect the real content span (60.0s), not the nominal 180s timer.
     assert result["duration_s"] == 60.0
+    assert result["origin"] == 180.0  # the nominal timer itself, distinct from duration_s
     frames = result["players"][0]["frames"]
     assert frames[-1]["t"] == 60.0  # no frames generated past the real data
 

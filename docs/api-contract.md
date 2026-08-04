@@ -304,6 +304,7 @@ Response, one of two shapes, both `200` (never a non-2xx — the never-raise con
 {
   "available": true,
   "duration_s": 187.4,
+  "origin": 195.0,                    // round's nominal timer at round start; real game clock is origin - elapsed
   "players": [
     {
       "username": "GreasyJam",

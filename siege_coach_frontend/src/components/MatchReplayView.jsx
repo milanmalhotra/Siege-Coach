@@ -3,9 +3,15 @@ import { getReplay } from '../utils/api.js'
 import PlayerLegend from './PlayerLegend.jsx'
 import ReplayControls from './ReplayControls.jsx'
 import ReplayMapViewport from './ReplayMapViewport.jsx'
-import ReplayCalibrationPanel from './ReplayCalibrationPanel.jsx'
 import { toggleHidden } from '../utils/replayToggles.js'
 import { getMapCalibration } from '../utils/mapCalibration.js'
+
+function fmtGameClock(s) {
+  const clamped = Math.max(0, s)
+  const m = Math.floor(clamped / 60)
+  const sec = Math.floor(clamped % 60)
+  return `${m}:${String(sec).padStart(2, '0')}`
+}
 
 export default function MatchReplayView({ matchId, map, roundsCount, focalUsername, onBack }) {
   const [roundNumber, setRoundNumber] = useState(0)
@@ -15,9 +21,6 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
   const [playing, setPlaying] = useState(false)
   const [hiddenPlayers, setHiddenPlayers] = useState(() => new Set())
   const [prevRoundNumber, setPrevRoundNumber] = useState(roundNumber)
-  const [showCalibration, setShowCalibration] = useState(false)
-  const [calibrationOverride, setCalibrationOverride] = useState(() => getMapCalibration(map))
-  const [prevMap, setPrevMap] = useState(map)
   const rafRef = useRef(null)
   const lastTickRef = useRef(null)
 
@@ -27,12 +30,8 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
     setPlaying(false)
   }
 
-  if (map !== prevMap) {
-    setPrevMap(map)
-    setCalibrationOverride(getMapCalibration(map))
-  }
-
   const round = roundsCache[roundNumber]
+  const calibration = getMapCalibration(map)
 
   useEffect(() => {
     if (roundsCache[roundNumber] !== undefined) return
@@ -116,30 +115,12 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
         </p>
       )}
 
-      {round?.available && calibrationOverride && (
+      {round?.available && calibration && (
         <>
-          <div className="replay-legend-row">
-            <PlayerLegend players={round.players} hiddenPlayers={hiddenPlayers} onToggle={togglePlayer} />
-            <button
-              type="button"
-              className="replay-calibration-toggle rajdhani"
-              onClick={() => setShowCalibration((v) => !v)}
-            >
-              {showCalibration ? 'Hide calibration' : 'Calibrate'}
-            </button>
-          </div>
-          {showCalibration && (
-            <ReplayCalibrationPanel
-              coneCalibration={calibrationOverride.coneCalibration}
-              onChange={(coneCalibration) => setCalibrationOverride({ ...calibrationOverride, coneCalibration })}
-              onReset={() => setCalibrationOverride({
-                ...calibrationOverride,
-                coneCalibration: getMapCalibration(map).coneCalibration,
-              })}
-            />
-          )}
+          <PlayerLegend players={round.players} hiddenPlayers={hiddenPlayers} onToggle={togglePlayer} />
+          <p className="mono replay-game-time">{fmtGameClock(round.origin - elapsed)}</p>
           <ReplayMapViewport
-            calibration={calibrationOverride}
+            calibration={calibration}
             players={round.players}
             hiddenPlayers={hiddenPlayers}
             elapsed={elapsed}

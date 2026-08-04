@@ -149,7 +149,15 @@ def get_match_replay(match_id: str, round_number: int) -> dict:
                     "shot_times": sorted(shot_times_by_shooter.get(username, [])),
                 })
 
-            return {"available": True, "duration_s": duration_s, "players": players}
+            # `origin` is the round's nominal timer at round start (see above) -- exposed so the
+            # UI can show the real in-game countdown clock (origin - elapsed), the same basis
+            # match_detail's kill_feed uses, distinct from the 0-based playback/scrub clock.
+            return {
+                "available": True,
+                "duration_s": duration_s,
+                "origin": round(origin, 3),
+                "players": players,
+            }
         finally:
             conn.close()
     except Exception:

@@ -4,7 +4,7 @@ function LegendGroup({ label, players, hiddenPlayers, onToggle }) {
   if (!players.length) return null
   return (
     <div className="replay-legend-group">
-      <p className="rajdhani replay-legend-label">{label}</p>
+      <span className="rajdhani replay-legend-label">{label}</span>
       {players.map((p) => (
         <button
           key={p.username}
