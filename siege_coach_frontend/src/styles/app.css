@@ -881,3 +881,17 @@
 .replay-token-focal {
   stroke-width: 5;
 }
+
+.replay-launch-button {
+  background: var(--accent);
+  border: none;
+  border-radius: 6px;
+  color: var(--accent-contrast);
+  cursor: pointer;
+  padding: 8px 16px;
+}
+
+.replay-launch-unavailable {
+  color: var(--text-dim);
+  font-size: 0.9rem;
+}
