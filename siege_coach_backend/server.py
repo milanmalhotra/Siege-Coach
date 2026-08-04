@@ -18,6 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from siege_coach_backend.dispatch import answer, resolve_followup
+from siege_coach_backend.data.replay_positions import get_match_replay
 import siege_coach_backend.data.live_stats as live_stats
 import siege_coach_backend.data.replay_ingest as replay_ingest
 import siege_coach_backend.config.logging_config as logging_config
@@ -103,6 +104,11 @@ def _run_ingestion(replay_dir: str) -> None:
 def ingest_status() -> dict:
     with _INGEST_LOCK:
         return dict(_INGEST_STATE)
+
+
+@app.get("/api/replay/{match_id}/{round_number}")
+def replay(match_id: str, round_number: int) -> dict:
+    return get_match_replay(match_id, round_number)  # already never-raises (ADR-0005)
 
 
 @app.post("/api/setup")

@@ -188,6 +188,30 @@ def test_second_setup_while_running_does_not_start_second_thread(monkeypatch, tm
     assert len(started) == 1
 
 
+def test_replay_endpoint_returns_get_match_replay_result():
+    fake_result = {"available": True, "duration_s": 90.0, "players": []}
+    with patch.object(server, "get_match_replay", return_value=fake_result) as mocked:
+        response = client.get("/api/replay/some-match-id/2")
+
+    assert response.status_code == 200
+    assert response.json() == fake_result
+    mocked.assert_called_once_with("some-match-id", 2)
+
+
+def test_replay_endpoint_passes_through_unavailable_result():
+    fake_result = {"available": False, "reason": "no stored replay data for this match"}
+    with patch.object(server, "get_match_replay", return_value=fake_result):
+        response = client.get("/api/replay/some-match-id/0")
+
+    assert response.status_code == 200
+    assert response.json() == fake_result
+
+
+def test_replay_endpoint_rejects_non_integer_round_number():
+    response = client.get("/api/replay/some-match-id/not-a-number")
+    assert response.status_code == 422
+
+
 def test_ask_endpoint_passes_gamertag_as_default_username():
     captured = {}
 

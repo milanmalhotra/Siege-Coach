@@ -22,6 +22,11 @@ Scenario types (the "scenario" field of each case in api_cases.json):
                       pytest duplicate (tests/test_server.py mocks answer() entirely).
                       Note: /api/ask narrates by design, so each ask case costs one extra
                       LLM call vs. the live smoke suite's narrate=False cases.
+  replay_endpoint  -- GET /api/replay/{match_id}/{round_number} against the REAL database,
+                      unmocked -- this is what makes it an eval case rather than a
+                      pytest duplicate (tests/test_server.py mocks get_match_replay()
+                      entirely). Proves the never-raise contract holds end-to-end for an
+                      unknown match_id (no 404/500), not just at the unit level.
 
 Usage: venv/Scripts/python eval/run_api_eval.py
 """
@@ -168,11 +173,23 @@ def run_ask(case: dict):
     return check_required_fields(rows, case.get("required_fields", {}))
 
 
+def run_replay_endpoint(case: dict):
+    """GET /api/replay/{match_id}/{round_number} against the real database, unmocked --
+    an unknown match_id must degrade to available:false via get_match_replay's never-raise
+    contract, never a 404/500."""
+    resp = client.get(f"/api/replay/{case['match_id']}/{case['round_number']}")
+    body = resp.json()
+    if body != case["expected_response"]:
+        return False, f"expected {case['expected_response']}, got {body}"
+    return True, ""
+
+
 SCENARIOS = {
     "setup_validation": run_setup_validation,
     "setup_flow": run_setup_flow,
     "setup_error": run_setup_error,
     "ask": run_ask,
+    "replay_endpoint": run_replay_endpoint,
 }
 
 

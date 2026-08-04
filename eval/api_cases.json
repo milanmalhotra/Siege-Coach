@@ -51,5 +51,16 @@
     "expected_source": "live",
     "expected_answer": [{"rank": 15, "rank_points": 2418}],
     "notes": "Named player must beat the signed-in gamertag through the endpoint too -- exact values are Xquiset's fixture (GreasyJam's would be 22/3117)."
+  },
+  {
+    "id": "api_replay_unknown_match_returns_unavailable",
+    "scenario": "replay_endpoint",
+    "match_id": "no-such-match-id-ever",
+    "round_number": 0,
+    "expected_response": {
+      "available": false,
+      "reason": "no stored replay data for this match"
+    },
+    "notes": "Real DB call, no mocking -- an unknown match_id must degrade to available:false, never a 404/500, matching the never-raise contract."
   }
 ]
