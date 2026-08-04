@@ -55,9 +55,10 @@ def get_match_replay(match_id: str, round_number: int) -> dict:
                 """,
                 (match_id, round_number),
             )
+            SIDE_LABELS = {"Attacker": "attack", "Defender": "defense"}
             meta_by_username = {
                 username.lower(): {
-                    "side": "attack" if side == "Attacker" else "defense",
+                    "side": SIDE_LABELS.get(side),
                     "operator": operator,
                 }
                 for username, side, operator in cur.fetchall()

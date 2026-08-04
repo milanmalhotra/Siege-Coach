@@ -6,18 +6,23 @@ from siege_coach_backend.data.replay_positions import get_match_replay
 TEST_MATCH_ID = "test-replay-positions-match-0001"
 
 
-@pytest.fixture
-def db_conn():
-    conn = get_conn()
-    yield conn
-    conn.close()
-
-
 def _cleanup(conn):
     cur = conn.cursor()
     cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (TEST_MATCH_ID,))
     cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (TEST_MATCH_ID,))
     conn.commit()
+
+
+@pytest.fixture
+def db_conn():
+    conn = get_conn()
+    try:
+        yield conn
+    finally:
+        # Always runs, even on a failed assertion mid-test -- a test's own inline
+        # _cleanup(conn) calls are pre-test hygiene, not a substitute for this.
+        _cleanup(conn)
+        conn.close()
 
 
 def _insert_match(conn, raw_response, source="rec-parser"):
@@ -97,6 +102,27 @@ def test_get_match_replay_returns_frames_and_joins_side_and_operator(db_conn):
     assert by_username["Mxagic"]["death"] == {"t": 1.0, "x": 10.0, "y": 10.0, "z": 0.0}
     assert len(by_username["GreasyJam"]["frames"]) > 0
     assert by_username["GreasyJam"]["frames"][0]["t"] == 0.0
+
+    _cleanup(db_conn)
+
+
+def test_get_match_replay_maps_null_or_unrecognized_side_to_none(db_conn):
+    # replay_operator_round_stats.side is nullable -- SIDE_BY_TEAM_ROLE.get(team_role) in
+    # replay_ingest.py returns None for an unrecognized team_role. That genuine "unknown" case
+    # must surface as side=None, never silently collapse to "defense".
+    _cleanup(db_conn)
+    _insert_match(db_conn, {"rounds": [_round_with_positions()]})
+    _insert_round_stats(db_conn, 0, [
+        ("GreasyJam", None, "Ace"),
+        ("Mxagic", "Defender", "Rook"),
+    ])
+
+    result = get_match_replay(TEST_MATCH_ID, 0)
+
+    by_username = {p["username"]: p for p in result["players"]}
+    assert by_username["GreasyJam"]["side"] is None
+    assert by_username["GreasyJam"]["operator"] == "Ace"
+    assert by_username["Mxagic"]["side"] == "defense"
 
     _cleanup(db_conn)
 
