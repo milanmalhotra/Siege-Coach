@@ -3,6 +3,7 @@ import { getReplay } from '../utils/api.js'
 import PlayerLegend from './PlayerLegend.jsx'
 import ReplayControls from './ReplayControls.jsx'
 import ReplayMapViewport from './ReplayMapViewport.jsx'
+import ReplayCalibrationPanel from './ReplayCalibrationPanel.jsx'
 import { toggleHidden } from '../utils/replayToggles.js'
 import { getMapCalibration } from '../utils/mapCalibration.js'
 
@@ -14,6 +15,9 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
   const [playing, setPlaying] = useState(false)
   const [hiddenPlayers, setHiddenPlayers] = useState(() => new Set())
   const [prevRoundNumber, setPrevRoundNumber] = useState(roundNumber)
+  const [showCalibration, setShowCalibration] = useState(false)
+  const [calibrationOverride, setCalibrationOverride] = useState(() => getMapCalibration(map))
+  const [prevMap, setPrevMap] = useState(map)
   const rafRef = useRef(null)
   const lastTickRef = useRef(null)
 
@@ -21,6 +25,11 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
     setPrevRoundNumber(roundNumber)
     setElapsed(0)
     setPlaying(false)
+  }
+
+  if (map !== prevMap) {
+    setPrevMap(map)
+    setCalibrationOverride(getMapCalibration(map))
   }
 
   const round = roundsCache[roundNumber]
@@ -107,30 +116,41 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
         </p>
       )}
 
-      {round?.available && (() => {
-        const calibration = getMapCalibration(map)
-        return (
-          <>
+      {round?.available && calibrationOverride && (
+        <>
+          <div className="replay-legend-row">
             <PlayerLegend players={round.players} hiddenPlayers={hiddenPlayers} onToggle={togglePlayer} />
-            {calibration && (
-              <ReplayMapViewport
-                calibration={calibration}
-                players={round.players}
-                hiddenPlayers={hiddenPlayers}
-                elapsed={elapsed}
-                focalUsername={focalUsername}
-              />
-            )}
-            <ReplayControls
-              elapsed={elapsed}
-              durationS={round.duration_s}
-              playing={playing}
-              onPlayPause={() => setPlaying((p) => !p)}
-              onScrub={(value) => { setPlaying(false); setElapsed(value) }}
+            <button
+              type="button"
+              className="replay-calibration-toggle rajdhani"
+              onClick={() => setShowCalibration((v) => !v)}
+            >
+              {showCalibration ? 'Hide calibration' : 'Calibrate'}
+            </button>
+          </div>
+          {showCalibration && (
+            <ReplayCalibrationPanel
+              calibration={calibrationOverride}
+              onChange={setCalibrationOverride}
+              onReset={() => setCalibrationOverride(getMapCalibration(map))}
             />
-          </>
-        )
-      })()}
+          )}
+          <ReplayMapViewport
+            calibration={calibrationOverride}
+            players={round.players}
+            hiddenPlayers={hiddenPlayers}
+            elapsed={elapsed}
+            focalUsername={focalUsername}
+          />
+          <ReplayControls
+            elapsed={elapsed}
+            durationS={round.duration_s}
+            playing={playing}
+            onPlayPause={() => setPlaying((p) => !p)}
+            onScrub={(value) => { setPlaying(false); setElapsed(value) }}
+          />
+        </>
+      )}
 
       <p className="replay-attribution mono">Map blueprint &copy; Ubisoft, non-commercial use</p>
     </div>

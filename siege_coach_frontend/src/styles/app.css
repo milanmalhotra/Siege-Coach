@@ -895,3 +895,84 @@
   color: var(--text-dim);
   font-size: 0.9rem;
 }
+
+.replay-legend-row {
+  align-items: flex-start;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.replay-calibration-toggle {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-dim);
+  cursor: pointer;
+  flex-shrink: 0;
+  font-size: 0.8rem;
+  padding: 4px 10px;
+}
+
+.replay-calibration-panel {
+  background: var(--inset);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+
+.replay-calibration-title {
+  color: var(--text-dim);
+  font-size: 0.8rem;
+}
+
+.replay-calibration-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.replay-calibration-field {
+  color: var(--text-dim);
+  display: flex;
+  flex-direction: column;
+  font-size: 0.75rem;
+  gap: 2px;
+}
+
+.replay-calibration-field input {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  padding: 4px 6px;
+  width: 110px;
+}
+
+.replay-calibration-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.replay-calibration-button {
+  background: var(--accent);
+  border: none;
+  border-radius: 6px;
+  color: var(--accent-contrast);
+  cursor: pointer;
+  font-size: 0.8rem;
+  padding: 4px 10px;
+}
+
+.replay-calibration-output {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-dim);
+  font-size: 0.75rem;
+  resize: none;
+  width: 100%;
+}
