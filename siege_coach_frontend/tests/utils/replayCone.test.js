@@ -1,17 +1,36 @@
 import { describe, it, expect } from 'vitest'
-import { conePoints } from '../../src/components/ReplayMapViewport.jsx'
+import { conePath } from '../../src/components/ReplayMapViewport.jsx'
 
-describe('conePoints', () => {
-  it('produces three comma/space-separated coordinate pairs', () => {
-    const points = conePoints(100, 100, 0)
-    const pairs = points.trim().split(' ')
-    expect(pairs).toHaveLength(3)
-    pairs.forEach((pair) => expect(pair.split(',')).toHaveLength(2))
+const CONE_LENGTH = 60
+const CONE_HALF_ANGLE_DEG = 45
+
+function parseConePath(path) {
+  const match = path.match(
+    /^M ([\d.-]+) ([\d.-]+) L ([\d.-]+) ([\d.-]+) A ([\d.-]+) ([\d.-]+) 0 0 1 ([\d.-]+) ([\d.-]+) Z$/
+  )
+  return match ? match.slice(1).map(Number) : null
+}
+
+describe('conePath', () => {
+  it('starts at the token center, arcs between the two side points at the cone radius, and closes', () => {
+    const [mx, my, lx, ly, arcRx, arcRy, rx, ry] = parseConePath(conePath(100, 100, 0))
+    expect(mx).toBe(100)
+    expect(my).toBe(100)
+    expect(arcRx).toBe(CONE_LENGTH)
+    expect(arcRy).toBe(CONE_LENGTH)
+
+    const halfRad = (CONE_HALF_ANGLE_DEG * Math.PI) / 180
+    expect(lx).toBeCloseTo(100 - CONE_LENGTH * Math.sin(halfRad))
+    expect(ly).toBeCloseTo(100 - CONE_LENGTH * Math.cos(halfRad))
+    expect(rx).toBeCloseTo(100 + CONE_LENGTH * Math.sin(halfRad))
+    expect(ry).toBeCloseTo(100 - CONE_LENGTH * Math.cos(halfRad))
   })
 
-  it('starts at the token center', () => {
-    const points = conePoints(50, 60, 90)
-    const [origin] = points.trim().split(' ')
-    expect(origin).toBe('50,60')
+  it('rotates the arc endpoints to follow yaw', () => {
+    const [, , lx90, ly90, , , rx90, ry90] = parseConePath(conePath(0, 0, 90))
+    // At yaw=90 the cone points "right" (+x); left/right endpoints straddle that direction.
+    expect(lx90).toBeGreaterThan(0)
+    expect(rx90).toBeGreaterThan(0)
+    expect(ly90).toBeLessThan(ry90) // left point rotated toward -y relative to right point
   })
 })

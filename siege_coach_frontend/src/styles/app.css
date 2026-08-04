@@ -859,13 +859,33 @@
   stroke: none;
 }
 
-.replay-token-cone-stop-inner {
+.replay-token-cone-stop-inner-attack {
   stop-color: var(--accent);
-  stop-opacity: 0.55;
+  stop-opacity: 0.85;
 }
 
-.replay-token-cone-stop-outer {
+.replay-token-cone-stop-mid-attack {
   stop-color: var(--accent);
+  stop-opacity: 0.5;
+}
+
+.replay-token-cone-stop-outer-attack {
+  stop-color: var(--accent);
+  stop-opacity: 0;
+}
+
+.replay-token-cone-stop-inner-defense {
+  stop-color: var(--chart-2);
+  stop-opacity: 0.85;
+}
+
+.replay-token-cone-stop-mid-defense {
+  stop-color: var(--chart-2);
+  stop-opacity: 0.5;
+}
+
+.replay-token-cone-stop-outer-defense {
+  stop-color: var(--chart-2);
   stop-opacity: 0;
 }
 

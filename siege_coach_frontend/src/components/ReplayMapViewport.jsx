@@ -13,7 +13,9 @@ const CONE_HALF_ANGLE_DEG = 45
 // Exported (not just used internally) so it's unit-testable as pure geometry -- no vitest
 // component-rendering setup exists in this package, so this is the one piece of this file's
 // logic that gets automated coverage; the rest is checked manually (see the implementation plan).
-export function conePoints(px, py, yawDeg) {
+// A real pie-slice/sector (rounded outer edge via an SVG arc), not a flat-topped triangle --
+// matches r6-rec-parser's own visualization POC's cone shape.
+export function conePath(px, py, yawDeg) {
   const yawRad = (yawDeg * Math.PI) / 180
   const leftRad = yawRad - (CONE_HALF_ANGLE_DEG * Math.PI) / 180
   const rightRad = yawRad + (CONE_HALF_ANGLE_DEG * Math.PI) / 180
@@ -21,7 +23,7 @@ export function conePoints(px, py, yawDeg) {
   const leftY = py - CONE_LENGTH * Math.cos(leftRad)
   const rightX = px + CONE_LENGTH * Math.sin(rightRad)
   const rightY = py - CONE_LENGTH * Math.cos(rightRad)
-  return `${px},${py} ${leftX},${leftY} ${rightX},${rightY}`
+  return `M ${px} ${py} L ${leftX} ${leftY} A ${CONE_LENGTH} ${CONE_LENGTH} 0 0 1 ${rightX} ${rightY} Z`
 }
 
 export default function ReplayMapViewport({ calibration, players, hiddenPlayers, elapsed, focalUsername }) {
@@ -40,7 +42,8 @@ export default function ReplayMapViewport({ calibration, players, hiddenPlayers,
           const { px, py } = worldToMapPixel(frame.x, frame.y, calibration)
           const dead = isDead(p.death, elapsed)
           const iconUrl = dead ? deathSkullUrl : operatorIconUrl(p.operator)
-          const ringClass = p.side === 'attack' ? 'replay-token-ring-attack' : 'replay-token-ring-defense'
+          const sideSuffix = p.side === 'attack' ? 'attack' : 'defense'
+          const ringClass = `replay-token-ring-${sideSuffix}`
           const isFocal = p.username.toLowerCase() === focalUsername?.toLowerCase()
           const coneGradientId = `replay-cone-gradient-${i}`
           return (
@@ -54,13 +57,14 @@ export default function ReplayMapViewport({ calibration, players, hiddenPlayers,
                     r={CONE_LENGTH}
                     gradientUnits="userSpaceOnUse"
                   >
-                    <stop offset="0%" className="replay-token-cone-stop-inner" />
-                    <stop offset="100%" className="replay-token-cone-stop-outer" />
+                    <stop offset="0%" className={`replay-token-cone-stop-inner-${sideSuffix}`} />
+                    <stop offset="60%" className={`replay-token-cone-stop-mid-${sideSuffix}`} />
+                    <stop offset="100%" className={`replay-token-cone-stop-outer-${sideSuffix}`} />
                   </radialGradient>
-                  <polygon
+                  <path
                     className="replay-token-cone"
                     fill={`url(#${coneGradientId})`}
-                    points={conePoints(px, py, calibrateYawDeg(frame.yaw, calibration.coneCalibration))}
+                    d={conePath(px, py, calibrateYawDeg(frame.yaw, calibration.coneCalibration))}
                   />
                 </>
               )}
