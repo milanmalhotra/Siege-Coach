@@ -910,6 +910,24 @@
   stroke-width: 5;
 }
 
+.replay-token-off-floor {
+  opacity: 0.35;
+}
+
+.replay-token-floor-arrow {
+  font-size: 20px;
+  font-weight: bold;
+  text-anchor: middle;
+}
+
+.replay-token-floor-arrow-attack {
+  fill: var(--accent);
+}
+
+.replay-token-floor-arrow-defense {
+  fill: var(--chart-2);
+}
+
 .replay-launch-button {
   background: var(--accent);
   border: none;

@@ -46,47 +46,65 @@ export default function ReplayMapViewport({ calibration, players, hiddenPlayers,
           const ringClass = `replay-token-ring-${sideSuffix}`
           const isFocal = p.username.toLowerCase() === focalUsername?.toLowerCase()
           const coneGradientId = `replay-cone-gradient-${i}`
+          // Two players standing "next to each other" on screen can be on entirely different
+          // floors (x,y alone don't capture that) -- dim anyone not on the currently-displayed
+          // floor and mark which direction they actually are, so it doesn't read as a
+          // same-floor engagement that never happens.
+          const playerFloor = selectFloor(calibration.floors, frame.z)
+          const offFloor = playerFloor.id !== floor.id
+          const floorDirection = frame.z >= floor.maxZ ? 'above' : frame.z < floor.minZ ? 'below' : null
           return (
-            <g key={p.username} className="replay-token">
-              {!dead && frame.yaw != null && (
-                <>
-                  <radialGradient
-                    id={coneGradientId}
-                    cx={px}
-                    cy={py}
-                    r={CONE_LENGTH}
-                    gradientUnits="userSpaceOnUse"
-                  >
-                    <stop offset="0%" className={`replay-token-cone-stop-inner-${sideSuffix}`} />
-                    <stop offset="60%" className={`replay-token-cone-stop-mid-${sideSuffix}`} />
-                    <stop offset="100%" className={`replay-token-cone-stop-outer-${sideSuffix}`} />
-                  </radialGradient>
-                  <path
-                    className="replay-token-cone"
-                    fill={`url(#${coneGradientId})`}
-                    d={conePath(px, py, calibrateYawDeg(frame.yaw, calibration.coneCalibration))}
-                  />
-                </>
-              )}
-              <circle
-                cx={px}
-                cy={py}
-                r={TOKEN_RADIUS}
-                className={[
-                  'replay-token-circle',
-                  ringClass,
-                  dead ? 'replay-token-dead' : '',
-                  isFocal ? 'replay-token-focal' : '',
-                ].filter(Boolean).join(' ')}
-              />
-              {iconUrl && (
-                <image
-                  href={iconUrl}
-                  x={px - TOKEN_RADIUS * 0.75}
-                  y={py - TOKEN_RADIUS * 0.75}
-                  width={TOKEN_RADIUS * 1.5}
-                  height={TOKEN_RADIUS * 1.5}
+            <g key={p.username}>
+              <g className={`replay-token ${offFloor ? 'replay-token-off-floor' : ''}`}>
+                {!dead && frame.yaw != null && (
+                  <>
+                    <radialGradient
+                      id={coneGradientId}
+                      cx={px}
+                      cy={py}
+                      r={CONE_LENGTH}
+                      gradientUnits="userSpaceOnUse"
+                    >
+                      <stop offset="0%" className={`replay-token-cone-stop-inner-${sideSuffix}`} />
+                      <stop offset="60%" className={`replay-token-cone-stop-mid-${sideSuffix}`} />
+                      <stop offset="100%" className={`replay-token-cone-stop-outer-${sideSuffix}`} />
+                    </radialGradient>
+                    <path
+                      className="replay-token-cone"
+                      fill={`url(#${coneGradientId})`}
+                      d={conePath(px, py, calibrateYawDeg(frame.yaw, calibration.coneCalibration))}
+                    />
+                  </>
+                )}
+                <circle
+                  cx={px}
+                  cy={py}
+                  r={TOKEN_RADIUS}
+                  className={[
+                    'replay-token-circle',
+                    ringClass,
+                    dead ? 'replay-token-dead' : '',
+                    isFocal ? 'replay-token-focal' : '',
+                  ].filter(Boolean).join(' ')}
                 />
+                {iconUrl && (
+                  <image
+                    href={iconUrl}
+                    x={px - TOKEN_RADIUS * 0.75}
+                    y={py - TOKEN_RADIUS * 0.75}
+                    width={TOKEN_RADIUS * 1.5}
+                    height={TOKEN_RADIUS * 1.5}
+                  />
+                )}
+              </g>
+              {offFloor && floorDirection && (
+                <text
+                  x={px + TOKEN_RADIUS + 3}
+                  y={py - TOKEN_RADIUS + 2}
+                  className={`replay-token-floor-arrow replay-token-floor-arrow-${sideSuffix}`}
+                >
+                  {floorDirection === 'above' ? '▲' : '▼'}
+                </text>
               )}
             </g>
           )
