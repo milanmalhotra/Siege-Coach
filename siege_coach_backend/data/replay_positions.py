@@ -54,7 +54,7 @@ def get_match_replay(match_id: str, round_number: int) -> dict:
             # basis for resampling and death-time conversion.
             trace_starts = [pp["trace"][0][0] for pp in players_positions if pp.get("trace")]
             origin = max(trace_starts) if trace_starts else None
-            if not origin:
+            if origin is None:
                 return {"available": False, "reason": "no positions captured for this round"}
 
             # `origin` is the FULL nominal round timer, but rounds routinely end early
@@ -65,8 +65,22 @@ def get_match_replay(match_id: str, round_number: int) -> dict:
             # latest into the round (the smallest last-trace-entry countdown value, converted
             # to elapsed via the same origin).
             trace_ends = [pp["trace"][-1][0] for pp in players_positions if pp.get("trace")]
-            duration_s = round(origin - min(trace_ends), 3) if trace_ends else None
-            if not duration_s:
+            content_end = origin - min(trace_ends) if trace_ends else None
+
+            # A player's recorded death time is often slightly LATER than their trace's last
+            # sample (the trace stops a moment before the death event itself is logged).
+            # duration_s must cover whichever is later -- the last real trace data, or the
+            # latest recorded death -- or a round-deciding final kill (frequently the latest
+            # event in the round) becomes unreachable once playback is clamped to duration_s.
+            death_ends = [
+                origin - pp["death"]["timeSecs"]
+                for pp in players_positions
+                if pp.get("death") and pp["death"].get("timeSecs") is not None
+            ]
+
+            candidates = [v for v in [content_end, *death_ends] if v is not None]
+            duration_s = round(max(candidates), 3) if candidates else None
+            if duration_s is None or duration_s <= 0:
                 return {"available": False, "reason": "no positions captured for this round"}
 
             cur.execute(

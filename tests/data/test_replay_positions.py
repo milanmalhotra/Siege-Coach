@@ -241,3 +241,35 @@ def test_get_match_replay_truncates_duration_to_last_real_trace_data(db_conn):
     assert frames[-1]["t"] == 60.0  # no frames generated past the real data
 
     _cleanup(db_conn)
+
+
+def test_get_match_replay_extends_duration_to_cover_a_late_death(db_conn):
+    _cleanup(db_conn)
+    round_with_late_death = {
+        "positions": {
+            "players": [
+                {
+                    "username": "GreasyJam",
+                    "attribution": "elimination",
+                    # Trace stops recording at countdown 120.5 (elapsed 59.5s), but the
+                    # recorded death time is countdown 120.0 (elapsed 60.0s) -- slightly
+                    # LATER than the last trace sample. duration_s must extend to cover the
+                    # death, or the death-skull marker becomes unreachable during playback.
+                    "trace": [[180.0, 0.0, 0.0, 0.0], [120.5, 5.0, 0.0, 0.0]],
+                    "yaw": [[180.0, 0.0]],
+                    "death": {"timeSecs": 120.0, "x": 5.0, "y": 0.0, "z": 0.0},
+                },
+            ]
+        },
+    }
+    _insert_match(db_conn, {"rounds": [round_with_late_death]})
+    _insert_round_stats(db_conn, 0, [("GreasyJam", "Attacker", "Ace")])
+
+    result = get_match_replay(TEST_MATCH_ID, 0)
+
+    assert result["available"] is True
+    # duration_s must cover the death (60.0s), not stop at the last trace sample (59.5s).
+    assert result["duration_s"] == 60.0
+    assert result["players"][0]["death"]["t"] == 60.0
+
+    _cleanup(db_conn)
