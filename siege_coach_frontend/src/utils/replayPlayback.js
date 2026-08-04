@@ -1,9 +1,15 @@
+// Shortest-path angular interpolation (degrees), normalized to [0, 360): crossing the 0/360
+// boundary interpolates the short way (e.g. 350 -> 10 turns through 0/360, a 20 degree turn,
+// not the long way around through 180).
+function lerpAngleDeg(a, b, f) {
+  const diff = (((b - a + 180) % 360) + 360) % 360 - 180
+  return ((a + diff * f) % 360 + 360) % 360
+}
+
 // Frames are resampled server-side at a fixed rate (5 Hz). Snapping to the nearest frame
 // makes playback choppy at 60fps -- the same frame would render for ~12 consecutive redraws
-// before jumping to the next -- so position linearly interpolates between the two bracketing
-// frames instead. Yaw does NOT interpolate: it's held from the earlier frame, matching how
-// facing data is itself sampled server-side (sparse, hold-last-value, never invented between
-// real samples).
+// before jumping to the next -- so both position and yaw linearly interpolate between the
+// two bracketing frames (yaw via the shortest angular path) instead of snapping.
 export function frameAtElapsed(frames, elapsedS) {
   if (!frames || !frames.length) return null
   if (elapsedS <= frames[0].t) return frames[0]
@@ -17,12 +23,16 @@ export function frameAtElapsed(frames, elapsedS) {
   const b = frames[i1]
   const f = rawIndex - i0
   if (a === b || f === 0) return a
+  let yaw
+  if (a.yaw == null) yaw = b.yaw ?? null
+  else if (b.yaw == null) yaw = a.yaw
+  else yaw = lerpAngleDeg(a.yaw, b.yaw, f)
   return {
     t: elapsedS,
     x: a.x + (b.x - a.x) * f,
     y: a.y + (b.y - a.y) * f,
     z: a.z + (b.z - a.z) * f,
-    yaw: a.yaw,
+    yaw,
   }
 }
 

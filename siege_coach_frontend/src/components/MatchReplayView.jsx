@@ -130,9 +130,12 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
           </div>
           {showCalibration && (
             <ReplayCalibrationPanel
-              calibration={calibrationOverride}
-              onChange={setCalibrationOverride}
-              onReset={() => setCalibrationOverride(getMapCalibration(map))}
+              coneCalibration={calibrationOverride.coneCalibration}
+              onChange={(coneCalibration) => setCalibrationOverride({ ...calibrationOverride, coneCalibration })}
+              onReset={() => setCalibrationOverride({
+                ...calibrationOverride,
+                coneCalibration: getMapCalibration(map).coneCalibration,
+              })}
             />
           )}
           <ReplayMapViewport

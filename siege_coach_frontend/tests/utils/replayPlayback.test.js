@@ -33,10 +33,29 @@ describe('frameAtElapsed', () => {
     expect(result.t).toBe(0.1)
   })
 
-  it('holds yaw from the earlier frame rather than interpolating it', () => {
-    // FRAMES[0].yaw=0, FRAMES[1].yaw=10 -- interpolating would give 5, holding gives 0.
+  it('linearly interpolates yaw between the two bracketing frames', () => {
+    // FRAMES[0].yaw=0, FRAMES[1].yaw=10, halfway (f=0.5) -> 5.
     const result = frameAtElapsed(FRAMES, 0.1)
-    expect(result.yaw).toBe(0)
+    expect(result.yaw).toBeCloseTo(5)
+  })
+
+  it('interpolates yaw the short way across the 0/360 boundary', () => {
+    const frames = [
+      { t: 0.0, x: 0, y: 0, z: 0, yaw: 350 },
+      { t: 0.2, x: 0, y: 0, z: 0, yaw: 10 },
+    ]
+    // Naive linear interpolation would give 180 (the long way around); the short way
+    // crosses 0/360 and should land near 0 at the halfway point.
+    const result = frameAtElapsed(frames, 0.1)
+    expect(result.yaw).toBeCloseTo(0)
+  })
+
+  it('holds yaw from whichever bracketing frame has a real value when the other is null', () => {
+    const frames = [
+      { t: 0.0, x: 0, y: 0, z: 0, yaw: null },
+      { t: 0.2, x: 1, y: 0, z: 0, yaw: 10 },
+    ]
+    expect(frameAtElapsed(frames, 0.1).yaw).toBe(10)
   })
 })
 

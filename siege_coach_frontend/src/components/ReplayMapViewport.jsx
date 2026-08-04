@@ -1,6 +1,6 @@
 import { operatorIconUrl } from '../utils/operatorIcons.js'
 import { selectFloor } from '../utils/replayFloors.js'
-import { worldToMapPixel } from '../utils/mapCalibration.js'
+import { worldToMapPixel, calibrateYawDeg } from '../utils/mapCalibration.js'
 import { frameAtElapsed, isDead } from '../utils/replayPlayback.js'
 import deathSkullUrl from '../../resources/misc/Death_skull.svg'
 
@@ -45,7 +45,10 @@ export default function ReplayMapViewport({ calibration, players, hiddenPlayers,
           return (
             <g key={p.username} className="replay-token">
               {!dead && frame.yaw != null && (
-                <polygon className="replay-token-cone" points={conePoints(px, py, frame.yaw)} />
+                <polygon
+                  className="replay-token-cone"
+                  points={conePoints(px, py, calibrateYawDeg(frame.yaw, calibration.coneCalibration))}
+                />
               )}
               <circle
                 cx={px}

@@ -12,38 +12,36 @@ function numberField(label, value, onChange, step) {
   )
 }
 
-function formatValues(calibration) {
+function formatValues(coneCalibration) {
   return [
-    `rotationDeg: ${calibration.rotationDeg},`,
-    `scale: ${calibration.scale},`,
-    `offsetX: ${calibration.offsetX},`,
-    `offsetY: ${calibration.offsetY},`,
-    `mirror: ${calibration.mirror ?? false},`,
+    `mirror: ${coneCalibration.mirror},`,
+    `offsetDeg: ${coneCalibration.offsetDeg},`,
   ].join('\n')
 }
 
-export default function ReplayCalibrationPanel({ calibration, onChange, onReset }) {
+// Position calibration (rotation/scale/offset/mirror) was tuned live via this same panel and
+// is now hardcoded in mapCalibration.js -- this panel is scoped to cone calibration only,
+// which is the thing that still needs live tuning (the cone's yaw convention is independent
+// of the position transform, see calibrateYawDeg's own comment for why).
+export default function ReplayCalibrationPanel({ coneCalibration, onChange, onReset }) {
   function set(key) {
-    return (value) => onChange({ ...calibration, [key]: value })
+    return (value) => onChange({ ...coneCalibration, [key]: value })
   }
 
   function copyValues() {
-    navigator.clipboard?.writeText(formatValues(calibration)).catch(() => {})
+    navigator.clipboard?.writeText(formatValues(coneCalibration)).catch(() => {})
   }
 
   return (
     <div className="replay-calibration-panel">
-      <p className="rajdhani replay-calibration-title">Calibration (dev only)</p>
+      <p className="rajdhani replay-calibration-title">Cone calibration (dev only)</p>
       <div className="replay-calibration-fields">
-        {numberField('Rotation (deg)', calibration.rotationDeg, set('rotationDeg'), 0.5)}
-        {numberField('Scale (px/m)', calibration.scale, set('scale'), 0.1)}
-        {numberField('Offset X', calibration.offsetX, set('offsetX'), 0.5)}
-        {numberField('Offset Y', calibration.offsetY, set('offsetY'), 0.5)}
+        {numberField('Offset (deg)', coneCalibration.offsetDeg, set('offsetDeg'), 1)}
         <label className="replay-calibration-field replay-calibration-checkbox">
           Mirror
           <input
             type="checkbox"
-            checked={!!calibration.mirror}
+            checked={!!coneCalibration.mirror}
             onChange={(e) => set('mirror')(e.target.checked)}
           />
         </label>
@@ -59,8 +57,8 @@ export default function ReplayCalibrationPanel({ calibration, onChange, onReset 
       <textarea
         className="replay-calibration-output mono"
         readOnly
-        rows={5}
-        value={formatValues(calibration)}
+        rows={3}
+        value={formatValues(coneCalibration)}
       />
     </div>
   )

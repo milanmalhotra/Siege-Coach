@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getMapCalibration, worldToMapPixel } from '../../src/utils/mapCalibration.js'
+import { getMapCalibration, worldToMapPixel, calibrateYawDeg } from '../../src/utils/mapCalibration.js'
 import { selectFloor } from '../../src/utils/replayFloors.js'
 
 describe('getMapCalibration', () => {
@@ -7,6 +7,7 @@ describe('getMapCalibration', () => {
     const calib = getMapCalibration('Border')
     expect(calib).not.toBeNull()
     expect(calib.floors.length).toBeGreaterThan(0)
+    expect(calib.coneCalibration).toEqual({ mirror: true, offsetDeg: 92 })
   })
 
   it('returns null for an uncalibrated map', () => {
@@ -46,5 +47,17 @@ describe('worldToMapPixel', () => {
     const calib = { rotationDeg: 0, scale: 10, offsetX: 0, offsetY: 0 }
     const { px } = worldToMapPixel(1, 2, calib)
     expect(px).toBeCloseTo(10)
+  })
+})
+
+describe('calibrateYawDeg', () => {
+  it('flips and adds the offset when mirror is set', () => {
+    // Matches r6-rec-parser's own validated finding for Border: flip + 92 degree offset.
+    expect(calibrateYawDeg(0, { mirror: true, offsetDeg: 92 })).toBeCloseTo(92)
+    expect(calibrateYawDeg(10, { mirror: true, offsetDeg: 92 })).toBeCloseTo(82)
+  })
+
+  it('adds the offset without flipping when mirror is false', () => {
+    expect(calibrateYawDeg(10, { mirror: false, offsetDeg: 92 })).toBeCloseTo(102)
   })
 })
