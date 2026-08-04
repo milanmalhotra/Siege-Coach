@@ -313,7 +313,8 @@ Response, one of two shapes, both `200` (never a non-2xx — the never-raise con
         { "t": 0.0, "x": 12.4, "y": -3.1, "z": 0.0, "yaw": 87.5 },  // yaw null if unresolved
         { "t": 0.2, "x": 12.6, "y": -3.0, "z": 0.0, "yaw": 88.1 }
       ],
-      "death": { "t": 94.2, "x": 10.1, "y": -1.4, "z": 0.0 }   // or null if the player survived the round
+      "death": { "t": 94.2, "x": 10.1, "y": -1.4, "z": 0.0 },  // or null if the player survived the round
+      "shot_times": [12.4, 12.8, 45.0]                        // elapsed seconds of each trigger-pull; [] if none/unresolved
     }
   ]
 }
@@ -325,6 +326,11 @@ Response, one of two shapes, both `200` (never a non-2xx — the never-raise con
 `replay_ingest.py` already stores per match — no new ingestion, no LLM involvement. Position and
 yaw traces are resampled from their sparse, sparse-and-independent source rates onto one shared
 5 Hz timeline by `domain/position_resampling.py` before being returned.
+
+`shot_times` comes from `raw_response.rounds[i].shots` (individual trigger-pull events, not a
+continuous firing state) grouped by `shooter` username and converted to elapsed seconds via the
+same `origin` basis as `frames`/`death`. A shot with no resolved `shooter` (unattributed) is
+dropped, never guessed onto a player.
 
 ### 2f. `source: "replay_coaching_signal"` — weakest map / gunfight / positioning
 

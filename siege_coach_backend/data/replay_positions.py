@@ -99,6 +99,21 @@ def get_match_replay(match_id: str, round_number: int) -> dict:
                 for username, side, operator in cur.fetchall()
             }
 
+            # Individual trigger-pull events (raw_response.rounds[i].shots), grouped by shooter
+            # username -- the same length-prefixed name string r6-rec-parser also attributes
+            # kill-feed entries to, confirmed against real ingested matches to match
+            # positions.players[].username exactly. Converted to elapsed via the same `origin`
+            # basis as frames/death, so the UI can compare directly against `elapsed`.
+            shot_times_by_shooter: dict[str, list[float]] = {}
+            for shot in round_data.get("shots") or []:
+                shooter = shot.get("shooter")
+                time_secs = shot.get("timeSecs")
+                if not shooter or time_secs is None:
+                    continue
+                elapsed_t = round(origin - time_secs, 3)
+                if 0 <= elapsed_t <= duration_s:
+                    shot_times_by_shooter.setdefault(shooter, []).append(elapsed_t)
+
             players = []
             for pp in players_positions:
                 username = pp.get("username")
@@ -131,6 +146,7 @@ def get_match_replay(match_id: str, round_number: int) -> dict:
                     "operator": meta["operator"] if meta else None,
                     "frames": frames,
                     "death": death_out,
+                    "shot_times": sorted(shot_times_by_shooter.get(username, [])),
                 })
 
             return {"available": True, "duration_s": duration_s, "players": players}

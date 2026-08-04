@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { frameAtElapsed, isDead } from '../../src/utils/replayPlayback.js'
+import { frameAtElapsed, isDead, isFiring } from '../../src/utils/replayPlayback.js'
 
 const FRAMES = [
   { t: 0.0, x: 0, y: 0, z: 0, yaw: 0 },
@@ -69,5 +69,27 @@ describe('isDead', () => {
     expect(isDead(death, 0.9)).toBe(false)
     expect(isDead(death, 1.0)).toBe(true)
     expect(isDead(death, 5.0)).toBe(true)
+  })
+})
+
+describe('isFiring', () => {
+  it('is false with no shot times', () => {
+    expect(isFiring([], 5)).toBe(false)
+    expect(isFiring(null, 5)).toBe(false)
+  })
+
+  it('is true for a brief window starting at a shot time, then false again', () => {
+    expect(isFiring([10.0], 9.9)).toBe(false)
+    expect(isFiring([10.0], 10.0)).toBe(true)
+    expect(isFiring([10.0], 10.1)).toBe(true)
+    expect(isFiring([10.0], 10.3)).toBe(false)
+  })
+
+  it('stays true across a burst of shots closer together than the window', () => {
+    // Consecutive shots 0.1s apart (inside the pulse window) should read as one
+    // continuous firing state, not flicker off between them.
+    const shots = [10.0, 10.1, 10.2]
+    expect(isFiring(shots, 10.15)).toBe(true)
+    expect(isFiring(shots, 10.25)).toBe(true)
   })
 })

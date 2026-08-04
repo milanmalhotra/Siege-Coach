@@ -928,6 +928,34 @@
   stroke: var(--chart-2);
 }
 
+.replay-token-firing-ring {
+  animation: replay-firing-pulse 0.45s ease-out infinite;
+  fill: none;
+  pointer-events: none;
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.replay-token-firing-ring-attack {
+  stroke: var(--accent);
+}
+
+.replay-token-firing-ring-defense {
+  stroke: var(--chart-2);
+}
+
+@keyframes replay-firing-pulse {
+  0% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
 .replay-launch-button {
   background: var(--accent);
   border: none;

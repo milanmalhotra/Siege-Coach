@@ -1,7 +1,7 @@
 import { operatorIconUrl } from '../utils/operatorIcons.js'
 import { selectFloor } from '../utils/replayFloors.js'
 import { worldToMapPixel, calibrateYawDeg } from '../utils/mapCalibration.js'
-import { frameAtElapsed, isDead } from '../utils/replayPlayback.js'
+import { frameAtElapsed, isDead, isFiring } from '../utils/replayPlayback.js'
 import deathSkullUrl from '../../resources/misc/Death_skull.svg'
 
 const VIEWPORT_W = 1600
@@ -11,6 +11,7 @@ const CONE_LENGTH = 60
 const CONE_HALF_ANGLE_DEG = 45
 const CHEVRON_HALF_WIDTH = 5
 const CHEVRON_HEIGHT = 3
+const FIRING_RING_RADIUS = TOKEN_RADIUS + 4
 
 // Exported (not just used internally) so it's unit-testable as pure geometry -- no vitest
 // component-rendering setup exists in this package, so this is the one piece of this file's
@@ -54,6 +55,7 @@ export default function ReplayMapViewport({ calibration, players, hiddenPlayers,
           if (!frame) return null
           const { px, py } = worldToMapPixel(frame.x, frame.y, calibration)
           const dead = isDead(p.death, elapsed)
+          const firing = !dead && isFiring(p.shot_times, elapsed)
           const iconUrl = dead ? deathSkullUrl : operatorIconUrl(p.operator)
           const sideSuffix = p.side === 'attack' ? 'attack' : 'defense'
           const ringClass = `replay-token-ring-${sideSuffix}`
@@ -107,6 +109,14 @@ export default function ReplayMapViewport({ calibration, players, hiddenPlayers,
                     y={py - TOKEN_RADIUS * 0.75}
                     width={TOKEN_RADIUS * 1.5}
                     height={TOKEN_RADIUS * 1.5}
+                  />
+                )}
+                {firing && (
+                  <circle
+                    cx={px}
+                    cy={py}
+                    r={FIRING_RING_RADIUS}
+                    className={`replay-token-firing-ring replay-token-firing-ring-${sideSuffix}`}
                   />
                 )}
               </g>

@@ -101,6 +101,7 @@ def test_get_match_replay_returns_frames_and_joins_side_and_operator(db_conn):
     assert by_username["Mxagic"]["death"] == {"t": 1.0, "x": 10.0, "y": 10.0, "z": 0.0}
     assert len(by_username["GreasyJam"]["frames"]) > 0
     assert by_username["GreasyJam"]["frames"][0]["t"] == 0.0
+    assert by_username["GreasyJam"]["shot_times"] == []  # round_data has no "shots" key
 
     _cleanup(db_conn)
 
@@ -239,6 +240,54 @@ def test_get_match_replay_truncates_duration_to_last_real_trace_data(db_conn):
     assert result["duration_s"] == 60.0
     frames = result["players"][0]["frames"]
     assert frames[-1]["t"] == 60.0  # no frames generated past the real data
+
+    _cleanup(db_conn)
+
+
+def test_get_match_replay_extracts_shot_times_per_player(db_conn):
+    _cleanup(db_conn)
+    round_with_shots = {
+        "positions": {
+            "players": [
+                {
+                    "username": "GreasyJam",
+                    "attribution": "binding",
+                    "trace": [[180.0, 0.0, 0.0, 0.0], [0.0, 5.0, 0.0, 0.0]],
+                    "yaw": [[180.0, 0.0]],
+                    "death": None,
+                },
+                {
+                    "username": "Mxagic",
+                    "attribution": "elimination",
+                    "trace": [[180.0, 10.0, 10.0, 0.0], [0.0, 10.0, 10.0, 0.0]],
+                    "yaw": [[180.0, 180.0]],
+                    "death": None,
+                },
+            ]
+        },
+        # Individual trigger-pull events -- countdown-descending, same basis as the traces
+        # above. GreasyJam fires twice (elapsed 10.0s and 20.0s); a shot attributed to a
+        # username with no position data ("Ghost") and one with a null shooter (unresolved
+        # attribution) must both be dropped rather than raising or appearing on any player.
+        "shots": [
+            {"shooter": "GreasyJam", "timeSecs": 170.0, "hit": None},
+            {"shooter": "GreasyJam", "timeSecs": 160.0, "hit": None},
+            {"shooter": "Ghost", "timeSecs": 150.0, "hit": None},
+            {"shooter": None, "timeSecs": 140.0, "hit": None},
+        ],
+    }
+    _insert_match(db_conn, {"rounds": [round_with_shots]})
+    _insert_round_stats(db_conn, 0, [
+        ("GreasyJam", "Attacker", "Ace"),
+        ("Mxagic", "Defender", "Rook"),
+    ])
+
+    result = get_match_replay(TEST_MATCH_ID, 0)
+
+    assert result["available"] is True
+    by_username = {p["username"]: p for p in result["players"]}
+    assert by_username["GreasyJam"]["shot_times"] == [10.0, 20.0]
+    assert by_username["Mxagic"]["shot_times"] == []
 
     _cleanup(db_conn)
 

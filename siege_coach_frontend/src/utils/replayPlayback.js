@@ -39,3 +39,13 @@ export function frameAtElapsed(frames, elapsedS) {
 export function isDead(death, elapsedS) {
   return !!death && elapsedS >= death.t
 }
+
+// shotTimes holds individual trigger-pull moments, not a continuous firing state -- true for
+// FIRING_WINDOW_S after each one, so a single shot gives a brief pulse and a burst/full-auto
+// (successive shots closer together than the window) reads as continuous fire.
+const FIRING_WINDOW_S = 0.18
+
+export function isFiring(shotTimes, elapsedS) {
+  if (!shotTimes || !shotTimes.length) return false
+  return shotTimes.some((t) => elapsedS >= t && elapsedS < t + FIRING_WINDOW_S)
+}
