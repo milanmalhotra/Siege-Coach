@@ -370,16 +370,13 @@ describe('matchDetailCards round-tabs', () => {
     expect(tabs.rounds[1].killFeed).toEqual([])
   })
 
-  it('scopes the summary tiles and bars to the asked player, not the whole lobby', () => {
+  it('scopes the summary tiles to the asked player, not the whole lobby', () => {
     const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
     const tiles = cards.find((c) => c.kind === 'tiles')
-    const bars = cards.find((c) => c.kind === 'bars')
 
     // GreasyJam alone is 2+0 kills / 1+1 deaths -- NOT the lobby's 6 kills.
     expect(tiles.tiles.find((t) => t.label === 'K/D').value).toBe('2/2')
     expect(tiles.tiles.find((t) => t.label === 'CLUTCHES').value).toBe('1')
-    expect(bars.series[0].values).toEqual([2, 0])
-    expect(bars.series[1].values).toEqual([1, 1])
   })
 
   it('drops the player-scoped cards when the payload has no username to scope by', () => {
@@ -492,5 +489,36 @@ describe('replay_coaching_signal', () => {
       },
     ]))
     expect(cards[0].verdict).toBe('Even split, across 80 engagements.')
+  })
+})
+
+it('replaces the KD-by-round bars card with a match-replay-launch card', () => {
+  const result = {
+    source: 'replay_match_detail',
+    match_detail: {
+      match_id: 'abc123',
+      username: 'GreasyJam',
+      map: 'Border',
+      mode: 'Bomb',
+      blue_score: 4,
+      orange_score: 3,
+      rounds: [
+        {
+          round_number: 0,
+          attack: [{ username: 'GreasyJam', operator: 'Ace', kills: 1, deaths: 0,
+                     shots_fired: 10, shots_hit: 5, is_clutch: false }],
+          defense: [],
+          kill_feed: [],
+        },
+      ],
+    },
+  }
+  const cards = structuredCards('how did I do in my last match?', result)
+  const kinds = cards.map((c) => c.kind)
+  expect(kinds).not.toContain('bars')
+  expect(kinds).toContain('match-replay-launch')
+  const launch = cards.find((c) => c.kind === 'match-replay-launch')
+  expect(launch).toMatchObject({
+    match_id: 'abc123', map: 'Border', rounds_count: 1, focal_username: 'GreasyJam',
   })
 })

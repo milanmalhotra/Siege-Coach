@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import EChart from './charts/EChart.jsx'
 import TileRow from './charts/TileRow.jsx'
 import RankCard from './charts/RankCard.jsx'
@@ -5,6 +6,8 @@ import FeedList from './charts/FeedList.jsx'
 import DataTable from './charts/DataTable.jsx'
 import RoundTabs from './charts/RoundTabs.jsx'
 import RateComparison from './charts/RateComparison.jsx'
+import MatchReplayLaunch from './charts/MatchReplayLaunch.jsx'
+import MatchReplayView from './MatchReplayView.jsx'
 
 export const RENDERERS = {
   radar: EChart,
@@ -16,9 +19,28 @@ export const RENDERERS = {
   table: DataTable,
   'round-tabs': RoundTabs,
   'rate-comparison': RateComparison,
+  'match-replay-launch': MatchReplayLaunch,
 }
 
 export default function VizPanel({ spec }) {
+  const [openReplay, setOpenReplay] = useState(null)
+
+  useEffect(() => {
+    setOpenReplay(null)
+  }, [spec])
+
+  if (openReplay) {
+    return (
+      <MatchReplayView
+        matchId={openReplay.matchId}
+        map={openReplay.map}
+        roundsCount={openReplay.roundsCount}
+        focalUsername={openReplay.focalUsername}
+        onBack={() => setOpenReplay(null)}
+      />
+    )
+  }
+
   if (!spec) {
     return (
       <div className="viz-empty rajdhani">Ask something to see visuals</div>
@@ -40,7 +62,7 @@ export default function VizPanel({ spec }) {
                   {card.title}
                 </p>
               )}
-              <Renderer card={card} />
+              <Renderer card={card} onOpenReplay={setOpenReplay} />
             </div>
           )
         })}

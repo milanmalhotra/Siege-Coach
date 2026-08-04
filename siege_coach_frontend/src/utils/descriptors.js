@@ -261,16 +261,16 @@ function matchDetailCards(question, result) {
       tile('ACCURACY', `${accuracy}%`),
       tile('CLUTCHES', fmtNumber(clutches)),
     ]))
-    cards.push({
-      kind: 'bars',
-      title: 'KILLS VS DEATHS BY ROUND',
-      x: mine.map((r) => `R${(r.round_number ?? 0) + 1}`),
-      series: [
-        { name: 'Kills', values: mine.map((r) => r.kills ?? 0) },
-        { name: 'Deaths', values: mine.map((r) => r.deaths ?? 0) },
-      ],
-    })
   }
+
+  cards.push({
+    kind: 'match-replay-launch',
+    title: 'MATCH REPLAY',
+    match_id: d.match_id,
+    map: d.map,
+    rounds_count: d.rounds.length,
+    focal_username: mine.length ? d.username : null,
+  })
 
   cards.push({
     kind: 'round-tabs',
