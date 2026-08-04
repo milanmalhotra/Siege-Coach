@@ -9,10 +9,8 @@ actually played. Rank drifts every match, so this was actively misleading for an
 player's single most recent match.
 
 Design research (2026-08-03) established that rank/RP is not present in the `.rec` replay file
-at all -- it's server-side Ubisoft matchmaking state, not local client telemetry -- and that
-calling Ubisoft's own API directly is both practically broken (DataDome-protected, the
-established open-source wrapper abandoned after an April 2026 auth change) and prohibited by
-Ubisoft's ToS regardless. r6data.com's `type=seasonalStats` endpoint is the only viable source:
+at all -- it's server-side Ubisoft matchmaking state, not local client telemetry -- but calling Ubisoft's own API directly is possible (look in Obsidian vault Research directory "2026-08-03-ubisoft-datadome-poc-baseline" and "2026-08-03-ubisoft-rank-auth-poc").
+As of now, r6data.com's `type=seasonalStats` endpoint is the only viable source:
 a genuine per-snapshot RP ledger (`data.history.data`, timestamp + rank/points/color per entry),
 requiring only the API key this project already holds. Its window is rolling and shallow --
 observed ~13-14 days deep for one test profile at design time, not a permanent archive. (A later
