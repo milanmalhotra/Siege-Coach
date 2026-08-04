@@ -847,3 +847,37 @@
   min-width: 90px;
   text-align: right;
 }
+
+.replay-map-viewport {
+  background: var(--inset);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  width: 100%;
+}
+
+.replay-token-cone {
+  fill: var(--accent);
+  fill-opacity: 0.25;
+  stroke: none;
+}
+
+.replay-token-circle {
+  fill: var(--panel);
+  stroke-width: 3;
+}
+
+.replay-token-ring-attack {
+  stroke: var(--accent);
+}
+
+.replay-token-ring-defense {
+  stroke: var(--chart-2);
+}
+
+.replay-token-dead {
+  opacity: 0.6;
+}
+
+.replay-token-focal {
+  stroke-width: 5;
+}

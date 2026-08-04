@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { getReplay } from '../utils/api.js'
 import PlayerLegend from './PlayerLegend.jsx'
 import ReplayControls from './ReplayControls.jsx'
+import ReplayMapViewport from './ReplayMapViewport.jsx'
 import { toggleHidden } from '../utils/replayToggles.js'
+import { getMapCalibration } from '../utils/mapCalibration.js'
 
 export default function MatchReplayView({ matchId, map, roundsCount, focalUsername, onBack }) {
   const [roundNumber, setRoundNumber] = useState(0)
@@ -100,18 +102,30 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
         </p>
       )}
 
-      {round?.available && (
-        <>
-          <PlayerLegend players={round.players} hiddenPlayers={hiddenPlayers} onToggle={togglePlayer} />
-          <ReplayControls
-            elapsed={elapsed}
-            durationS={round.duration_s}
-            playing={playing}
-            onPlayPause={() => setPlaying((p) => !p)}
-            onScrub={(value) => { setPlaying(false); setElapsed(value) }}
-          />
-        </>
-      )}
+      {round?.available && (() => {
+        const calibration = getMapCalibration(map)
+        return (
+          <>
+            <PlayerLegend players={round.players} hiddenPlayers={hiddenPlayers} onToggle={togglePlayer} />
+            {calibration && (
+              <ReplayMapViewport
+                calibration={calibration}
+                players={round.players}
+                hiddenPlayers={hiddenPlayers}
+                elapsed={elapsed}
+                focalUsername={focalUsername}
+              />
+            )}
+            <ReplayControls
+              elapsed={elapsed}
+              durationS={round.duration_s}
+              playing={playing}
+              onPlayPause={() => setPlaying((p) => !p)}
+              onScrub={(value) => { setPlaying(false); setElapsed(value) }}
+            />
+          </>
+        )
+      })()}
 
       <p className="replay-attribution mono">Map blueprint &copy; Ubisoft, non-commercial use</p>
     </div>
