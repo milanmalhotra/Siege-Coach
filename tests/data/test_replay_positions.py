@@ -175,19 +175,23 @@ def test_get_match_replay_derives_duration_from_max_trace_start_across_players(d
         "positions": {
             "players": [
                 {
-                    "username": "GreasyJam",
-                    "attribution": "binding",
-                    "trace": [[150.0, 0.0, 0.0, 0.0], [0.0, 5.0, 0.0, 0.0]],
-                    "yaw": [[150.0, 0.0]],
+                    "username": "Mxagic",
+                    "attribution": "elimination",
+                    # This player is FIRST in the list but has the LOWER trace start (120.0).
+                    # A buggy implementation that used trace_starts[0]/an arbitrary player
+                    # instead of max() would compute 120.0 here and fail the assertion below.
+                    "trace": [[120.0, 10.0, 10.0, 0.0], [0.0, 10.0, 10.0, 0.0]],
+                    "yaw": [[120.0, 180.0]],
                     "death": None,
                 },
                 {
-                    "username": "Mxagic",
-                    "attribution": "elimination",
-                    # This player's trace starts LATER (lower countdown) than GreasyJam's --
-                    # duration_s must come from the MAX across players, not an arbitrary one.
-                    "trace": [[120.0, 10.0, 10.0, 0.0], [0.0, 10.0, 10.0, 0.0]],
-                    "yaw": [[120.0, 180.0]],
+                    "username": "GreasyJam",
+                    "attribution": "binding",
+                    # This player is SECOND but has the HIGHER trace start (150.0) --
+                    # duration_s must come from the MAX across players, not the first/an
+                    # arbitrary one.
+                    "trace": [[150.0, 0.0, 0.0, 0.0], [0.0, 5.0, 0.0, 0.0]],
+                    "yaw": [[150.0, 0.0]],
                     "death": None,
                 },
             ]
@@ -195,8 +199,8 @@ def test_get_match_replay_derives_duration_from_max_trace_start_across_players(d
     }
     _insert_match(db_conn, {"rounds": [round_with_varied_starts]})
     _insert_round_stats(db_conn, 0, [
-        ("GreasyJam", "Attacker", "Ace"),
         ("Mxagic", "Defender", "Rook"),
+        ("GreasyJam", "Attacker", "Ace"),
     ])
 
     result = get_match_replay(TEST_MATCH_ID, 0)
