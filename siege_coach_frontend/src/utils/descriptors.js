@@ -1,6 +1,7 @@
 // src/descriptors.js
 import { rankTierAndIcon, RANKED_3_0_SEASON_ID } from './rankIcons.js'
 import { operatorIconUrl } from './operatorIcons.js'
+import { weaponIconUrl } from './weaponIcons.js'
 import { fmtNumber, kdRatio, prettyLabel, fmtClock } from './vizFormat.js'
 
 // Helper: build a tile, or null when the row lacks the field (nulls are filtered out
@@ -319,6 +320,16 @@ function matchDetailCards(question, result) {
         type: e.type,
         text: e.text,
         clock: fmtClock(e.time_in_seconds),
+        ...(e.type === 'kill' ? {
+          killer: e.killer,
+          target: e.target,
+          killerOperatorIcon: operatorIconUrl(e.killer_operator),
+          killerOperatorLabel: e.killer_operator,
+          weaponIcon: weaponIconUrl(e.killer_weapon),
+          weaponLabel: e.killer_weapon,
+          targetOperatorIcon: operatorIconUrl(e.target_operator),
+          targetOperatorLabel: e.target_operator,
+        } : {}),
       })),
     })),
   })

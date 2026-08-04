@@ -282,7 +282,9 @@ const ROUND_TABS_RESULT = {
             is_clutch: false },
         ],
         kill_feed: [
-          { type: 'kill', text: 'GreasyJam killed Foe1', time_in_seconds: 81 },
+          { type: 'kill', text: 'GreasyJam killed Foe1', time_in_seconds: 81,
+            killer: 'GreasyJam', target: 'Foe1',
+            killer_operator: 'Ace', killer_weapon: 'R4-C', target_operator: 'Bandit' },
           { type: 'plant', text: 'GreasyJam planted the bomb', time_in_seconds: 63 },
         ],
       },
@@ -316,7 +318,14 @@ describe('matchDetailCards round-tabs', () => {
       ['Foe1', 'Bandit', '0/1', '0%', '10%', 'MP7'],
     ])
     expect(tabs.rounds[0].killFeed).toEqual([
-      { type: 'kill', text: 'GreasyJam killed Foe1', clock: '1:21' },
+      { type: 'kill', text: 'GreasyJam killed Foe1', clock: '1:21',
+        killer: 'GreasyJam', target: 'Foe1',
+        killerOperatorIcon: expect.stringMatching(/ace\.svg/),
+        killerOperatorLabel: 'Ace',
+        weaponIcon: expect.stringMatching(/r4c\.svg/),
+        weaponLabel: 'R4-C',
+        targetOperatorIcon: expect.stringMatching(/bandit\.svg/),
+        targetOperatorLabel: 'Bandit' },
       { type: 'plant', text: 'GreasyJam planted the bomb', clock: '1:03' },
     ])
   })
