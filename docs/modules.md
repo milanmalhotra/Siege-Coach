@@ -100,7 +100,7 @@ flowchart TD
 |---|---|---|---|
 | `dispatch.py` | The orchestrator: classify, pick an agent, time it, log one summary line | `answer()`, `resolve_followup()` | `server.py`, `cli.py`, eval runners |
 | `router.py` | The three-intent classifier (one LLM call → intent + 8 extracted fields), with deterministic playlist/mode/season_named backfill | `classify_intent()` | `dispatch.py` |
-| `server.py` | FastAPI delivery: wraps `answer()` behind `/api/ask`, runs the welcome-flow validation + background ingest thread | route handlers `ask()`, `setup()`, `ingest_status()` | uvicorn (the React UI's backend) |
+| `server.py` | FastAPI delivery: wraps `answer()` behind `/api/ask`, runs the welcome-flow validation + background ingest thread, and exposes the standalone `/api/replay` fetch (outside `answer()`, ADR-0015) | route handlers `ask()`, `setup()`, `ingest_status()`, `replay()` | uvicorn (the React UI's backend) |
 | `cli.py` | Terminal delivery: one question per invocation, prints per-variant output, verbose mode shows SQL/retries | `main()` | `python -m siege_coach_backend.cli` |
 
 ### `agents/` — one module per answer type
@@ -137,12 +137,14 @@ into `{"error": ...}` or empty rows (see ADR-0005).
 | `live_budget.py` | r6data rate-limit ledger (40/min, 400/hr, 2500/day — confirmed from response headers); refuses calls near a cap | atomic reserve/release functions | `data/live_stats.py` |
 | `replay_ingest.py` | Everything replay: folder scanning, ingestion (via rec_parser_client), and the deterministic read APIs over ingested data | `sync_replays()`, `sync_replays_with_progress()`, `get_match_history()`, `get_match_detail()`, `get_coaching_signals()` | `server.py`, `cli.py`, the three replay-reading agents |
 | `rank_enrichment.py` | Resolves each match participant's rank at match time from r6data's rank-points history, via `live_stats.py`'s cache/budget pipeline | `enrich_ranks()`, `resolve_rank_at_match()`, `find_unresolved_candidates()` | `data/replay_ingest.py`, `scripts/backfill_replay_ranks.py` |
+| `replay_positions.py` | Per-round player position/yaw extraction for the match replay viewer, resampled onto one shared 5 Hz timeline via `domain/position_resampling.py`; reads the same `raw_response` `replay_ingest.py` already stores, no new ingestion, no LLM. Never raises (ADR-0005): every failure folds into `{"available": False, "reason": ...}` | `get_match_replay()` | `server.py`'s `/api/replay/{match_id}/{round_number}` route only — outside `dispatch.answer()` entirely (ADR-0015) |
 
 ### `domain/` and `config/`
 
 | Module | One job | Key functions | Called by |
 |---|---|---|---|
 | `domain/impact_score.py` | Impact Score computation — pure functions, no DB/API/LLM, unit-testable in isolation | `score_operator()` and friends | `agents/evaluation_flow.py` |
+| `domain/position_resampling.py` | Fixed-rate resampling of the sparse position/yaw traces r6-rec-parser stores per player per round onto one shared timeline, converting its countdown-clock convention to elapsed-ascending — pure functions, no DB/API/LLM, unit-testable in isolation | `resample_position_trace()`, `resample_yaw()` | `data/replay_positions.py` |
 | `config/logging_config.py` | One-time stderr logging setup honoring `LOG_LEVEL` | `configure_logging()` | `cli.py`, `server.py` |
 
 ## 3. Frontend key modules (`siege_coach_frontend/src/`)

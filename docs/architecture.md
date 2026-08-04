@@ -68,6 +68,10 @@ Key properties visible at this level:
   in its own try/except (an r6data outage can never affect already-committed match ingestion)
   to resolve each match participant's rank at match time, drawing from the same rate-limit
   budget as live queries (`data/live_budget.py`).
+- **`GET /api/replay/{match_id}/{round_number}` sits outside this diagram's `DISP` path
+  entirely.** It's a direct UI-triggered fetch by `match_id`/`round_number` from the match
+  replay viewer's "View Match Replay" button, not a natural-language question, so it never
+  touches `dispatch.answer()`'s classify → agent → narrate pipeline (ADR-0015).
 
 ## 2. The four data planes
 

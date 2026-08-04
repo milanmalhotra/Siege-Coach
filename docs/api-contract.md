@@ -279,14 +279,52 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
 }
 ```
 
-Chat bubble shows `explanation`; viz renders match tiles and a kills-vs-deaths bar chart (both
-scoped to `username`), plus a round-tabs card carrying both sides' scoreboards and that round's
-kill feed. `username` is echoed back precisely so the tiles can stay player-scoped now that
+Chat bubble shows `explanation`; viz renders match tiles (scoped to `username`), a "View Match
+Replay" launch card, and a round-tabs card carrying both sides' scoreboards and that round's kill
+feed. `username` is echoed back precisely so the tiles can stay player-scoped now that
 `rounds[]` holds the whole lobby.
 
 The flat `engagements` and `play_by_play` fields were removed in v3.53 (issue #60) rather than
 kept alongside the per-round shape -- single consumer, no external API contract to preserve.
 `replay_engagements` the table still exists and still backs the coaching-signal path.
+
+### The replay endpoint this answer's "View Match Replay" card opens: GET `/api/replay/{match_id}/{round_number}`
+
+Not an `/api/ask` answer variant — a standalone REST endpoint the frontend fetches directly when
+the user clicks the launch card above, identified by `match_id` and `round_number` rather than a
+question (ADR-0015). The frontend fetches it lazily, once per round, from `VizPanel`'s own
+`openReplay` UI state — never through the chat's question/answer flow or `history`.
+
+Request: path params only (`match_id: str`, `round_number: int`), no body.
+
+Response, one of two shapes, both `200` (never a non-2xx — the never-raise contract, ADR-0005):
+
+```jsonc
+// available: true — one entry per player captured in this round
+{
+  "available": true,
+  "duration_s": 187.4,
+  "players": [
+    {
+      "username": "GreasyJam",
+      "side": "attack",                  // "attack" | "defense" | null (side/operator unresolved)
+      "operator": "Ace",                 // or null
+      "frames": [                        // resampled to a fixed 5 Hz, elapsed seconds ascending
+        { "t": 0.0, "x": 12.4, "y": -3.1, "z": 0.0, "yaw": 87.5 },  // yaw null if unresolved
+        { "t": 0.2, "x": 12.6, "y": -3.0, "z": 0.0, "yaw": 88.1 }
+      ],
+      "death": { "t": 94.2, "x": 10.1, "y": -1.4, "z": 0.0 }   // or null if the player survived the round
+    }
+  ]
+}
+// available: false — no stored data, wrong source, out-of-range round, or no captured positions
+{ "available": false, "reason": "no positions captured for this round" }
+```
+
+`get_match_replay()` (`data/replay_positions.py`) reads the same `raw_response` JSON
+`replay_ingest.py` already stores per match — no new ingestion, no LLM involvement. Position and
+yaw traces are resampled from their sparse, sparse-and-independent source rates onto one shared
+5 Hz timeline by `domain/position_resampling.py` before being returned.
 
 ### 2f. `source: "replay_coaching_signal"` — weakest map / gunfight / positioning
 

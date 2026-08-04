@@ -25,3 +25,4 @@ as the change they describe.
 | [0012](0012-natural-key-fk-for-rank-tiers.md) | A tier bridge table with a natural-key FK, not a surrogate-id normalization |
 | [0013](0013-rebuild-and-swap-for-bulk-normalization.md) | Rebuild-and-swap for bulk normalization, behind a name-preserving view |
 | [0014](0014-rank-at-match-time-via-seasonal-history.md) | Rank-at-match-time via r6data's seasonalStats history, resolved post-ingestion |
+| [0015](0015-match-replay-endpoint-outside-dispatch.md) | Match replay data bypasses the NL dispatch pipeline |
