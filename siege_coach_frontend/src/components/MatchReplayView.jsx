@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { getReplay } from '../utils/api.js'
+import PlayerLegend from './PlayerLegend.jsx'
+import ReplayControls from './ReplayControls.jsx'
+import { toggleHidden } from '../utils/replayToggles.js'
 
 export default function MatchReplayView({ matchId, map, roundsCount, focalUsername, onBack }) {
   const [roundNumber, setRoundNumber] = useState(0)
@@ -63,12 +66,7 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
   }, [playing, round])
 
   function togglePlayer(username) {
-    setHiddenPlayers((prev) => {
-      const next = new Set(prev)
-      if (next.has(username)) next.delete(username)
-      else next.add(username)
-      return next
-    })
+    setHiddenPlayers((prev) => toggleHidden(prev, username))
   }
 
   return (
@@ -102,7 +100,18 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
         </p>
       )}
 
-      {/* Task 8 adds PlayerLegend + ReplayControls here; Task 9 adds ReplayMapViewport. */}
+      {round?.available && (
+        <>
+          <PlayerLegend players={round.players} hiddenPlayers={hiddenPlayers} onToggle={togglePlayer} />
+          <ReplayControls
+            elapsed={elapsed}
+            durationS={round.duration_s}
+            playing={playing}
+            onPlayPause={() => setPlaying((p) => !p)}
+            onScrub={(value) => { setPlaying(false); setElapsed(value) }}
+          />
+        </>
+      )}
 
       <p className="replay-attribution mono">Map blueprint &copy; Ubisoft, non-commercial use</p>
     </div>

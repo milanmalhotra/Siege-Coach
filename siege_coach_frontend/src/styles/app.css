@@ -781,3 +781,69 @@
   font-size: 0.7rem;
   margin-top: 8px;
 }
+
+.replay-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.replay-legend-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.replay-legend-label {
+  color: var(--text-dim);
+  font-size: 0.75rem;
+  letter-spacing: 0.05em;
+}
+
+.replay-legend-chip {
+  align-items: center;
+  background: var(--inset);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  gap: 6px;
+  padding: 2px 10px 2px 4px;
+}
+
+.replay-legend-chip-hidden {
+  opacity: 0.4;
+}
+
+.replay-legend-icon {
+  border-radius: 50%;
+  height: 20px;
+  width: 20px;
+}
+
+.replay-controls {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+}
+
+.replay-play-button {
+  background: var(--accent);
+  border: none;
+  border-radius: 6px;
+  color: var(--accent-contrast);
+  cursor: pointer;
+  padding: 6px 14px;
+}
+
+.replay-scrub {
+  flex: 1;
+}
+
+.replay-clock {
+  color: var(--text-dim);
+  font-size: 0.85rem;
+  min-width: 90px;
+  text-align: right;
+}
