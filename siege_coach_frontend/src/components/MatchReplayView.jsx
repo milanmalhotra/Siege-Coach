@@ -3,15 +3,9 @@ import { getReplay } from '../utils/api.js'
 import PlayerLegend from './PlayerLegend.jsx'
 import ReplayControls from './ReplayControls.jsx'
 import ReplayMapViewport from './ReplayMapViewport.jsx'
+import ReplayScoreBar from './ReplayScoreBar.jsx'
 import { toggleHidden } from '../utils/replayToggles.js'
 import { getMapCalibration } from '../utils/mapCalibration.js'
-
-function fmtGameClock(s) {
-  const clamped = Math.max(0, s)
-  const m = Math.floor(clamped / 60)
-  const sec = Math.floor(clamped % 60)
-  return `${m}:${String(sec).padStart(2, '0')}`
-}
 
 export default function MatchReplayView({ matchId, map, roundsCount, focalUsername, onBack }) {
   const [roundNumber, setRoundNumber] = useState(0)
@@ -119,14 +113,16 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
         <>
           <p className="rajdhani replay-legend-hint">Toggle an operator to hide them from the replay</p>
           <PlayerLegend players={round.players} hiddenPlayers={hiddenPlayers} onToggle={togglePlayer} />
-          <p className="mono replay-game-time">{fmtGameClock(round.origin - elapsed)}</p>
-          <ReplayMapViewport
-            calibration={calibration}
-            players={round.players}
-            hiddenPlayers={hiddenPlayers}
-            elapsed={elapsed}
-            focalUsername={focalUsername}
-          />
+          <div className="replay-map-wrapper">
+            <ReplayScoreBar teams={round.teams} origin={round.origin} elapsed={elapsed} />
+            <ReplayMapViewport
+              calibration={calibration}
+              players={round.players}
+              hiddenPlayers={hiddenPlayers}
+              elapsed={elapsed}
+              focalUsername={focalUsername}
+            />
+          </div>
           <ReplayControls
             elapsed={elapsed}
             durationS={round.duration_s}

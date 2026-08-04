@@ -99,6 +99,27 @@ def get_match_replay(match_id: str, round_number: int) -> dict:
                 for username, side, operator in cur.fetchall()
             }
 
+            # raw_response.rounds[i].teams always has exactly 2 entries, named literally "YOUR
+            # TEAM"/"ENEMY TEAM" (r6-rec-parser reads these straight from the replay header --
+            # the recording player's own team's perspective, not a real clan/lobby name) --
+            # verified stable across 15 real ingested matches. `startingScore` is the score
+            # entering THIS round (what the in-game HUD shows throughout it), unlike `score`
+            # (the score AFTER this round's result is applied).
+            ROLE_LABELS = {"Attack": "attack", "Defense": "defense"}
+            teams_raw = round_data.get("teams") or []
+            teams_by_name = {t.get("name"): t for t in teams_raw}
+
+            def _team_summary(name):
+                team = teams_by_name.get(name)
+                if not team:
+                    return None
+                return {"role": ROLE_LABELS.get(team.get("role")), "score": team.get("startingScore")}
+
+            teams_out = {
+                "your_team": _team_summary("YOUR TEAM"),
+                "enemy_team": _team_summary("ENEMY TEAM"),
+            }
+
             # Individual trigger-pull events (raw_response.rounds[i].shots), grouped by shooter
             # username -- the same length-prefixed name string r6-rec-parser also attributes
             # kill-feed entries to, confirmed against real ingested matches to match
@@ -156,6 +177,7 @@ def get_match_replay(match_id: str, round_number: int) -> dict:
                 "available": True,
                 "duration_s": duration_s,
                 "origin": round(origin, 3),
+                "teams": teams_out,
                 "players": players,
             }
         finally:

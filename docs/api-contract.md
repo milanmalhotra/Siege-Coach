@@ -305,6 +305,10 @@ Response, one of two shapes, both `200` (never a non-2xx — the never-raise con
   "available": true,
   "duration_s": 187.4,
   "origin": 195.0,                    // round's nominal timer at round start; real game clock is origin - elapsed
+  "teams": {                          // the score entering THIS round (not after it) -- null entries if unavailable
+    "your_team": { "role": "defense", "score": 0 },
+    "enemy_team": { "role": "attack", "score": 1 }
+  },
   "players": [
     {
       "username": "GreasyJam",
@@ -332,6 +336,12 @@ yaw traces are resampled from their sparse, sparse-and-independent source rates 
 continuous firing state) grouped by `shooter` username and converted to elapsed seconds via the
 same `origin` basis as `frames`/`death`. A shot with no resolved `shooter` (unattributed) is
 dropped, never guessed onto a player.
+
+`teams` comes from `raw_response.rounds[i].teams`, always 2 entries named literally `"YOUR
+TEAM"`/`"ENEMY TEAM"` (the replay header's own labels, from the recording player's perspective,
+not a real clan/lobby name) -- matched by name, not position, since which index is "yours" isn't
+guaranteed stable. `score` is each team's `startingScore` (entering this round), not `score`
+(after this round's result) -- the value the in-game HUD actually shows during playback.
 
 ### 2f. `source: "replay_coaching_signal"` — weakest map / gunfight / positioning
 

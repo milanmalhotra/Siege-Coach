@@ -294,6 +294,56 @@ def test_get_match_replay_extracts_shot_times_per_player(db_conn):
     _cleanup(db_conn)
 
 
+def test_get_match_replay_extracts_team_names_roles_and_starting_score(db_conn):
+    _cleanup(db_conn)
+    round_with_teams = {
+        "positions": {
+            "players": [
+                {
+                    "username": "GreasyJam",
+                    "attribution": "binding",
+                    "trace": [[180.0, 0.0, 0.0, 0.0], [0.0, 5.0, 0.0, 0.0]],
+                    "yaw": [[180.0, 0.0]],
+                    "death": None,
+                },
+            ]
+        },
+        # startingScore is the score entering THIS round (what the in-game HUD shows during
+        # playback) -- score (2/1) is the score AFTER this round's result, which must NOT be
+        # what's surfaced here.
+        "teams": [
+            {"name": "ENEMY TEAM", "role": "Attack", "startingScore": 1, "score": 2, "won": True},
+            {"name": "YOUR TEAM", "role": "Defense", "startingScore": 0, "score": 1, "won": False},
+        ],
+    }
+    _insert_match(db_conn, {"rounds": [round_with_teams]})
+    _insert_round_stats(db_conn, 0, [("GreasyJam", "Attacker", "Ace")])
+
+    result = get_match_replay(TEST_MATCH_ID, 0)
+
+    assert result["available"] is True
+    assert result["teams"]["your_team"] == {"role": "defense", "score": 0}
+    assert result["teams"]["enemy_team"] == {"role": "attack", "score": 1}
+
+    _cleanup(db_conn)
+
+
+def test_get_match_replay_teams_is_none_when_teams_data_missing(db_conn):
+    _cleanup(db_conn)
+    _insert_match(db_conn, {"rounds": [_round_with_positions()]})
+    _insert_round_stats(db_conn, 0, [
+        ("GreasyJam", "Attacker", "Ace"),
+        ("Mxagic", "Defender", "Rook"),
+    ])
+
+    result = get_match_replay(TEST_MATCH_ID, 0)
+
+    assert result["available"] is True
+    assert result["teams"] == {"your_team": None, "enemy_team": None}
+
+    _cleanup(db_conn)
+
+
 def test_get_match_replay_extends_duration_to_cover_a_late_death(db_conn):
     _cleanup(db_conn)
     round_with_late_death = {
