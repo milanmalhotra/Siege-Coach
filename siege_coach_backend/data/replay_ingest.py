@@ -1282,13 +1282,28 @@ def _kill_feed_text(event_type: str, event: dict) -> Optional[str]:
     return None
 
 
+def _resolve_kill_weapon(event: dict, killer_loadout: dict) -> Optional[str]:
+    """The weapon to show for a kill-feed line. rec-parser's matchFeedback Kill events carry
+    no per-kill weapon field (verified against the real fixture) -- only each player's
+    round-long loadout is known, so this always resolves to the killer's primary weapon today.
+    Kept as its own function as the seam for a future r6-rec-parser enhancement that exposes
+    the actual weapon fired for a given kill (e.g. event.get("weapon")), which would be
+    checked here first, falling back to primaryWeapon when absent."""
+    return killer_loadout.get("primaryWeapon")
+
+
 def _build_kill_feed(round_data: dict) -> list:
-    """One round's kill feed: [{"type", "text", "time_in_seconds"}, ...].
+    """One round's kill feed: [{"type", "text", "time_in_seconds"}, ...], plus, for
+    "kill"-type entries only, {"killer", "target", "killer_operator", "killer_weapon",
+    "target_operator"} resolved from this round's loadouts[] by username. Any name with no
+    loadout entry (a bot, or a match ingested before this field existed) resolves those to
+    None rather than raising -- the frontend falls back to plain text in that case.
 
     CLOCK CAVEAT: rec-parser's timeInSeconds is a COUNTDOWN -- it decreases as the round
     progresses -- so sorting descending puts the feed in real chronological order. Entries
     with no usable timestamp sort last (treated as 0.0, the end of the round).
     """
+    loadout_by_name = {lo.get("username"): lo for lo in round_data.get("loadouts") or []}
     feed = []
     for event in round_data.get("matchFeedback") or []:
         event_type = KILL_FEED_EVENT_TYPES.get((event.get("type") or {}).get("name"))
@@ -1298,11 +1313,22 @@ def _build_kill_feed(round_data: dict) -> list:
         if text is None:
             continue
         raw_time = event.get("timeInSeconds")
-        feed.append({
+        entry = {
             "type": event_type,
             "text": text,
             "time_in_seconds": float(raw_time) if isinstance(raw_time, (int, float)) else None,
-        })
+        }
+        if event_type == "kill":
+            killer = event.get("username")
+            target = event.get("target")
+            killer_loadout = loadout_by_name.get(killer, {})
+            target_loadout = loadout_by_name.get(target, {})
+            entry["killer"] = killer
+            entry["target"] = target
+            entry["killer_operator"] = (killer_loadout.get("operator") or {}).get("name")
+            entry["killer_weapon"] = _resolve_kill_weapon(event, killer_loadout)
+            entry["target_operator"] = (target_loadout.get("operator") or {}).get("name")
+        feed.append(entry)
     feed.sort(key=lambda e: e["time_in_seconds"] or 0.0, reverse=True)
     return feed
 

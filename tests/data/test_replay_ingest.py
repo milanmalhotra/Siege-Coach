@@ -2051,7 +2051,9 @@ def test_get_match_detail_kill_feed_covers_all_four_event_types_in_clock_order(
     # CLOCK CAVEAT: timeInSeconds counts DOWN, so descending IS chronological order.
     assert feed == [
         {"type": "death", "text": "Mxagic died", "time_in_seconds": 113.0},
-        {"type": "kill", "text": "GreasyJam killed Xquiset", "time_in_seconds": 81.0},
+        {"type": "kill", "text": "GreasyJam killed Xquiset", "time_in_seconds": 81.0,
+         "killer": "GreasyJam", "target": "Xquiset",
+         "killer_operator": None, "killer_weapon": None, "target_operator": None},
         {"type": "plant", "text": "GreasyJam planted the bomb", "time_in_seconds": 63.0},
         {"type": "defuse", "text": "MeanBarrel defused the bomb", "time_in_seconds": 20.0},
     ]
@@ -2086,7 +2088,9 @@ def test_get_match_detail_returns_full_shape(match_detail_fixture):
     assert player["is_clutch"] is True
 
     assert detail["rounds"][0]["kill_feed"] == [
-        {"type": "kill", "text": "DetailTestUser killed Bot1", "time_in_seconds": 10.0},
+        {"type": "kill", "text": "DetailTestUser killed Bot1", "time_in_seconds": 10.0,
+         "killer": "DetailTestUser", "target": "Bot1",
+         "killer_operator": None, "killer_weapon": None, "target_operator": None},
     ]
 
 
@@ -2240,7 +2244,9 @@ def test_get_match_detail_skips_kill_events_missing_username_or_target(db_conn):
 
         assert detail is not None, "a malformed matchFeedback kill event must not discard the whole match_detail response"
         assert detail["rounds"][0]["kill_feed"] == [
-            {"type": "kill", "text": "GoodUser killed Bot1", "time_in_seconds": 5.0},
+            {"type": "kill", "text": "GoodUser killed Bot1", "time_in_seconds": 5.0,
+             "killer": "GoodUser", "target": "Bot1",
+             "killer_operator": None, "killer_weapon": None, "target_operator": None},
         ]
     finally:
         cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
@@ -2299,8 +2305,77 @@ def test_get_match_detail_kill_feed_for_rec_parser_sourced_match(db_conn):
 
         assert detail is not None
         assert detail["rounds"][0]["kill_feed"] == [
-            {"type": "kill", "text": "BallCradler killed Xquiset", "time_in_seconds": 152.0},
-            {"type": "kill", "text": "GreasyJam killed wiseIdea", "time_in_seconds": 134.0},
+            {"type": "kill", "text": "BallCradler killed Xquiset", "time_in_seconds": 152.0,
+             "killer": "BallCradler", "target": "Xquiset",
+             "killer_operator": None, "killer_weapon": None, "target_operator": None},
+            {"type": "kill", "text": "GreasyJam killed wiseIdea", "time_in_seconds": 134.0,
+             "killer": "GreasyJam", "target": "wiseIdea",
+             "killer_operator": None, "killer_weapon": None, "target_operator": None},
+        ]
+    finally:
+        cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
+        cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
+        db_conn.commit()
+
+
+def test_get_match_detail_kill_feed_resolves_operator_and_weapon_from_loadouts(db_conn):
+    # Regression guard for the operator/weapon icon feature: killer_operator, killer_weapon,
+    # and target_operator must resolve from this round's loadouts[] by username, and fold to
+    # None (not raise) when a username -- e.g. a bot -- has no loadout entry.
+    match_id = "test-md-killicons"
+    cur = db_conn.cursor()
+    cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
+    cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
+    db_conn.commit()
+
+    raw_response = {
+        "matchID": match_id,
+        "rounds": [
+            {
+                "matchFeedback": [
+                    {"type": {"name": "Kill", "id": 0}, "username": "BallCradler",
+                     "target": "Xquiset", "headshot": True, "time": "2:32",
+                     "timeInSeconds": 152.0},
+                    # target has no loadout entry (e.g. a bot) -- must fold to None, not raise.
+                    {"type": {"name": "Kill", "id": 0}, "username": "BallCradler",
+                     "target": "GhostBot", "headshot": False, "time": "1:00",
+                     "timeInSeconds": 60.0},
+                ],
+                "loadouts": [
+                    {"username": "BallCradler", "operator": {"name": "Ash", "id": 1},
+                     "primaryWeapon": "R4-C", "secondaryWeapon": "M45 MEUSOC", "gadgets": []},
+                    {"username": "Xquiset", "operator": {"name": "Rook", "id": 2},
+                     "primaryWeapon": "MP5", "secondaryWeapon": "P9", "gadgets": []},
+                ],
+                "hits": [], "shots": [], "players": [], "teams": [],
+            },
+        ],
+    }
+    try:
+        cur.execute(
+            "INSERT INTO replay_matches "
+            "(match_id, played_at, map, mode, rounds_count, raw_response, source) "
+            "VALUES (%s, '2026-08-01T00:00:00Z', 'Border', 'QuickMatchBomb', 1, %s, 'rec-parser')",
+            (match_id, psycopg2.extras.Json(raw_response)),
+        )
+        cur.execute(
+            "INSERT INTO replay_operator_round_stats "
+            "(match_id, round_number, username, operator, side, shots_fired, shots_hit, kills, deaths) "
+            "VALUES (%s, 0, 'BallCradler', 'Ash', 'Attacker', 10, 3, 2, 0)",
+            (match_id,),
+        )
+        db_conn.commit()
+
+        detail = replay_ingest.get_match_detail("BallCradler", match_id)
+
+        assert detail is not None
+        assert detail["rounds"][0]["kill_feed"] == [
+            {"type": "kill", "text": "BallCradler killed Xquiset", "time_in_seconds": 152.0,
+             "killer": "BallCradler", "target": "Xquiset",
+             "killer_operator": "Ash", "killer_weapon": "R4-C", "target_operator": "Rook"},
+            {"type": "kill", "text": "BallCradler killed GhostBot", "time_in_seconds": 60.0,
+             "killer": "BallCradler", "target": "GhostBot",
+             "killer_operator": "Ash", "killer_weapon": "R4-C", "target_operator": None},
         ]
     finally:
         cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))

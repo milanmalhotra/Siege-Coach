@@ -266,9 +266,17 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
         "defense": [ /* same shape; empty on solo/local recordings */ ],
         "kill_feed": [                   // ordered chronologically; the clock counts DOWN
           { "type": "death",  "text": "Mxagic died",                "time_in_seconds": 113.0 },
-          { "type": "kill",   "text": "GreasyJam killed Xquiset",   "time_in_seconds": 81.0 },
+          { "type": "kill",   "text": "GreasyJam killed Xquiset",   "time_in_seconds": 81.0,
+            "killer": "GreasyJam", "target": "Xquiset",
+            "killer_operator": "Ash", "killer_weapon": "R4-C", "target_operator": "Rook" },
           { "type": "plant",  "text": "GreasyJam planted the bomb", "time_in_seconds": 63.0 },
           { "type": "defuse", "text": "MeanBarrel defused the bomb","time_in_seconds": 20.0 }
+          // "kill"-type entries only get killer/target/*_operator/killer_weapon -- plant/
+          // defuse/death stay as just {type, text, time_in_seconds}. killer_weapon is always
+          // the killer's PRIMARY weapon (loadout-level data only -- no per-kill weapon field
+          // exists in the parsed replay data yet). Any of the four resolved fields can be
+          // null when the username has no loadout entry (e.g. a bot, or a match ingested
+          // before this field existed).
         ]
       }
     ]
