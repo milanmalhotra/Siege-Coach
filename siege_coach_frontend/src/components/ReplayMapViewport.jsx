@@ -34,7 +34,7 @@ export default function ReplayMapViewport({ calibration, players, hiddenPlayers,
       <image href={floor.image} x={0} y={0} width={VIEWPORT_W} height={VIEWPORT_H} />
       {players
         .filter((p) => !hiddenPlayers.has(p.username))
-        .map((p) => {
+        .map((p, i) => {
           const frame = frameAtElapsed(p.frames, elapsed)
           if (!frame) return null
           const { px, py } = worldToMapPixel(frame.x, frame.y, calibration)
@@ -42,13 +42,27 @@ export default function ReplayMapViewport({ calibration, players, hiddenPlayers,
           const iconUrl = dead ? deathSkullUrl : operatorIconUrl(p.operator)
           const ringClass = p.side === 'attack' ? 'replay-token-ring-attack' : 'replay-token-ring-defense'
           const isFocal = p.username.toLowerCase() === focalUsername?.toLowerCase()
+          const coneGradientId = `replay-cone-gradient-${i}`
           return (
             <g key={p.username} className="replay-token">
               {!dead && frame.yaw != null && (
-                <polygon
-                  className="replay-token-cone"
-                  points={conePoints(px, py, calibrateYawDeg(frame.yaw, calibration.coneCalibration))}
-                />
+                <>
+                  <radialGradient
+                    id={coneGradientId}
+                    cx={px}
+                    cy={py}
+                    r={CONE_LENGTH}
+                    gradientUnits="userSpaceOnUse"
+                  >
+                    <stop offset="0%" className="replay-token-cone-stop-inner" />
+                    <stop offset="100%" className="replay-token-cone-stop-outer" />
+                  </radialGradient>
+                  <polygon
+                    className="replay-token-cone"
+                    fill={`url(#${coneGradientId})`}
+                    points={conePoints(px, py, calibrateYawDeg(frame.yaw, calibration.coneCalibration))}
+                  />
+                </>
               )}
               <circle
                 cx={px}

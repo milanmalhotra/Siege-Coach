@@ -856,9 +856,17 @@
 }
 
 .replay-token-cone {
-  fill: var(--accent);
-  fill-opacity: 0.25;
   stroke: none;
+}
+
+.replay-token-cone-stop-inner {
+  stop-color: var(--accent);
+  stop-opacity: 0.55;
+}
+
+.replay-token-cone-stop-outer {
+  stop-color: var(--accent);
+  stop-opacity: 0;
 }
 
 .replay-token-circle {
