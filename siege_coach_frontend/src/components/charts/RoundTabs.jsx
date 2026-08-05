@@ -35,22 +35,24 @@ function KillFeedEntry({ e }) {
     )
   }
   return (
-    <li className="feed-item kill-feed-line">
-      <span className="kill-feed-clock">{e.clock}</span>
-      {e.killerOperatorIcon && (
-        <img className="kill-feed-op-icon" src={e.killerOperatorIcon}
-             alt={e.killerOperatorLabel ?? ''} title={e.killerOperatorLabel} />
-      )}
-      <span>{e.killer}</span>
-      {e.weaponIcon && (
-        <img className="kill-feed-weapon-icon" src={e.weaponIcon}
-             alt={e.weaponLabel ?? ''} title={e.weaponLabel} />
-      )}
-      <span>{e.target}</span>
-      {e.targetOperatorIcon && (
-        <img className="kill-feed-op-icon" src={e.targetOperatorIcon}
-             alt={e.targetOperatorLabel ?? ''} title={e.targetOperatorLabel} />
-      )}
+    <li className="feed-item" aria-label={e.text}>
+      <span className="kill-feed-line">
+        <span className="kill-feed-clock">{e.clock}</span>
+        {e.killerOperatorIcon && (
+          <img className="kill-feed-op-icon" src={e.killerOperatorIcon}
+               alt={e.killerOperatorLabel ?? ''} title={e.killerOperatorLabel} />
+        )}
+        <span>{e.killer}</span>
+        {e.weaponIcon
+          ? <img className="kill-feed-weapon-icon" src={e.weaponIcon}
+                 alt={e.weaponLabel ?? ''} title={e.weaponLabel} />
+          : <span className="kill-feed-icon">{KILL_FEED_ICONS.kill}</span>}
+        <span>{e.target}</span>
+        {e.targetOperatorIcon && (
+          <img className="kill-feed-op-icon" src={e.targetOperatorIcon}
+               alt={e.targetOperatorLabel ?? ''} title={e.targetOperatorLabel} />
+        )}
+      </span>
     </li>
   )
 }
