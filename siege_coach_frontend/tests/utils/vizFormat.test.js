@@ -1,6 +1,8 @@
 // src/vizFormat.test.js
-import { describe, it, expect } from 'vitest'
-import { prettyLabel, fmtNumber, kdRatio, fmtClock } from '../../src/utils/vizFormat.js'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import {
+  prettyLabel, fmtNumber, kdRatio, fmtClock, fmtDaysAgo, fmtDuration,
+} from '../../src/utils/vizFormat.js'
 
 describe('vizFormat', () => {
   it('prettyLabel uppercases and de-underscores', () => {
@@ -32,5 +34,47 @@ describe('fmtClock', () => {
   it('returns a dash for a missing or non-numeric timestamp', () => {
     expect(fmtClock(null)).toBe('—')
     expect(fmtClock(undefined)).toBe('—')
+  })
+})
+
+describe('fmtDaysAgo', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-08-10T12:00:00Z'))
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('returns Today for a match played earlier the same day', () => {
+    expect(fmtDaysAgo('2026-08-10T08:00:00Z')).toBe('Today')
+  })
+  it('returns Yesterday for a match played the previous day', () => {
+    expect(fmtDaysAgo('2026-08-09T23:00:00Z')).toBe('Yesterday')
+  })
+  it('returns "N days ago" under 30 days', () => {
+    expect(fmtDaysAgo('2026-08-05T12:00:00Z')).toBe('5 days ago')
+  })
+  it('falls back to a plain date at 30+ days', () => {
+    expect(fmtDaysAgo('2026-07-01T12:00:00Z')).toBe('Jul 1, 2026')
+  })
+  it('returns null for missing or unparseable input', () => {
+    expect(fmtDaysAgo(null)).toBeNull()
+    expect(fmtDaysAgo(undefined)).toBeNull()
+    expect(fmtDaysAgo('not-a-date')).toBeNull()
+  })
+})
+
+describe('fmtDuration', () => {
+  it('formats minutes under an hour as "N min"', () => {
+    expect(fmtDuration(23)).toBe('23 min')
+    expect(fmtDuration(22.6)).toBe('23 min')
+  })
+  it('formats an hour or more as "Hh Mm"', () => {
+    expect(fmtDuration(75)).toBe('1h 15m')
+  })
+  it('returns null for missing input', () => {
+    expect(fmtDuration(null)).toBeNull()
+    expect(fmtDuration(undefined)).toBeNull()
   })
 })

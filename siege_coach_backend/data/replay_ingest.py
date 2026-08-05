@@ -11,6 +11,7 @@ import logging
 import math
 import re
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -226,6 +227,80 @@ def _final_score(match_json: dict) -> tuple:
     if blue is None or orange is None:
         return (None, None)
     return (blue, orange)
+
+
+def _match_duration_minutes(match_json: dict) -> Optional[float]:
+    """Approximate match duration in minutes, or None when it can't be determined (a
+    single-round recording -- nothing to measure a gap against -- or missing/unparseable
+    round timestamps). Never guessed from partial data.
+
+    Each round's raw `timestamp` marks when that round started recording. The gap between
+    round N and round N+1's timestamps already covers round N's own play plus the
+    buy-phase/prep time before round N+1 -- but there's no timestamp for "the round after
+    the last one" to measure the LAST round's own length against. This adds the average
+    gap between consecutive rounds as a stand-in for the last round's length, rather than
+    silently undercounting the match by omitting it.
+    """
+    rounds = match_json.get("rounds") or []
+    if len(rounds) < 2:
+        return None
+    timestamps = []
+    for r in rounds:
+        raw_ts = r.get("timestamp")
+        if not raw_ts:
+            return None
+        try:
+            timestamps.append(datetime.fromisoformat(raw_ts))
+        except ValueError:
+            return None
+    span_s = (timestamps[-1] - timestamps[0]).total_seconds()
+    if span_s <= 0:
+        return None
+    avg_gap_s = span_s / (len(timestamps) - 1)
+    return round((span_s + avg_gap_s) / 60, 1)
+
+
+def _was_last_alive(round_data: dict, username: str) -> bool:
+    """Whether `username` ever became the sole living member of their team during this
+    round while at least one enemy was still alive -- the clutch SITUATION, independent of
+    whether they survived or their team won (unlike the stricter is_clutch, which requires
+    both). Same matchFeedback-derived sole-survivor detection as _derive_local_clutches,
+    minus the survive-and-win filter, and re-implemented defensively (round_data here is
+    raw_response read back at answer time, not the already-validated ingestion-time shape
+    _derive_local_clutches assumes) -- False on any malformed/missing data, never raised.
+    """
+    players = round_data.get("players") or []
+    team_of = {p.get("username"): p.get("teamIndex") for p in players}
+    if username not in team_of:
+        return False
+    team_size = Counter(team_of.values())
+    deaths_in_order = sorted(
+        (u for u in (round_data.get("matchFeedback") or [])
+         if (u.get("type") or {}).get("name") == "Kill" and u.get("target")),
+        key=lambda u: u.get("timeInSeconds") or 0,
+        reverse=True,  # countdown clock: descending value = real chronological order
+    )
+    dead_so_far: Dict[int, set] = {}
+    for death in deaths_in_order:
+        victim = death.get("target")
+        if victim not in team_of:
+            continue
+        team = team_of[victim]
+        dead_so_far.setdefault(team, set()).add(victim)
+        alive_count = team_size[team] - len(dead_so_far[team])
+        if alive_count != 1:
+            continue
+        survivor = next(
+            (u for u, t in team_of.items() if t == team and u not in dead_so_far[team]), None,
+        )
+        if survivor != username:
+            continue
+        enemies_alive = any(
+            t != team and u not in dead_so_far.get(t, set()) for u, t in team_of.items()
+        )
+        if enemies_alive:
+            return True
+    return False
 
 
 def _player_won(match_json: dict, username: str) -> Optional[bool]:
@@ -1391,6 +1466,13 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
      "won": bool or None (whether `username`'s own team won -- resolved independently of
             blue/orange, which are keyed to the recording client's team, not the asked
             player; None when it can't be determined, e.g. a tie or missing team data),
+     "duration_minutes": float or None (approximate; None for a single-round recording or
+            missing round timestamps -- see _match_duration_minutes),
+     "times_last_alive": int or None (how many rounds `username` became the sole surviving
+            member of their team while an enemy was still alive, regardless of whether they
+            then won or died -- a broader count than any round's is_clutch, which also
+            requires surviving AND winning; None when raw_response is unavailable, e.g. a
+            match ingested before that column existed),
      "rounds": [{"round_number",
                  "attack":  [{"username", "operator", "primary_weapon", "secondary_weapon",
                               "kills", "deaths", "shots_fired", "shots_hit",
@@ -1484,11 +1566,18 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
 
             rounds = [by_round[n] for n in sorted(by_round)]
 
+            times_last_alive = (
+                sum(1 for r in raw_rounds if _was_last_alive(r, username))
+                if raw_rounds else None
+            )
+
             return {
                 "match_id": m_id, "username": username, "played_at": played_at,
                 "map": map_name, "mode": mode,
                 "blue_score": blue_score, "orange_score": orange_score,
                 "won": _player_won(raw_response or {}, username),
+                "duration_minutes": _match_duration_minutes(raw_response or {}),
+                "times_last_alive": times_last_alive,
                 "rounds": rounds,
             }
         finally:

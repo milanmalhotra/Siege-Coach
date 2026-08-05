@@ -265,6 +265,7 @@ const ROUND_TABS_RESULT = {
   match_detail: {
     match_id: 'm1', username: 'GreasyJam', map: 'Clubhouse', mode: 'Bomb',
     blue_score: 4, orange_score: 3,
+    played_at: '2026-08-08T20:00:00Z', duration_minutes: 22.5, times_last_alive: 1,
     rounds: [
       {
         round_number: 0,
@@ -391,7 +392,31 @@ describe('matchDetailCards round-tabs', () => {
 
     // GreasyJam alone is 2+0 kills / 1+1 deaths -- NOT the lobby's 6 kills.
     expect(tiles.tiles.find((t) => t.label === 'K/D').value).toBe('2/2')
-    expect(tiles.tiles.find((t) => t.label === 'CLUTCHES').value).toBe('1')
+  })
+
+  it('carries times_last_alive, played-ago, and duration tiles from the backend', () => {
+    const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
+    const tiles = cards.find((c) => c.kind === 'tiles')
+
+    expect(tiles.tiles.find((t) => t.label === 'TIMES LAST ALIVE').value).toBe('1')
+    expect(tiles.tiles.find((t) => t.label === 'PLAYED')).toBeDefined()
+    expect(tiles.tiles.find((t) => t.label === 'DURATION').value).toBe('23 min')
+  })
+
+  it('omits PLAYED and DURATION tiles when the backend field is missing', () => {
+    const result = {
+      ...ROUND_TABS_RESULT,
+      match_detail: {
+        ...ROUND_TABS_RESULT.match_detail,
+        played_at: undefined, duration_minutes: undefined, times_last_alive: undefined,
+      },
+    }
+    const cards = structuredCards('how did my last match go?', result)
+    const tiles = cards.find((c) => c.kind === 'tiles')
+
+    expect(tiles.tiles.find((t) => t.label === 'PLAYED')).toBeUndefined()
+    expect(tiles.tiles.find((t) => t.label === 'DURATION')).toBeUndefined()
+    expect(tiles.tiles.find((t) => t.label === 'TIMES LAST ALIVE')).toBeUndefined()
   })
 
   it('shows no W/L badge when won is undeterminable', () => {

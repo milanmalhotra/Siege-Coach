@@ -22,3 +22,30 @@ export function fmtClock(seconds) {
   const mins = Math.floor(whole / 60)
   return `${mins}:${String(whole % 60).padStart(2, '0')}`
 }
+
+// Relative "how long ago" phrasing for a match's played_at timestamp -- Today/Yesterday/N days
+// ago for anything recent, falling back to a plain date once "N days ago" stops being a useful
+// summary. Returns null (not a dash) on missing/unparseable input, so the caller's tile()
+// helper omits the tile entirely rather than rendering a meaningless placeholder.
+export function fmtDaysAgo(isoString) {
+  if (!isoString) return null
+  const played = new Date(isoString)
+  if (Number.isNaN(played.getTime())) return null
+  const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate())
+  const days = Math.round((startOfDay(new Date()) - startOfDay(played)) / 86400000)
+  if (days <= 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  if (days < 30) return `${days} days ago`
+  return played.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+// Approximate match length -- "N min" under an hour, "Hh Mm" beyond it. null (not a dash) on
+// missing input, matching fmtDaysAgo's tile-omission convention.
+export function fmtDuration(minutes) {
+  if (minutes === null || minutes === undefined) return null
+  const total = Math.round(minutes)
+  if (total < 60) return `${total} min`
+  const h = Math.floor(total / 60)
+  const m = total % 60
+  return `${h}h ${m}m`
+}

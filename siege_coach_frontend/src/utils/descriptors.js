@@ -2,7 +2,7 @@
 import { rankTierAndIcon, RANKED_3_0_SEASON_ID } from './rankIcons.js'
 import { operatorIconUrl } from './operatorIcons.js'
 import { weaponIconUrl } from './weaponIcons.js'
-import { fmtNumber, kdRatio, prettyLabel, fmtClock } from './vizFormat.js'
+import { fmtNumber, kdRatio, prettyLabel, fmtClock, fmtDaysAgo, fmtDuration } from './vizFormat.js'
 
 // Helper: build a tile, or null when the row lacks the field (nulls are filtered out
 // by the caller so a missing field shrinks the row instead of rendering a dash tile).
@@ -255,7 +255,6 @@ function matchDetailCards(question, result) {
     const deaths = mine.reduce((s, r) => s + (r.deaths ?? 0), 0)
     const fired = mine.reduce((s, r) => s + (r.shots_fired ?? 0), 0)
     const hit = mine.reduce((s, r) => s + (r.shots_hit ?? 0), 0)
-    const clutches = mine.filter((r) => r.is_clutch).length
     const accuracy = fired > 0 ? Math.round((hit / fired) * 1000) / 10 : 0
 
     const finalScore = `${d.blue_score ?? '—'}–${d.orange_score ?? '—'}`
@@ -267,7 +266,9 @@ function matchDetailCards(question, result) {
       finalTile,
       tile('K/D', `${kills}/${deaths}`),
       tile('ACCURACY', `${accuracy}%`),
-      tile('CLUTCHES', fmtNumber(clutches)),
+      tile('TIMES LAST ALIVE', d.times_last_alive != null ? fmtNumber(d.times_last_alive) : null),
+      tile('PLAYED', fmtDaysAgo(d.played_at)),
+      tile('DURATION', fmtDuration(d.duration_minutes)),
     ]))
   }
 

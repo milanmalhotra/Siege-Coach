@@ -456,6 +456,16 @@
   gap: 16px;
 }
 
+/* Match-detail's summary tiles card (6 tiles now) and its match-replay-launch sibling share
+   a grid row -- widen the tiles card so it has room, and shrink the launch card, which is
+   just one button. Scoped via :has() on the launch button/unavailable-message, which only
+   ever appears in a match-detail response, rather than a generic 2-column override that
+   would also affect unrelated card pairings elsewhere in the app. */
+.viz-grid:has(.replay-launch-button),
+.viz-grid:has(.replay-launch-unavailable) {
+  grid-template-columns: 2fr 1fr;
+}
+
 .viz-card {
   background: var(--panel);
   border: 1px solid var(--border);

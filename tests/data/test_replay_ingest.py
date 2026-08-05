@@ -166,6 +166,104 @@ def test_player_won_returns_none_when_a_score_is_missing():
     assert replay_ingest._player_won(match_json, "alice") is None
 
 
+# --- match duration for the summary tile ------------------------------------------------------
+
+def _timed_round(timestamp):
+    return {"timestamp": timestamp}
+
+
+def test_match_duration_minutes_adds_average_gap_for_the_last_round():
+    match_json = {"rounds": [
+        _timed_round("2026-01-01T00:00:00Z"),
+        _timed_round("2026-01-01T00:05:00Z"),
+        _timed_round("2026-01-01T00:15:00Z"),
+    ]}
+    # span (first->last) = 15 min; avg gap = 15/2 = 7.5 min; total = 22.5 min.
+    assert replay_ingest._match_duration_minutes(match_json) == 22.5
+
+
+def test_match_duration_minutes_returns_none_for_a_single_round():
+    match_json = {"rounds": [_timed_round("2026-01-01T00:00:00Z")]}
+    assert replay_ingest._match_duration_minutes(match_json) is None
+
+
+def test_match_duration_minutes_returns_none_for_missing_or_empty_rounds():
+    assert replay_ingest._match_duration_minutes({}) is None
+    assert replay_ingest._match_duration_minutes({"rounds": []}) is None
+
+
+def test_match_duration_minutes_returns_none_for_a_missing_timestamp():
+    match_json = {"rounds": [_timed_round("2026-01-01T00:00:00Z"), {}]}
+    assert replay_ingest._match_duration_minutes(match_json) is None
+
+
+def test_match_duration_minutes_returns_none_for_an_unparseable_timestamp():
+    match_json = {"rounds": [
+        _timed_round("2026-01-01T00:00:00Z"), _timed_round("not-a-date"),
+    ]}
+    assert replay_ingest._match_duration_minutes(match_json) is None
+
+
+# --- times_last_alive: a broader "sole survivor" count than is_clutch -------------------------
+
+def test_was_last_alive_true_when_sole_survivor_with_enemy_alive():
+    assert replay_ingest._was_last_alive(LOCAL_CLUTCH_ROUND, "alice") is True
+
+
+def test_was_last_alive_false_when_never_sole_survivor():
+    assert replay_ingest._was_last_alive(LOCAL_CLUTCH_ROUND, "ally") is False
+
+
+def test_was_last_alive_true_even_when_the_player_then_dies():
+    # Unlike is_clutch (requires surviving AND the team winning), a lost clutch attempt still
+    # counts here -- alice becomes the sole survivor of team 0 with bob (team 1) still alive,
+    # then dies too, and the round is lost.
+    round_json = {
+        **LOCAL_CLUTCH_ROUND,
+        "matchFeedback": [
+            _kill_event("bob", "ally", 150.0),   # alice becomes sole survivor, bob still alive
+            _kill_event("bob", "alice", 100.0),  # alice then dies -- still a clutch attempt
+        ],
+        "teams": [
+            {"name": "YOUR TEAM", "startingScore": 0, "score": 0, "won": False, "role": "Attack"},
+            {"name": "ENEMY TEAM", "startingScore": 1, "score": 1, "won": True, "role": "Defense"},
+        ],
+    }
+    assert replay_ingest._was_last_alive(round_json, "alice") is True
+
+
+def test_was_last_alive_false_when_no_enemy_is_alive_at_that_moment():
+    # bob (team 1's only player) dies first; ally then dies, leaving alice the sole survivor
+    # of team 0 -- but with no enemy left alive, that's a mop-up, not a clutch situation.
+    round_json = {
+        **LOCAL_CLUTCH_ROUND,
+        "matchFeedback": [
+            _kill_event("alice", "bob", 200.0),  # bob (only enemy) dies first
+            _kill_event("bob", "ally", 100.0),   # ally dies -- but bob's already dead
+        ],
+    }
+    assert replay_ingest._was_last_alive(round_json, "alice") is False
+
+
+def test_was_last_alive_returns_false_for_an_untracked_player():
+    assert replay_ingest._was_last_alive(LOCAL_CLUTCH_ROUND, "someone_not_in_this_round") is False
+
+
+def test_was_last_alive_returns_false_for_missing_matchfeedback():
+    assert replay_ingest._was_last_alive({"players": LOCAL_CLUTCH_ROUND["players"]}, "alice") is False
+
+
+def test_was_last_alive_skips_kill_with_victim_not_in_players():
+    round_json = {
+        **LOCAL_CLUTCH_ROUND,
+        "matchFeedback": [
+            _kill_event("bob", "ally", 150.0),
+            _kill_event("someone_who_left", "ghost_player", 120.0),
+        ],
+    }
+    assert replay_ingest._was_last_alive(round_json, "alice") is True
+
+
 # --- issue #165: teamkills must not count as kills or won engagements -----------------------
 
 LOCAL_ROUND_TEAMKILL = {

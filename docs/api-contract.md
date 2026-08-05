@@ -259,6 +259,17 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
                                           // multi-player recording can be asked about any
                                           // captured player). null when undeterminable (a tie,
                                           // or missing team data).
+    "duration_minutes": 22.5,            // approximate -- span between the first and last
+                                          // round's recorded timestamp, plus the average
+                                          // inter-round gap as a stand-in for the last round's
+                                          // own length. null for a single-round recording or
+                                          // missing round timestamps.
+    "times_last_alive": 2,               // how many rounds "username" became the sole
+                                          // surviving member of their team while an enemy was
+                                          // still alive, regardless of whether they then won
+                                          // or died -- broader than any round's is_clutch,
+                                          // which also requires surviving AND winning. null
+                                          // when raw_response is unavailable.
     "rounds": [                          // every captured player, grouped by side
       {
         "round_number": 0,
