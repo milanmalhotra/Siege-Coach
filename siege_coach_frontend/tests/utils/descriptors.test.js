@@ -283,9 +283,11 @@ const ROUND_TABS_RESULT = {
         ],
         kill_feed: [
           { type: 'kill', text: 'GreasyJam killed Foe1', time_in_seconds: 81,
+            actor_operator: 'Ace',
             killer: 'GreasyJam', target: 'Foe1',
             killer_operator: 'Ace', killer_weapon: 'R4-C', target_operator: 'Bandit' },
-          { type: 'plant', text: 'GreasyJam planted the bomb', time_in_seconds: 63 },
+          { type: 'plant', text: 'GreasyJam planted the bomb', time_in_seconds: 63,
+            actor_operator: 'Ace' },
         ],
       },
       {
@@ -319,6 +321,8 @@ describe('matchDetailCards round-tabs', () => {
     ])
     expect(tabs.rounds[0].killFeed).toEqual([
       { type: 'kill', text: 'GreasyJam killed Foe1', clock: '1:21',
+        actorOperatorIcon: expect.stringMatching(/ace\.svg/),
+        actorOperatorLabel: 'Ace',
         killer: 'GreasyJam', target: 'Foe1',
         killerOperatorIcon: expect.stringMatching(/ace\.svg/),
         killerOperatorLabel: 'Ace',
@@ -326,7 +330,9 @@ describe('matchDetailCards round-tabs', () => {
         weaponLabel: 'R4-C',
         targetOperatorIcon: expect.stringMatching(/bandit\.svg/),
         targetOperatorLabel: 'Bandit' },
-      { type: 'plant', text: 'GreasyJam planted the bomb', clock: '1:03' },
+      { type: 'plant', text: 'GreasyJam planted the bomb', clock: '1:03',
+        actorOperatorIcon: expect.stringMatching(/ace\.svg/),
+        actorOperatorLabel: 'Ace' },
     ])
   })
 
@@ -386,6 +392,41 @@ describe('matchDetailCards round-tabs', () => {
     // GreasyJam alone is 2+0 kills / 1+1 deaths -- NOT the lobby's 6 kills.
     expect(tiles.tiles.find((t) => t.label === 'K/D').value).toBe('2/2')
     expect(tiles.tiles.find((t) => t.label === 'CLUTCHES').value).toBe('1')
+  })
+
+  it('shows no W/L badge when won is undeterminable', () => {
+    const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
+    const tiles = cards.find((c) => c.kind === 'tiles')
+    const final = tiles.tiles.find((t) => t.label === 'FINAL')
+    expect(final.value).toBe('4–3')
+    expect(final.badge).toBeUndefined()
+    expect(final.tone).toBeUndefined()
+  })
+
+  it('carries a separate green W badge when the asked player won', () => {
+    const result = {
+      ...ROUND_TABS_RESULT,
+      match_detail: { ...ROUND_TABS_RESULT.match_detail, won: true },
+    }
+    const cards = structuredCards('how did my last match go?', result)
+    const tiles = cards.find((c) => c.kind === 'tiles')
+    const final = tiles.tiles.find((t) => t.label === 'FINAL')
+    expect(final.value).toBe('4–3')
+    expect(final.badge).toBe('W')
+    expect(final.tone).toBe('good')
+  })
+
+  it('carries a separate red L badge when the asked player lost', () => {
+    const result = {
+      ...ROUND_TABS_RESULT,
+      match_detail: { ...ROUND_TABS_RESULT.match_detail, won: false },
+    }
+    const cards = structuredCards('how did my last match go?', result)
+    const tiles = cards.find((c) => c.kind === 'tiles')
+    const final = tiles.tiles.find((t) => t.label === 'FINAL')
+    expect(final.value).toBe('4–3')
+    expect(final.badge).toBe('L')
+    expect(final.tone).toBe('bad')
   })
 
   it('drops the player-scoped cards when the payload has no username to scope by', () => {

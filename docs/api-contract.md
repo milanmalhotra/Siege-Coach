@@ -253,6 +253,12 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
   "match_detail": {
     "match_id": "...", "username": "GreasyJam", "played_at": "2026-07-23T21:40:00Z",
     "map": "Clubhouse", "mode": "Bomb", "blue_score": 4, "orange_score": 3,
+    "won": true,                         // "username"'s own win/loss, resolved independently
+                                          // of blue/orange (those are keyed to the recording
+                                          // client's team, not necessarily "username" -- a
+                                          // multi-player recording can be asked about any
+                                          // captured player). null when undeterminable (a tie,
+                                          // or missing team data).
     "rounds": [                          // every captured player, grouped by side
       {
         "round_number": 0,
@@ -265,17 +271,25 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
                     ],   // no "side" key -- the grouping is the side
         "defense": [ /* same shape; empty on solo/local recordings */ ],
         "kill_feed": [                   // ordered chronologically; the clock counts DOWN
-          { "type": "death",  "text": "Mxagic died",                "time_in_seconds": 113.0 },
+          { "type": "death",  "text": "Mxagic died",                "time_in_seconds": 113.0,
+            "actor_operator": "Thermite" },
           { "type": "kill",   "text": "GreasyJam killed Xquiset",   "time_in_seconds": 81.0,
+            "actor_operator": "Ash",
             "killer": "GreasyJam", "target": "Xquiset",
             "killer_operator": "Ash", "killer_weapon": "R4-C", "target_operator": "Rook" },
-          { "type": "plant",  "text": "GreasyJam planted the bomb", "time_in_seconds": 63.0 },
-          { "type": "defuse", "text": "MeanBarrel defused the bomb","time_in_seconds": 20.0 }
-          // "kill"-type entries only get killer/target/*_operator/killer_weapon -- plant/
-          // defuse/death stay as just {type, text, time_in_seconds}. killer_weapon is always
-          // the killer's PRIMARY weapon (loadout-level data only -- no per-kill weapon field
-          // exists in the parsed replay data yet). Any of the four resolved fields can be
-          // null when the username has no loadout entry (e.g. a bot, or a match ingested
+          { "type": "plant",  "text": "GreasyJam planted the bomb", "time_in_seconds": 63.0,
+            "actor_operator": "Ash" },
+          { "type": "defuse", "text": "MeanBarrel defused the bomb","time_in_seconds": 20.0,
+            "actor_operator": "Rook" }
+          // every entry gets "actor_operator" -- the acting player's operator (the killer for
+          // a kill, the planter/defuser for those events, the player who died for a death),
+          // resolved from this round's loadouts[] by username. "kill"-type entries ALSO get
+          // killer/target/*_operator/killer_weapon (actor_operator duplicates killer_operator
+          // there -- kept universal so the frontend has one field name regardless of event
+          // type). killer_weapon is always the killer's PRIMARY weapon (loadout-level data
+          // only -- no per-kill weapon field exists in the parsed replay data yet). Any
+          // resolved field can be null when the username has no loadout entry (e.g. a bot, a
+          // round rec-parser didn't capture the player's loadout for, or a match ingested
           // before this field existed).
         ]
       }

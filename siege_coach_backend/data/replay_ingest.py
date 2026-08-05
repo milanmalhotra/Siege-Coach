@@ -228,6 +228,45 @@ def _final_score(match_json: dict) -> tuple:
     return (blue, orange)
 
 
+def _player_won(match_json: dict, username: str) -> Optional[bool]:
+    """Whether `username` was on the winning team for this match, or None when it can't be
+    determined (an untracked player, a tie, or missing team data) -- same honesty convention
+    as _final_score: never guess.
+
+    blue_score/orange_score are keyed to "YOUR TEAM"/"ENEMY TEAM" (the RECORDING client's
+    team), not to whichever username get_match_detail was asked about -- in a multi-player
+    recording the asked player can be any captured player, not necessarily the recorder. So
+    this resolves the asked player's own team independently: team identity is fixed for the
+    whole match (only the attack/defense role flips per round), so the LAST round's
+    players[]/teamIndex, cross-referenced with that same round's teams[].score (never
+    teams[].won -- unreliable, see _final_score), gives the asked player's own win/loss
+    regardless of which team they were actually on.
+    """
+    rounds = match_json.get("rounds") or []
+    if not rounds:
+        return None
+    last_round = rounds[-1]
+    teams = last_round.get("teams") or []
+    if len(teams) != 2:
+        return None
+    player = next(
+        (p for p in (last_round.get("players") or []) if p.get("username") == username),
+        None,
+    )
+    if player is None:
+        return None
+    team_index = player.get("teamIndex")
+    if not isinstance(team_index, int) or not (0 <= team_index < len(teams)):
+        return None
+    scores = [t.get("score") for t in teams]
+    if any(s is None for s in scores):
+        return None
+    my_score, other_score = scores[team_index], scores[1 - team_index]
+    if my_score == other_score:
+        return None
+    return my_score > other_score
+
+
 def _same_team_predicate(round_json: dict):
     """
     Returns is_teamkill(killer, victim) -> bool for one round (issue #165).
@@ -1293,11 +1332,16 @@ def _resolve_kill_weapon(event: dict, killer_loadout: dict) -> Optional[str]:
 
 
 def _build_kill_feed(round_data: dict) -> list:
-    """One round's kill feed: [{"type", "text", "time_in_seconds"}, ...], plus, for
-    "kill"-type entries only, {"killer", "target", "killer_operator", "killer_weapon",
-    "target_operator"} resolved from this round's loadouts[] by username. Any name with no
-    loadout entry (a bot, or a match ingested before this field existed) resolves those to
-    None rather than raising -- the frontend falls back to plain text in that case.
+    """One round's kill feed: [{"type", "text", "time_in_seconds", "actor_operator"}, ...],
+    plus, for "kill"-type entries only, {"killer", "target", "killer_operator",
+    "killer_weapon", "target_operator"} resolved from this round's loadouts[] by username.
+    "actor_operator" is the acting player's operator (the killer for a kill, the planter/
+    defuser for those events, the player who died for a death) on every entry, kill included
+    -- a plain duplicate of killer_operator there, kept universal so the frontend has one
+    field name to read regardless of event type. Any name with no loadout entry (a bot, a
+    round rec-parser didn't capture the player's loadout for, or a match ingested before this
+    field existed) resolves these to None rather than raising -- the frontend falls back to
+    plain text/glyph in that case.
 
     CLOCK CAVEAT: rec-parser's timeInSeconds is a COUNTDOWN -- it decreases as the round
     progresses -- so sorting descending puts the feed in real chronological order. Entries
@@ -1313,15 +1357,17 @@ def _build_kill_feed(round_data: dict) -> list:
         if text is None:
             continue
         raw_time = event.get("timeInSeconds")
+        actor_loadout = loadout_by_name.get(event.get("username"), {})
         entry = {
             "type": event_type,
             "text": text,
             "time_in_seconds": float(raw_time) if isinstance(raw_time, (int, float)) else None,
+            "actor_operator": (actor_loadout.get("operator") or {}).get("name"),
         }
         if event_type == "kill":
             killer = event.get("username")
             target = event.get("target")
-            killer_loadout = loadout_by_name.get(killer, {})
+            killer_loadout = actor_loadout
             target_loadout = loadout_by_name.get(target, {})
             entry["killer"] = killer
             entry["target"] = target
@@ -1342,6 +1388,9 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
     or None applies no filter); it is ignored when match_id is given. Returns None if no
     matching match exists.
     {"match_id", "username", "played_at", "map", "mode", "blue_score", "orange_score",
+     "won": bool or None (whether `username`'s own team won -- resolved independently of
+            blue/orange, which are keyed to the recording client's team, not the asked
+            player; None when it can't be determined, e.g. a tie or missing team data),
      "rounds": [{"round_number",
                  "attack":  [{"username", "operator", "primary_weapon", "secondary_weapon",
                               "kills", "deaths", "shots_fired", "shots_hit",
@@ -1439,6 +1488,7 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
                 "match_id": m_id, "username": username, "played_at": played_at,
                 "map": map_name, "mode": mode,
                 "blue_score": blue_score, "orange_score": orange_score,
+                "won": _player_won(raw_response or {}, username),
                 "rounds": rounds,
             }
         finally:

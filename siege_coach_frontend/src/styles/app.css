@@ -467,6 +467,12 @@
   grid-column: 1 / -1;
 }
 
+/* Scoreboard card only -- :has() targets the "ROUNDS" title without bumping every other
+   card kind's .card-title (rank cards, match tables, etc. all share that class). */
+.viz-card:has(.round-tabs) .card-title {
+  font-size: var(--font-size-md);
+}
+
 .card-title {
   display: flex;
   align-items: center;
@@ -555,6 +561,9 @@
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 .tile-label {
@@ -569,6 +578,33 @@
   margin: 4px 0 0;
   font-size: 22px;
   font-weight: 700;
+}
+
+/* Value stays on the left at its natural width; the badge wrapper claims whatever space is
+   left in the tile and centers the badge within it, rather than pinning it to the edge.
+   The .tile parent centers its children (label + this row) as a group via
+   justify-content: center, so the badge ends up centered on the whole tile, not just in
+   whatever space happens to be left below the label. */
+.tile-value-row {
+  display: flex;
+  align-items: center;
+  margin: 4px 0 0;
+}
+
+.tile-value-row .tile-value {
+  margin: 0;
+}
+
+.tile-badge-wrap {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+}
+
+.tile-badge {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1;
 }
 
 .tile-good {
@@ -677,12 +713,24 @@
   padding-top: 10px;
 }
 
+/* Grid (not CSS multicol) is deliberate -- multicol balances columns by height, which
+   can't guarantee a fixed items-per-column count. grid-auto-flow: column with 5 fixed
+   rows wraps to a new column after exactly 5 entries, however many entries there are.
+   overflow-x is a safety net: every ingested round so far tops out at 10 events (2
+   columns), but nothing caps a future round at that -- a 3rd+ column scrolls instead
+   of silently overflowing the card. */
 .feed-list {
   margin: 0;
-  padding-left: 20px;
-  max-height: 240px;
-  overflow-y: auto;
-  font-size: var(--font-size-sm);
+  padding-left: 0;
+  list-style: none;
+  font-size: var(--font-size-md);
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(5, auto);
+  column-gap: 28px;
+  row-gap: 2px;
+  overflow-x: auto;
+  padding-bottom: 4px;
 }
 
 .feed-item {
@@ -728,8 +776,8 @@
 
 .round-side-label {
   color: var(--text-dim);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-size: var(--font-size-base);
+  font-weight: 700;
   letter-spacing: 0.1em;
   margin: 0 0 6px;
 }
@@ -743,26 +791,50 @@
 .kill-feed-clock {
   color: var(--text-dim);
   display: inline-block;
-  min-width: 42px;
+  min-width: 46px;
 }
 
 .kill-feed-icon {
   color: var(--accent);
   display: inline-block;
-  min-width: 18px;
+  min-width: 20px;
 }
 
-.kill-feed-line {
-  display: flex;
+.kill-line {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   flex-wrap: wrap;
+  vertical-align: middle;
 }
 
-.kill-feed-op-icon,
-.kill-feed-weapon-icon {
-  width: 18px;
-  height: 18px;
+.kill-line-op-icon,
+.kill-line-weapon-icon {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+/* Vendored weapon SVGs use fill="currentColor", which only resolves through page CSS when
+   the SVG is inlined -- loaded via <img src> it renders black regardless of theme. A mask
+   lets a caller tint the icon (KillLine's weaponIconColor prop) without needing a second,
+   pre-colored copy of every weapon file. */
+.kill-line-weapon-icon-tinted {
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+
+.kill-line-fallback-icon {
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
   flex-shrink: 0;
 }
 
@@ -784,10 +856,35 @@
   padding: 4px 0;
 }
 
-.replay-loading,
 .replay-unavailable {
   color: var(--text-dim);
   font-size: 0.9rem;
+}
+
+/* Same box (background/border/radius/aspect-ratio) as .replay-map-viewport, so swapping
+   loading -> loaded doesn't shift the surrounding layout. */
+.replay-map-loading {
+  background: var(--inset);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }
 
 .replay-attribution {

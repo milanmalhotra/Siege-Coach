@@ -99,7 +99,11 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
         ))}
       </div>
 
-      {loading && !round && <p className="replay-loading rajdhani">Loading round...</p>}
+      {loading && !round && (
+        <div className="replay-map-loading">
+          <span className="spinner" role="status" aria-label="Loading round" />
+        </div>
+      )}
 
       {round && round.available === false && (
         <p className="replay-unavailable rajdhani">

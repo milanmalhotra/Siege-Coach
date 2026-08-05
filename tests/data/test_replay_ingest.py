@@ -105,6 +105,67 @@ def test_final_score_returns_none_for_missing_or_empty_rounds():
     assert replay_ingest._final_score({"rounds": [{}]}) == (None, None)
 
 
+# --- win/loss for the FINAL scoreboard tile --------------------------------------------------
+
+def _round_with_teams_and_player(username, team_index, scores):
+    return {
+        "teams": [{"score": s} for s in scores],
+        "players": [{"username": username, "teamIndex": team_index}],
+    }
+
+
+def test_player_won_true_when_on_the_higher_scoring_team():
+    match_json = {"rounds": [_round_with_teams_and_player("alice", 0, [5, 3])]}
+    assert replay_ingest._player_won(match_json, "alice") is True
+
+
+def test_player_won_false_when_on_the_lower_scoring_team():
+    match_json = {"rounds": [_round_with_teams_and_player("alice", 1, [5, 3])]}
+    assert replay_ingest._player_won(match_json, "alice") is False
+
+
+def test_player_won_reads_the_last_round_not_the_first():
+    # Team identity is fixed for the whole match, but only the last round's teams[].score
+    # reflects the final result -- same "last round carries the final" fact as _final_score.
+    match_json = {"rounds": [
+        _round_with_teams_and_player("alice", 0, [1, 0]),
+        _round_with_teams_and_player("alice", 0, [5, 4]),
+    ]}
+    assert replay_ingest._player_won(match_json, "alice") is True
+
+
+def test_player_won_returns_none_for_a_tie():
+    match_json = {"rounds": [_round_with_teams_and_player("alice", 0, [4, 4])]}
+    assert replay_ingest._player_won(match_json, "alice") is None
+
+
+def test_player_won_returns_none_for_untracked_player():
+    match_json = {"rounds": [_round_with_teams_and_player("alice", 0, [5, 3])]}
+    assert replay_ingest._player_won(match_json, "someone_else") is None
+
+
+def test_player_won_returns_none_for_missing_or_empty_rounds():
+    assert replay_ingest._player_won({}, "alice") is None
+    assert replay_ingest._player_won({"rounds": []}, "alice") is None
+    assert replay_ingest._player_won({"rounds": [{}]}, "alice") is None
+
+
+def test_player_won_returns_none_when_team_count_is_not_two():
+    match_json = {"rounds": [{
+        "teams": [{"score": 5}],
+        "players": [{"username": "alice", "teamIndex": 0}],
+    }]}
+    assert replay_ingest._player_won(match_json, "alice") is None
+
+
+def test_player_won_returns_none_when_a_score_is_missing():
+    match_json = {"rounds": [{
+        "teams": [{"score": 5}, {"score": None}],
+        "players": [{"username": "alice", "teamIndex": 0}],
+    }]}
+    assert replay_ingest._player_won(match_json, "alice") is None
+
+
 # --- issue #165: teamkills must not count as kills or won engagements -----------------------
 
 LOCAL_ROUND_TEAMKILL = {
@@ -2050,12 +2111,13 @@ def test_get_match_detail_kill_feed_covers_all_four_event_types_in_clock_order(
 
     # CLOCK CAVEAT: timeInSeconds counts DOWN, so descending IS chronological order.
     assert feed == [
-        {"type": "death", "text": "Mxagic died", "time_in_seconds": 113.0},
+        {"type": "death", "text": "Mxagic died", "time_in_seconds": 113.0, "actor_operator": None},
         {"type": "kill", "text": "GreasyJam killed Xquiset", "time_in_seconds": 81.0,
+         "actor_operator": None,
          "killer": "GreasyJam", "target": "Xquiset",
          "killer_operator": None, "killer_weapon": None, "target_operator": None},
-        {"type": "plant", "text": "GreasyJam planted the bomb", "time_in_seconds": 63.0},
-        {"type": "defuse", "text": "MeanBarrel defused the bomb", "time_in_seconds": 20.0},
+        {"type": "plant", "text": "GreasyJam planted the bomb", "time_in_seconds": 63.0, "actor_operator": None},
+        {"type": "defuse", "text": "MeanBarrel defused the bomb", "time_in_seconds": 20.0, "actor_operator": None},
     ]
 
 
@@ -2089,6 +2151,7 @@ def test_get_match_detail_returns_full_shape(match_detail_fixture):
 
     assert detail["rounds"][0]["kill_feed"] == [
         {"type": "kill", "text": "DetailTestUser killed Bot1", "time_in_seconds": 10.0,
+         "actor_operator": None,
          "killer": "DetailTestUser", "target": "Bot1",
          "killer_operator": None, "killer_weapon": None, "target_operator": None},
     ]
@@ -2245,6 +2308,7 @@ def test_get_match_detail_skips_kill_events_missing_username_or_target(db_conn):
         assert detail is not None, "a malformed matchFeedback kill event must not discard the whole match_detail response"
         assert detail["rounds"][0]["kill_feed"] == [
             {"type": "kill", "text": "GoodUser killed Bot1", "time_in_seconds": 5.0,
+             "actor_operator": None,
              "killer": "GoodUser", "target": "Bot1",
              "killer_operator": None, "killer_weapon": None, "target_operator": None},
         ]
@@ -2306,9 +2370,11 @@ def test_get_match_detail_kill_feed_for_rec_parser_sourced_match(db_conn):
         assert detail is not None
         assert detail["rounds"][0]["kill_feed"] == [
             {"type": "kill", "text": "BallCradler killed Xquiset", "time_in_seconds": 152.0,
+             "actor_operator": None,
              "killer": "BallCradler", "target": "Xquiset",
              "killer_operator": None, "killer_weapon": None, "target_operator": None},
             {"type": "kill", "text": "GreasyJam killed wiseIdea", "time_in_seconds": 134.0,
+             "actor_operator": None,
              "killer": "GreasyJam", "target": "wiseIdea",
              "killer_operator": None, "killer_weapon": None, "target_operator": None},
         ]
@@ -2371,9 +2437,11 @@ def test_get_match_detail_kill_feed_resolves_operator_and_weapon_from_loadouts(d
         assert detail is not None
         assert detail["rounds"][0]["kill_feed"] == [
             {"type": "kill", "text": "BallCradler killed Xquiset", "time_in_seconds": 152.0,
+             "actor_operator": "Ash",
              "killer": "BallCradler", "target": "Xquiset",
              "killer_operator": "Ash", "killer_weapon": "R4-C", "target_operator": "Rook"},
             {"type": "kill", "text": "BallCradler killed GhostBot", "time_in_seconds": 60.0,
+             "actor_operator": "Ash",
              "killer": "BallCradler", "target": "GhostBot",
              "killer_operator": "Ash", "killer_weapon": "R4-C", "target_operator": None},
         ]

@@ -6,9 +6,11 @@ import { fmtNumber, kdRatio, prettyLabel, fmtClock } from './vizFormat.js'
 
 // Helper: build a tile, or null when the row lacks the field (nulls are filtered out
 // by the caller so a missing field shrinks the row instead of rendering a dash tile).
-function tile(label, value, tone) {
+// badge is an optional short label (e.g. "W"/"L") rendered separately from value, in the
+// tile's remaining space -- when present, `tone` colors the badge instead of the value.
+function tile(label, value, tone, badge) {
   if (value === null || value === undefined) return null
-  return { label, value: String(value), tone }
+  return { label, value: String(value), tone, badge }
 }
 
 function tilesCard(title, tiles) {
@@ -256,8 +258,13 @@ function matchDetailCards(question, result) {
     const clutches = mine.filter((r) => r.is_clutch).length
     const accuracy = fired > 0 ? Math.round((hit / fired) * 1000) / 10 : 0
 
+    const finalScore = `${d.blue_score ?? '—'}–${d.orange_score ?? '—'}`
+    const finalTile = d.won === true ? tile('FINAL', finalScore, 'good', 'W')
+      : d.won === false ? tile('FINAL', finalScore, 'bad', 'L')
+      : tile('FINAL', finalScore) // undeterminable (a tie, or missing team data) -- score only
+
     cards.push(tilesCard(`${String(d.map ?? '')} · ${String(d.mode ?? '')}`, [
-      tile('FINAL', `${d.blue_score ?? '—'}–${d.orange_score ?? '—'}`),
+      finalTile,
       tile('K/D', `${kills}/${deaths}`),
       tile('ACCURACY', `${accuracy}%`),
       tile('CLUTCHES', fmtNumber(clutches)),
@@ -320,6 +327,8 @@ function matchDetailCards(question, result) {
         type: e.type,
         text: e.text,
         clock: fmtClock(e.time_in_seconds),
+        actorOperatorIcon: operatorIconUrl(e.actor_operator),
+        actorOperatorLabel: e.actor_operator,
         ...(e.type === 'kill' ? {
           killer: e.killer,
           target: e.target,
