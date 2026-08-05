@@ -14,13 +14,19 @@ replaces.
 live catalog by `db/load_encyclopedia_from_api.py` (which superseded the stale Kaggle CSV
 snapshot `db/load.py` still carries). `rank_tiers` is derived from `ranks` by the same loader.
 `round_performance` is the Season 5 ranked dump — one row per player per round, ~20 GB
-across 22 files (only 1 loaded by default).
+across 22 files (only 1 loaded by default). `operator_abilities` is scraped from ubisoft.com's
+public per-operator pages by `db/load_operator_abilities.py`, not r6data — one row per operator
+with a published Unique Ability section. The three `Recruit` rows and Y9S2's `Sentry`/`Striker`
+(Recruit's replacements) have no row: all three pick from selectable secondary gadgets rather
+than carrying one signature ability. `icon_filename` names a file downloaded alongside it into
+`siege_coach_frontend/resources/abilities/`.
 
 ```mermaid
 erDiagram
     operators ||--o{ operator_weapons : has
     weapons ||--o{ operator_weapons : has
     operators ||--o{ round_performance_data : "played as"
+    operators ||--o| operator_abilities : has
     maps ||--o{ round_performance_data : "played on"
     rank_tiers ||--o{ round_performance_data : "ranked at"
     rank_tiers ||--o{ ranks : "divided into"
@@ -61,6 +67,14 @@ erDiagram
     operator_weapons {
         int operator_id PK "composite PK with weapon_id, also FK to operators"
         int weapon_id PK "composite PK with operator_id, also FK to weapons"
+    }
+
+    operator_abilities {
+        int operator_id PK "also FK to operators"
+        text ability_name
+        text icon_filename "basename under resources/abilities/"
+        text source_url "the ubisoft.com page scraped"
+        timestamptz scraped_at
     }
 
     maps {

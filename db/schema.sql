@@ -491,3 +491,18 @@ CREATE TABLE IF NOT EXISTS rank_lookup_failures (
     username    TEXT PRIMARY KEY,
     failed_at   TIMESTAMPTZ NOT NULL
 );
+
+-- Each operator's unique ability -- scraped from ubisoft.com's public per-operator pages by
+-- db/load_operator_abilities.py. One row per operator with a published Unique Ability section;
+-- the three Recruit rows in `operators` have no single unique ability (a selectable secondary
+-- gadget instead) and are intentionally absent here. icon_filename is the basename of the
+-- downloaded icon under siege_coach_frontend/resources/abilities, named by the operator's
+-- safename with non-alphanumeric characters stripped -- the same convention
+-- src/utils/iconNames.js uses for the existing operator/weapon icon sets.
+CREATE TABLE IF NOT EXISTS operator_abilities (
+    operator_id     INTEGER PRIMARY KEY REFERENCES operators(id) ON DELETE CASCADE,
+    ability_name    TEXT NOT NULL,
+    icon_filename   TEXT,
+    source_url      TEXT,
+    scraped_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
