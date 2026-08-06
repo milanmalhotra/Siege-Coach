@@ -23,6 +23,15 @@ _MONTH_DAY_RE = re.compile(
 )
 _NUMERIC_DATE_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})\b")
 
+# An explicit trailing year (e.g. "12/25/2024", "January 1st 2025", "July 17th, 2026",
+# "Dec 25 '24") immediately after a matched month/day span. Neither date regex above captures a
+# year itself, so without this guard a named year would be silently discarded and the phrase
+# would resolve to whatever year the year-less rollback logic below happens to pick -- exactly
+# the "confident but silently wrong" failure mode this module exists to prevent. Once a filter
+# is named it must be honored or the phrase must fail closed (return None); explicit-year
+# support itself is out of scope, so this only detects and rejects rather than parsing the year.
+_TRAILING_YEAR_RE = re.compile(r"^[\s,/]*'?\d{2,4}\b")
+
 
 def _day_start(day: datetime) -> datetime:
     return day.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -86,16 +95,18 @@ def resolve_date_phrase(phrase: Optional[str], now: datetime) -> Optional[Tuple[
         match = pattern.search(lowered)
         if not match:
             continue
+        if _TRAILING_YEAR_RE.match(lowered[match.end():]):
+            return None
         if pattern is _MONTH_DAY_RE:
             month, day = _MONTHS[match.group(1)], int(match.group(2))
         else:
             month, day = int(match.group(1)), int(match.group(2))
         try:
             candidate = _day_start(now).replace(month=month, day=day)
+            if candidate > _day_start(now):
+                candidate = candidate.replace(year=candidate.year - 1)
         except ValueError:
             return None
-        if candidate > _day_start(now):
-            candidate = candidate.replace(year=candidate.year - 1)
         return _day_range(candidate)
 
     return None

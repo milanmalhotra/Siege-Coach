@@ -105,3 +105,46 @@ def test_resolve_date_phrase_numeric_month_slash_day():
 
 def test_resolve_date_phrase_invalid_calendar_date_returns_none():
     assert date_phrases.resolve_date_phrase("February 30th", NOW) is None
+
+
+def test_resolve_date_phrase_future_leap_day_rollback_to_non_leap_year_returns_none():
+    # Finding 1 (final review): Feb 29 is valid in the reference year (2028, a leap year), but
+    # the phrase is in the future relative to `now` so the existing rollback logic drops to
+    # 2027 -- not a leap year, so the rolled-back date is invalid. That must degrade to the
+    # normal "unparseable phrase" None result, not raise ValueError uncaught. 2028 and 2027 are
+    # fixed literal years here deliberately (leap-year-ness is a deterministic calendar fact,
+    # not something that drifts with "today").
+    now = datetime(2028, 1, 15, tzinfo=timezone.utc)
+    assert date_phrases.resolve_date_phrase("February 29th", now) is None
+
+
+def test_resolve_date_phrase_numeric_date_with_explicit_year_fails_closed():
+    # Finding 2 (final review): neither date regex captures a trailing year, so "12/25/2024"
+    # would otherwise silently match just "12/25" and resolve to whatever year the year-less
+    # rollback logic happens to pick -- silently wrong by a year, with the caller never told a
+    # year was even in the question. Must fail closed (None) instead.
+    assert date_phrases.resolve_date_phrase("12/25/2024", NOW) is None
+
+
+def test_resolve_date_phrase_month_name_date_with_explicit_year_fails_closed():
+    assert date_phrases.resolve_date_phrase("January 1st 2025", NOW) is None
+
+
+def test_resolve_date_phrase_month_day_without_year_still_resolves():
+    # Confirms the trailing-year guard doesn't false-positive on year-less phrases.
+    start, end = date_phrases.resolve_date_phrase("July 17th", NOW)
+    assert start == datetime(2026, 7, 17, 0, 0, tzinfo=timezone.utc)
+    assert end == datetime(2026, 7, 18, 0, 0, tzinfo=timezone.utc)
+
+
+def test_resolve_date_phrase_numeric_date_without_year_still_resolves():
+    start, end = date_phrases.resolve_date_phrase("7/17", NOW)
+    assert start == datetime(2026, 7, 17, 0, 0, tzinfo=timezone.utc)
+
+
+def test_resolve_date_phrase_month_day_comma_year_still_fails_closed():
+    assert date_phrases.resolve_date_phrase("July 17th, 2026", NOW) is None
+
+
+def test_resolve_date_phrase_month_name_apostrophe_year_still_fails_closed():
+    assert date_phrases.resolve_date_phrase("December 25th '24", NOW) is None

@@ -82,12 +82,18 @@ def _explain_match_detail(question: str, detail: dict, username: str) -> Optiona
     return run_explanation_model(prompt, MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT)
 
 
-def _filter_note(mode: Optional[str], map: Optional[str], date_phrase: Optional[str] = None) -> str:
-    """' in {mode} on {map} {date_phrase}'-style suffix for a "no match found" error message,
-    naming whichever filters the caller actually applied (issue #204's mode/map convention,
-    extended for issue #45's date phrase). date_phrase is appended as-is (not prefixed with an
-    extra preposition) since phrases like "last Tuesday" or "yesterday" already read naturally
-    on their own."""
+def _filter_note(mode: Optional[str], map: Optional[str], date_phrase: Optional[str] = None,
+                  offset: int = 0) -> str:
+    """' in {mode} on {map} {date_phrase} {offset+1} matches back'-style suffix for a "no match
+    found" error message, naming whichever filters the caller actually applied (issue #204's
+    mode/map convention, extended for issue #45's date phrase and ordinal offset). date_phrase
+    is appended as-is (not prefixed with an extra preposition) since phrases like "last Tuesday"
+    or "yesterday" already read naturally on their own. offset=0 means "my last match" -- already
+    covered by every other case reading naturally on its own, so it adds no clause; offset=1
+    means the 2nd-most-recent match ("2 matches back"), and so on. Without this, a player who
+    genuinely has match history but named an ordinal position past the end of it (e.g. "the
+    match before my last one" with only one ingested match) gets told they have no match history
+    at all, which is misleading -- the ordinal position is what came up empty, not the player."""
     parts = []
     if mode:
         parts.append(f"in {mode}")
@@ -95,6 +101,8 @@ def _filter_note(mode: Optional[str], map: Optional[str], date_phrase: Optional[
         parts.append(f"on {map}")
     if date_phrase:
         parts.append(date_phrase)
+    if offset > 0:
+        parts.append(f"{offset + 1} matches back")
     return f" {' '.join(parts)}" if parts else ""
 
 
@@ -142,7 +150,7 @@ def answer_match_detail(question: str, username: str, mode: Optional[str] = None
             "sql": None, "rows": [], "match_detail": None, "explanation": None,
             "retries": 0, "source": "replay_match_detail",
             "error": f"No ingested match history found for {username}"
-                     f"{_filter_note(mode, map, date_phrase)}.",
+                     f"{_filter_note(mode, map, date_phrase, offset)}.",
         }
 
     explanation = _explain_match_detail(question, detail, username)

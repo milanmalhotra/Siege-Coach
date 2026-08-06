@@ -375,6 +375,17 @@ def test_answer_match_detail_no_data_error_names_the_date_phrase():
     assert result["error"] == "No ingested match history found for NobodyReal last Tuesday."
 
 
+def test_answer_match_detail_no_data_error_names_the_offset():
+    # A player with e.g. exactly one ingested match asking about "the match before my last one"
+    # (offset=1, past the end of their history) must be told the ordinal position is what came
+    # up empty, not left with the misleading impression they have no match history at all.
+    with patch.object(match_detail, "get_match_detail", return_value=None):
+        result = match_detail.answer_match_detail(
+            "How did I do in the match before my last one?", "GreasyJam", offset=1)
+
+    assert result["error"] == "No ingested match history found for GreasyJam 2 matches back."
+
+
 def test_answer_match_history_dispatches_to_detail_when_match_count_is_one():
     with patch.object(match_detail, "answer_match_detail", return_value={"source": "replay_match_detail"}) as mock_fn, \
          patch.object(match_detail, "get_match_history") as mock_history:
