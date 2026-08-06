@@ -29,6 +29,8 @@ Respond with ONLY a JSON object, no markdown fences, no explanation:
  "match_count": integer or null,
  "mode": "ranked" or "quick-match" or "standard" or "event" or "arcade" or "dual-front" or null,
  "map": string or null,
+ "date_phrase": string or null,
+ "match_offset": integer or null,
  "season_named": true or false}
 
 Rules:
@@ -66,6 +68,17 @@ Rules:
   Use the map name exactly as named in the question -- do not normalize casing or spelling.
   Set it to null when no map is named or when stat_type is not "match_history". Once set, the
   caller always filters on it, so never invent a map that wasn't actually named.
+- Set "date_phrase" only when the question explicitly names a specific date or time window for
+  a match_history question (e.g. "yesterday", "last Tuesday", "last week", "July 17th"). Use the
+  phrase exactly as named in the question -- do not compute or normalize it to an actual date; a
+  separate deterministic step resolves it. Set it to null when no date/time window is named or
+  when stat_type is not "match_history".
+- Set "match_offset" only when the question names one specific match by its position relative to
+  the most recent match, using ordinal phrasing -- "second-to-last match" -> 1, "the match before
+  my last one" -> 1, "third-to-last game" -> 2 (0-indexed from the most recent match, so the most
+  recent match itself would be 0, though a plain "my last match" should leave this null and rely
+  on the existing singular-match default instead of setting 0 explicitly). Set it to null when no
+  ordinal position is named or when stat_type is not "match_history".
 - Choose stat_type based on what's being asked:
   - "evaluation" for single-player questions framed around overall operator skill/impact/rating
     -- "what's my Impact Score", "how good am I", "rate my skill", "what's my weakness" (meaning
@@ -180,7 +193,7 @@ def classify_intent(question: str) -> dict:
     Returns {"intent": "historical"|"live_player"|"out_of_scope", "usernames": [str, ...],
              "platform": str|None, "stat_type": str|None, "operator": str|None,
              "playlist": str|None, "match_count": int|None, "mode": str|None,
-             "map": str|None}.
+             "map": str|None, "date_phrase": str|None, "match_offset": int|None}.
     Falls back to "historical" if the model's response can't be parsed, so a classification
     glitch degrades to the existing, well-tested SQL path rather than crashing.
     """
@@ -194,7 +207,7 @@ def classify_intent(question: str) -> dict:
                         "falling back to historical intent", e)
         return {"intent": "historical", "usernames": [], "platform": None, "stat_type": None,
                 "operator": None, "playlist": None, "match_count": None, "mode": None,
-                "map": None, "season_named": False}
+                "map": None, "date_phrase": None, "match_offset": None, "season_named": False}
 
     if result.get("intent") not in ("historical", "live_player", "out_of_scope"):
         result["intent"] = "historical"
@@ -247,5 +260,7 @@ def classify_intent(question: str) -> dict:
         "match_count": result.get("match_count"),
         "mode": mode,
         "map": result.get("map"),
+        "date_phrase": result.get("date_phrase"),
+        "match_offset": result.get("match_offset"),
         "season_named": season_named,
     }

@@ -55,6 +55,8 @@ def test_classify_intent_parse_failure_falls_back_with_operator_none():
         "match_count": None,
         "mode": None,
         "map": None,
+        "date_phrase": None,
+        "match_offset": None,
         "season_named": False,
     }
 
@@ -282,6 +284,48 @@ def test_classify_intent_map_missing_defaults_to_none():
         result = router.classify_intent("How did GreasyJam do in his last 3 matches?")
 
     assert result["map"] is None
+
+
+def test_classify_intent_passes_through_date_phrase_and_match_offset():
+    mocked_response = json.dumps({
+        "intent": "live_player",
+        "usernames": ["GreasyJam"],
+        "platform": None,
+        "stat_type": "match_history",
+        "operator": None,
+        "playlist": None,
+        "match_count": None,
+        "mode": None,
+        "map": None,
+        "date_phrase": "last Tuesday",
+        "match_offset": 1,
+    })
+    with patch.object(router, "ask_model", return_value=mocked_response):
+        result = router.classify_intent(
+            "How did GreasyJam do in the match before his last one, last Tuesday?")
+
+    assert result["date_phrase"] == "last Tuesday"
+    assert result["match_offset"] == 1
+
+
+def test_classify_intent_date_phrase_and_match_offset_missing_default_to_none():
+    mocked_response = json.dumps({
+        "intent": "live_player",
+        "usernames": ["GreasyJam"],
+        "platform": None,
+        "stat_type": "match_history",
+        "operator": None,
+        "playlist": None,
+        "match_count": 3,
+        "mode": None,
+        "map": None,
+        # no "date_phrase" or "match_offset" keys at all
+    })
+    with patch.object(router, "ask_model", return_value=mocked_response):
+        result = router.classify_intent("How did GreasyJam do in his last 3 matches?")
+
+    assert result["date_phrase"] is None
+    assert result["match_offset"] is None
 
 
 def test_classify_intent_match_history_fields_missing_default_to_none():
