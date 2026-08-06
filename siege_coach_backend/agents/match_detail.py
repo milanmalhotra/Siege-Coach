@@ -2,11 +2,13 @@
 
 import json
 import logging
+from datetime import datetime
 from typing import Optional
 
 from siege_coach_backend.data.replay_ingest import get_match_detail, get_match_history
 from siege_coach_backend.agents.narration import run_explanation_model
 from siege_coach_backend.agents.prompt_safety import sanitize_untrusted
+from siege_coach_backend.domain.date_phrases import resolve_date_phrase
 
 logger = logging.getLogger(__name__)
 
@@ -80,34 +82,67 @@ def _explain_match_detail(question: str, detail: dict, username: str) -> Optiona
     return run_explanation_model(prompt, MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT)
 
 
-def _filter_note(mode: Optional[str], map: Optional[str]) -> str:
-    """' in {mode} on {map}'-style suffix for a "no match found" error message, naming
-    whichever of mode/map the caller actually filtered on (issue #204's map filter reuses the
-    mode filter's existing "name what came up empty" convention)."""
+def _filter_note(mode: Optional[str], map: Optional[str], date_phrase: Optional[str] = None) -> str:
+    """' in {mode} on {map} {date_phrase}'-style suffix for a "no match found" error message,
+    naming whichever filters the caller actually applied (issue #204's mode/map convention,
+    extended for issue #45's date phrase). date_phrase is appended as-is (not prefixed with an
+    extra preposition) since phrases like "last Tuesday" or "yesterday" already read naturally
+    on their own."""
     parts = []
     if mode:
         parts.append(f"in {mode}")
     if map:
         parts.append(f"on {map}")
+    if date_phrase:
+        parts.append(date_phrase)
     return f" {' '.join(parts)}" if parts else ""
 
 
+def _resolve_date_range_or_error(date_phrase: Optional[str], now: Optional[datetime],
+                                  source: str) -> tuple:
+    """Resolves date_phrase via domain.date_phrases (issue #45), or builds a match_history/
+    match_detail-shaped error dict if the phrase can't be parsed. Returns (date_range,
+    error_dict) where exactly one of the two is not None -- callers return error_dict
+    immediately when it's set, matching every other never-raise function's contract here.
+    A missing/None date_phrase is not an error: it just means no date filter was named."""
+    if not date_phrase:
+        return None, None
+    resolved_now = now or datetime.now().astimezone()
+    date_range = resolve_date_phrase(date_phrase, resolved_now)
+    if date_range is not None:
+        return date_range, None
+    shape = {"sql": None, "rows": [], "retries": 0, "source": source,
+             "error": f"Couldn't figure out which date you meant by '{date_phrase}'."}
+    if source == "replay_match_detail":
+        shape["match_detail"] = None
+        shape["explanation"] = None
+    return None, shape
+
+
 def answer_match_detail(question: str, username: str, mode: Optional[str] = None,
-                        map: Optional[str] = None) -> dict:
+                        map: Optional[str] = None, date_phrase: Optional[str] = None,
+                        offset: int = 0, now: Optional[datetime] = None) -> dict:
     """
     Returns {"sql": None, "rows": [], "match_detail": dict|None, "explanation": str|None,
              "error": str|None, "retries": 0, "source": "replay_match_detail"}.
-    Rich round-by-round detail for username's single most recent ingested match (of `mode`'s
-    playlist when one was named, issue #176, and/or `map` when one was named, issue #204),
-    dispatched from answer_match_history() when the question asks about exactly one match.
-    Never raises -- matches every other live-data function's contract in this codebase.
+    Rich round-by-round detail for username's single most recent ingested match matching
+    mode/map/date_phrase (issues #176/#204/#45), or the `offset`-th match back from that most
+    recent one when an ordinal position was named. `now` overrides the reference clock used to
+    resolve date_phrase -- omit in production (defaults to the real clock), pass a fixed value
+    in tests. Dispatched from answer_match_history() when the question asks about exactly one
+    match. Never raises -- matches every other live-data function's contract in this codebase.
     """
-    detail = get_match_detail(username, mode=mode, map=map)
+    date_range, error = _resolve_date_range_or_error(date_phrase, now, "replay_match_detail")
+    if error:
+        return error
+
+    detail = get_match_detail(username, mode=mode, map=map, date_range=date_range, offset=offset)
     if detail is None:
         return {
             "sql": None, "rows": [], "match_detail": None, "explanation": None,
             "retries": 0, "source": "replay_match_detail",
-            "error": f"No ingested match history found for {username}{_filter_note(mode, map)}.",
+            "error": f"No ingested match history found for {username}"
+                     f"{_filter_note(mode, map, date_phrase)}.",
         }
 
     explanation = _explain_match_detail(question, detail, username)
@@ -117,7 +152,7 @@ def answer_match_detail(question: str, username: str, mode: Optional[str] = None
     }
 
 
-def answer_match_history(question: str, classification: dict) -> dict:
+def answer_match_history(question: str, classification: dict, now: Optional[datetime] = None) -> dict:
     """
     Returns {"sql": None, "rows": [...], "error": str|None, "retries": 0,
              "source": "replay_match_history"}.
@@ -125,7 +160,9 @@ def answer_match_history(question: str, classification: dict) -> dict:
     Postgres, never calls the external r6data API. Single-player only: if classification
     contains anything other than exactly one username, returns an error rather than guessing
     which player to answer for (mirrors answer_evaluation()'s single-player-only scoping).
-    Never raises -- matches every other live-data function's contract in this codebase.
+    `now` overrides the reference clock used to resolve a date_phrase -- omit in production,
+    pass a fixed value in tests. Never raises -- matches every other live-data function's
+    contract in this codebase.
     """
     usernames = classification.get("usernames") or []
 
@@ -140,16 +177,25 @@ def answer_match_history(question: str, classification: dict) -> dict:
     n = match_count if isinstance(match_count, int) and match_count > 0 else None
     mode = classification.get("mode")
     map = classification.get("map")
+    date_phrase = classification.get("date_phrase")
+    match_offset = classification.get("match_offset")
+    offset = match_offset if isinstance(match_offset, int) and match_offset > 0 else 0
 
-    if n == 1:
-        return answer_match_detail(question, username, mode, map)
+    if n == 1 or offset:
+        return answer_match_detail(question, username, mode=mode, map=map,
+                                    date_phrase=date_phrase, offset=offset, now=now)
 
-    rows = get_match_history(username, n, mode, map)
+    date_range, error = _resolve_date_range_or_error(date_phrase, now, "replay_match_history")
+    if error:
+        return error
+
+    rows = get_match_history(username, n, mode, map, date_range)
 
     if not rows:
         return {
             "sql": None, "rows": [], "retries": 0, "source": "replay_match_history",
-            "error": f"No ingested match history found for {username}{_filter_note(mode, map)}.",
+            "error": f"No ingested match history found for {username}"
+                     f"{_filter_note(mode, map, date_phrase)}.",
         }
 
     return {"sql": None, "rows": rows, "error": None, "retries": 0,

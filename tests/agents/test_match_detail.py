@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import siege_coach_backend.dispatch as dispatch
@@ -15,10 +16,12 @@ MATCH_ROWS = [
 ]
 
 
-def _classification(usernames=("GreasyJam",), match_count=None, mode=None, map=None):
+def _classification(usernames=("GreasyJam",), match_count=None, mode=None, map=None,
+                     date_phrase=None, match_offset=None):
     return {"intent": "live_player", "usernames": list(usernames), "platform": None,
             "stat_type": "match_history", "operator": None, "playlist": None,
-            "match_count": match_count, "mode": mode, "map": map}
+            "match_count": match_count, "mode": mode, "map": map, "date_phrase": date_phrase,
+            "match_offset": match_offset}
 
 
 def test_answer_match_history_happy_path():
@@ -29,7 +32,7 @@ def test_answer_match_history_happy_path():
     assert result["error"] is None
     assert result["source"] == "replay_match_history"
     assert result["rows"] == MATCH_ROWS
-    mock_fn.assert_called_once_with("GreasyJam", None, None, None)
+    mock_fn.assert_called_once_with("GreasyJam", None, None, None, None)
 
 
 def test_answer_match_history_passes_through_count_and_mode():
@@ -37,7 +40,7 @@ def test_answer_match_history_passes_through_count_and_mode():
         match_detail.answer_match_history("How did GreasyJam do in his last 2 ranked matches?",
                                            _classification(match_count=2, mode="ranked"))
 
-    mock_fn.assert_called_once_with("GreasyJam", 2, "ranked", None)
+    mock_fn.assert_called_once_with("GreasyJam", 2, "ranked", None, None)
 
 
 def test_answer_match_history_passes_through_map():
@@ -47,7 +50,50 @@ def test_answer_match_history_passes_through_map():
         match_detail.answer_match_history("How did GreasyJam do on Border?",
                                            _classification(match_count=2, map="Border"))
 
-    mock_fn.assert_called_once_with("GreasyJam", 2, None, "Border")
+    mock_fn.assert_called_once_with("GreasyJam", 2, None, "Border", None)
+
+
+FIXED_NOW = datetime(2026, 8, 5, 12, 0, tzinfo=timezone.utc)
+
+
+def test_answer_match_history_passes_through_date_range():
+    resolved_range = (datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 1, 2, tzinfo=timezone.utc))
+    with patch.object(match_detail, "get_match_history", return_value=MATCH_ROWS) as mock_fn, \
+         patch.object(match_detail, "resolve_date_phrase", return_value=resolved_range) as mock_resolve:
+        match_detail.answer_match_history(
+            "How did GreasyJam do last week?", _classification(match_count=2, date_phrase="last week"),
+            now=FIXED_NOW)
+
+    mock_resolve.assert_called_once_with("last week", FIXED_NOW)
+    mock_fn.assert_called_once_with("GreasyJam", 2, None, None, resolved_range)
+
+
+def test_answer_match_history_unparseable_date_phrase_is_a_hard_error():
+    with patch.object(match_detail, "get_match_history") as mock_fn, \
+         patch.object(match_detail, "resolve_date_phrase", return_value=None):
+        result = match_detail.answer_match_history(
+            "How did GreasyJam do on the day the aliens landed?",
+            _classification(match_count=2, date_phrase="the day the aliens landed"),
+            now=FIXED_NOW)
+
+    assert result["error"] == "Couldn't figure out which date you meant by 'the day the aliens landed'."
+    assert result["rows"] == []
+    mock_fn.assert_not_called()
+
+
+def test_answer_match_history_dispatches_to_detail_when_match_offset_is_named():
+    with patch.object(match_detail, "answer_match_detail",
+                      return_value={"source": "replay_match_detail"}) as mock_detail, \
+         patch.object(match_detail, "get_match_history") as mock_history:
+        result = match_detail.answer_match_history(
+            "How did GreasyJam do in the match before his last one?",
+            _classification(match_offset=1), now=FIXED_NOW)
+
+    assert result == {"source": "replay_match_detail"}
+    mock_detail.assert_called_once_with(
+        "How did GreasyJam do in the match before his last one?", "GreasyJam",
+        mode=None, map=None, date_phrase=None, offset=1, now=FIXED_NOW)
+    mock_history.assert_not_called()
 
 
 def test_answer_match_history_rejects_multiple_usernames():
@@ -240,7 +286,7 @@ def test_answer_match_detail_happy_path():
     assert result["match_detail"] == DETAIL_RESULT
     assert result["explanation"] == "Nice win!"
     assert result["rows"] == []
-    mock_get.assert_called_once_with("GreasyJam", mode=None, map=None)
+    mock_get.assert_called_once_with("GreasyJam", mode=None, map=None, date_range=None, offset=0)
     mock_explain.assert_called_once_with("How did I do in my last match?", DETAIL_RESULT,
                                           "GreasyJam")
 
@@ -251,7 +297,7 @@ def test_answer_match_detail_passes_mode_to_get_match_detail():
         match_detail.answer_match_detail("How did my last ranked match go?", "GreasyJam",
                                           "ranked")
 
-    mock_get.assert_called_once_with("GreasyJam", mode="ranked", map=None)
+    mock_get.assert_called_once_with("GreasyJam", mode="ranked", map=None, date_range=None, offset=0)
 
 
 def test_answer_match_detail_passes_map_to_get_match_detail():
@@ -260,7 +306,33 @@ def test_answer_match_detail_passes_map_to_get_match_detail():
         match_detail.answer_match_detail("How did my last match on Border go?", "GreasyJam",
                                           None, "Border")
 
-    mock_get.assert_called_once_with("GreasyJam", mode=None, map="Border")
+    mock_get.assert_called_once_with("GreasyJam", mode=None, map="Border", date_range=None, offset=0)
+
+
+def test_answer_match_detail_passes_offset_and_resolved_date_range_to_get_match_detail():
+    resolved_range = (datetime(2026, 1, 1, tzinfo=timezone.utc), datetime(2026, 1, 2, tzinfo=timezone.utc))
+    with patch.object(match_detail, "get_match_detail", return_value=DETAIL_RESULT) as mock_get, \
+         patch.object(match_detail, "_explain_match_detail", return_value="Nice win!"), \
+         patch.object(match_detail, "resolve_date_phrase", return_value=resolved_range) as mock_resolve:
+        match_detail.answer_match_detail(
+            "How did I do the match before that, last week?", "GreasyJam",
+            date_phrase="last week", offset=1, now=FIXED_NOW)
+
+    mock_resolve.assert_called_once_with("last week", FIXED_NOW)
+    mock_get.assert_called_once_with("GreasyJam", mode=None, map=None,
+                                      date_range=resolved_range, offset=1)
+
+
+def test_answer_match_detail_unparseable_date_phrase_is_a_hard_error():
+    with patch.object(match_detail, "get_match_detail") as mock_get, \
+         patch.object(match_detail, "resolve_date_phrase", return_value=None):
+        result = match_detail.answer_match_detail(
+            "How did I do on the day the aliens landed?", "GreasyJam",
+            date_phrase="the day the aliens landed", now=FIXED_NOW)
+
+    assert result["error"] == "Couldn't figure out which date you meant by 'the day the aliens landed'."
+    assert result["match_detail"] is None
+    mock_get.assert_not_called()
 
 
 def test_answer_match_detail_no_data_is_an_error():
@@ -291,6 +363,18 @@ def test_answer_match_detail_no_data_error_names_the_map():
     assert result["error"] == "No ingested match history found for NobodyReal on Border."
 
 
+def test_answer_match_detail_no_data_error_names_the_date_phrase():
+    with patch.object(match_detail, "get_match_detail", return_value=None), \
+         patch.object(match_detail, "resolve_date_phrase",
+                      return_value=(datetime(2026, 1, 1, tzinfo=timezone.utc),
+                                    datetime(2026, 1, 2, tzinfo=timezone.utc))):
+        result = match_detail.answer_match_detail(
+            "How did I do last Tuesday?", "NobodyReal", date_phrase="last Tuesday",
+            now=FIXED_NOW)
+
+    assert result["error"] == "No ingested match history found for NobodyReal last Tuesday."
+
+
 def test_answer_match_history_dispatches_to_detail_when_match_count_is_one():
     with patch.object(match_detail, "answer_match_detail", return_value={"source": "replay_match_detail"}) as mock_fn, \
          patch.object(match_detail, "get_match_history") as mock_history:
@@ -299,7 +383,8 @@ def test_answer_match_history_dispatches_to_detail_when_match_count_is_one():
         )
 
     assert result == {"source": "replay_match_detail"}
-    mock_fn.assert_called_once_with("How did I do in my last match?", "GreasyJam", None, None)
+    mock_fn.assert_called_once_with("How did I do in my last match?", "GreasyJam",
+                                     mode=None, map=None, date_phrase=None, offset=0, now=None)
     mock_history.assert_not_called()
 
 
@@ -315,8 +400,8 @@ def test_answer_match_history_dispatches_to_detail_with_mode_when_mode_is_also_n
         )
 
     assert result == {"source": "replay_match_detail"}
-    mock_detail.assert_called_once_with("How did my last ranked match go?", "GreasyJam", "ranked",
-                                         None)
+    mock_detail.assert_called_once_with("How did my last ranked match go?", "GreasyJam",
+                                         mode="ranked", map=None, date_phrase=None, offset=0, now=None)
     mock_history.assert_not_called()
 
 
@@ -331,8 +416,8 @@ def test_answer_match_history_dispatches_to_detail_with_map_when_map_is_also_nam
         )
 
     assert result == {"source": "replay_match_detail"}
-    mock_detail.assert_called_once_with("How did my last match on Border go?", "GreasyJam", None,
-                                         "Border")
+    mock_detail.assert_called_once_with("How did my last match on Border go?", "GreasyJam",
+                                         mode=None, map="Border", date_phrase=None, offset=0, now=None)
     mock_history.assert_not_called()
 
 
@@ -344,7 +429,7 @@ def test_answer_match_history_still_dispatches_to_list_for_multiple_matches():
         )
 
     mock_detail.assert_not_called()
-    mock_history.assert_called_once_with("GreasyJam", 3, None, None)
+    mock_history.assert_called_once_with("GreasyJam", 3, None, None, None)
 
 
 def test_explain_prompt_sanitizes_hostile_gamertags_in_kill_feed():
