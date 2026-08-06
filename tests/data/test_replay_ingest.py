@@ -1747,6 +1747,24 @@ def test_get_match_history_no_matches_for_unknown_player(match_history_fixture):
     assert rows == []
 
 
+def test_get_match_history_filters_by_map_name(match_history_fixture):
+    rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME, None, None, map="Bank")
+    assert [r["match_id"] for r in rows] == ["test-mh-3"]
+
+
+def test_get_match_history_map_filter_is_case_insensitive(match_history_fixture):
+    rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME, None, None, map="oregon")
+    assert [r["match_id"] for r in rows] == ["test-mh-1"]
+
+
+def test_get_match_history_unknown_map_returns_no_matches(match_history_fixture):
+    # Issue #204: a named map that doesn't match any ingested match must return an empty
+    # result, never silently drop the filter and fall through to the most recent match on a
+    # different map -- that silent substitution was the original bug.
+    rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME, None, None, map="Skyscraper")
+    assert rows == []
+
+
 def test_get_match_history_username_case_insensitive(match_history_fixture):
     rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME.lower(), None, None)
     assert len(rows) == 3
@@ -2321,6 +2339,21 @@ def test_get_match_detail_unrecognized_mode_applies_no_filter(match_history_fixt
 
 def test_get_match_detail_mode_with_no_matching_match_returns_none(match_history_fixture):
     detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME, mode="event")
+    assert detail is None
+
+
+def test_get_match_detail_map_filter_picks_most_recent_match_on_that_map(match_history_fixture):
+    # test-mh-3 (Bank) is the most recent overall; a "chalet" filter must skip past it to
+    # test-mh-2, the only Chalet match.
+    detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME, map="chalet")
+    assert detail is not None
+    assert detail["match_id"] == "test-mh-2"
+
+
+def test_get_match_detail_map_with_no_matching_match_returns_none(match_history_fixture):
+    # Issue #204: a named map with no ingested match on it is a graceful miss, never a silent
+    # fallback to the most recent match on a different map.
+    detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME, map="Skyscraper")
     assert detail is None
 
 

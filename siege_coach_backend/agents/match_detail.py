@@ -80,22 +80,34 @@ def _explain_match_detail(question: str, detail: dict, username: str) -> Optiona
     return run_explanation_model(prompt, MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT)
 
 
-def answer_match_detail(question: str, username: str, mode: Optional[str] = None) -> dict:
+def _filter_note(mode: Optional[str], map: Optional[str]) -> str:
+    """' in {mode} on {map}'-style suffix for a "no match found" error message, naming
+    whichever of mode/map the caller actually filtered on (issue #204's map filter reuses the
+    mode filter's existing "name what came up empty" convention)."""
+    parts = []
+    if mode:
+        parts.append(f"in {mode}")
+    if map:
+        parts.append(f"on {map}")
+    return f" {' '.join(parts)}" if parts else ""
+
+
+def answer_match_detail(question: str, username: str, mode: Optional[str] = None,
+                        map: Optional[str] = None) -> dict:
     """
     Returns {"sql": None, "rows": [], "match_detail": dict|None, "explanation": str|None,
              "error": str|None, "retries": 0, "source": "replay_match_detail"}.
     Rich round-by-round detail for username's single most recent ingested match (of `mode`'s
-    playlist when one was named, issue #176), dispatched from answer_match_history() when the
-    question asks about exactly one match. Never raises -- matches every other live-data
-    function's contract in this codebase.
+    playlist when one was named, issue #176, and/or `map` when one was named, issue #204),
+    dispatched from answer_match_history() when the question asks about exactly one match.
+    Never raises -- matches every other live-data function's contract in this codebase.
     """
-    detail = get_match_detail(username, mode=mode)
+    detail = get_match_detail(username, mode=mode, map=map)
     if detail is None:
-        mode_note = f" in {mode}" if mode else ""
         return {
             "sql": None, "rows": [], "match_detail": None, "explanation": None,
             "retries": 0, "source": "replay_match_detail",
-            "error": f"No ingested match history found for {username}{mode_note}.",
+            "error": f"No ingested match history found for {username}{_filter_note(mode, map)}.",
         }
 
     explanation = _explain_match_detail(question, detail, username)
@@ -127,17 +139,17 @@ def answer_match_history(question: str, classification: dict) -> dict:
     match_count = classification.get("match_count")
     n = match_count if isinstance(match_count, int) and match_count > 0 else None
     mode = classification.get("mode")
+    map = classification.get("map")
 
     if n == 1:
-        return answer_match_detail(question, username, mode)
+        return answer_match_detail(question, username, mode, map)
 
-    rows = get_match_history(username, n, mode)
+    rows = get_match_history(username, n, mode, map)
 
     if not rows:
-        mode_note = f" in {mode}" if mode else ""
         return {
             "sql": None, "rows": [], "retries": 0, "source": "replay_match_history",
-            "error": f"No ingested match history found for {username}{mode_note}.",
+            "error": f"No ingested match history found for {username}{_filter_note(mode, map)}.",
         }
 
     return {"sql": None, "rows": rows, "error": None, "retries": 0,

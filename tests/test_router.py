@@ -54,6 +54,7 @@ def test_classify_intent_parse_failure_falls_back_with_operator_none():
         "playlist": None,
         "match_count": None,
         "mode": None,
+        "map": None,
         "season_named": False,
     }
 
@@ -243,6 +244,44 @@ def test_classify_intent_passes_through_match_history_fields():
     assert result["stat_type"] == "match_history"
     assert result["match_count"] == 3
     assert result["mode"] == "ranked"
+
+
+def test_classify_intent_passes_through_map():
+    # Issue #204: a map named on a match_history question must reach the caller so it can
+    # filter get_match_history()/get_match_detail() -- previously silently dropped.
+    mocked_response = json.dumps({
+        "intent": "live_player",
+        "usernames": ["GreasyJam"],
+        "platform": None,
+        "stat_type": "match_history",
+        "operator": None,
+        "playlist": None,
+        "match_count": None,
+        "mode": None,
+        "map": "Border",
+    })
+    with patch.object(router, "ask_model", return_value=mocked_response):
+        result = router.classify_intent("How did GreasyJam do in his last match on Border?")
+
+    assert result["map"] == "Border"
+
+
+def test_classify_intent_map_missing_defaults_to_none():
+    mocked_response = json.dumps({
+        "intent": "live_player",
+        "usernames": ["GreasyJam"],
+        "platform": None,
+        "stat_type": "match_history",
+        "operator": None,
+        "playlist": None,
+        "match_count": 3,
+        "mode": None,
+        # no "map" key at all -- simulates a question naming no map
+    })
+    with patch.object(router, "ask_model", return_value=mocked_response):
+        result = router.classify_intent("How did GreasyJam do in his last 3 matches?")
+
+    assert result["map"] is None
 
 
 def test_classify_intent_match_history_fields_missing_default_to_none():

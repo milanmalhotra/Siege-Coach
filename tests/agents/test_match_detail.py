@@ -15,10 +15,10 @@ MATCH_ROWS = [
 ]
 
 
-def _classification(usernames=("GreasyJam",), match_count=None, mode=None):
+def _classification(usernames=("GreasyJam",), match_count=None, mode=None, map=None):
     return {"intent": "live_player", "usernames": list(usernames), "platform": None,
             "stat_type": "match_history", "operator": None, "playlist": None,
-            "match_count": match_count, "mode": mode}
+            "match_count": match_count, "mode": mode, "map": map}
 
 
 def test_answer_match_history_happy_path():
@@ -29,7 +29,7 @@ def test_answer_match_history_happy_path():
     assert result["error"] is None
     assert result["source"] == "replay_match_history"
     assert result["rows"] == MATCH_ROWS
-    mock_fn.assert_called_once_with("GreasyJam", None, None)
+    mock_fn.assert_called_once_with("GreasyJam", None, None, None)
 
 
 def test_answer_match_history_passes_through_count_and_mode():
@@ -37,7 +37,17 @@ def test_answer_match_history_passes_through_count_and_mode():
         match_detail.answer_match_history("How did GreasyJam do in his last 2 ranked matches?",
                                            _classification(match_count=2, mode="ranked"))
 
-    mock_fn.assert_called_once_with("GreasyJam", 2, "ranked")
+    mock_fn.assert_called_once_with("GreasyJam", 2, "ranked", None)
+
+
+def test_answer_match_history_passes_through_map():
+    # Issue #204: a map named on a match_history question must reach get_match_history() so a
+    # named map is honored instead of silently dropped.
+    with patch.object(match_detail, "get_match_history", return_value=MATCH_ROWS) as mock_fn:
+        match_detail.answer_match_history("How did GreasyJam do on Border?",
+                                           _classification(match_count=2, map="Border"))
+
+    mock_fn.assert_called_once_with("GreasyJam", 2, None, "Border")
 
 
 def test_answer_match_history_rejects_multiple_usernames():
@@ -60,6 +70,16 @@ def test_answer_match_history_zero_matches_is_an_error_not_empty_success():
     assert result["rows"] == []
     assert result["error"] is not None
     assert "NobodyReal" in result["error"]
+
+
+def test_answer_match_history_zero_matches_error_names_the_map():
+    with patch.object(match_detail, "get_match_history", return_value=[]):
+        result = match_detail.answer_match_history(
+            "How did NobodyReal do on Border?",
+            _classification(usernames=("NobodyReal",), match_count=3, map="Border"),
+        )
+
+    assert result["error"] == "No ingested match history found for NobodyReal on Border."
 
 
 def test_answer_dispatches_match_history_stat_type_to_answer_match_history():
@@ -220,7 +240,7 @@ def test_answer_match_detail_happy_path():
     assert result["match_detail"] == DETAIL_RESULT
     assert result["explanation"] == "Nice win!"
     assert result["rows"] == []
-    mock_get.assert_called_once_with("GreasyJam", mode=None)
+    mock_get.assert_called_once_with("GreasyJam", mode=None, map=None)
     mock_explain.assert_called_once_with("How did I do in my last match?", DETAIL_RESULT,
                                           "GreasyJam")
 
@@ -231,7 +251,16 @@ def test_answer_match_detail_passes_mode_to_get_match_detail():
         match_detail.answer_match_detail("How did my last ranked match go?", "GreasyJam",
                                           "ranked")
 
-    mock_get.assert_called_once_with("GreasyJam", mode="ranked")
+    mock_get.assert_called_once_with("GreasyJam", mode="ranked", map=None)
+
+
+def test_answer_match_detail_passes_map_to_get_match_detail():
+    with patch.object(match_detail, "get_match_detail", return_value=DETAIL_RESULT) as mock_get, \
+         patch.object(match_detail, "_explain_match_detail", return_value="Nice win!"):
+        match_detail.answer_match_detail("How did my last match on Border go?", "GreasyJam",
+                                          None, "Border")
+
+    mock_get.assert_called_once_with("GreasyJam", mode=None, map="Border")
 
 
 def test_answer_match_detail_no_data_is_an_error():
@@ -254,6 +283,14 @@ def test_answer_match_detail_no_data_error_names_the_mode():
     assert result["error"] == "No ingested match history found for NobodyReal in ranked."
 
 
+def test_answer_match_detail_no_data_error_names_the_map():
+    with patch.object(match_detail, "get_match_detail", return_value=None):
+        result = match_detail.answer_match_detail("How did my last match on Border go?",
+                                                   "NobodyReal", None, "Border")
+
+    assert result["error"] == "No ingested match history found for NobodyReal on Border."
+
+
 def test_answer_match_history_dispatches_to_detail_when_match_count_is_one():
     with patch.object(match_detail, "answer_match_detail", return_value={"source": "replay_match_detail"}) as mock_fn, \
          patch.object(match_detail, "get_match_history") as mock_history:
@@ -262,7 +299,7 @@ def test_answer_match_history_dispatches_to_detail_when_match_count_is_one():
         )
 
     assert result == {"source": "replay_match_detail"}
-    mock_fn.assert_called_once_with("How did I do in my last match?", "GreasyJam", None)
+    mock_fn.assert_called_once_with("How did I do in my last match?", "GreasyJam", None, None)
     mock_history.assert_not_called()
 
 
@@ -278,7 +315,24 @@ def test_answer_match_history_dispatches_to_detail_with_mode_when_mode_is_also_n
         )
 
     assert result == {"source": "replay_match_detail"}
-    mock_detail.assert_called_once_with("How did my last ranked match go?", "GreasyJam", "ranked")
+    mock_detail.assert_called_once_with("How did my last ranked match go?", "GreasyJam", "ranked",
+                                         None)
+    mock_history.assert_not_called()
+
+
+def test_answer_match_history_dispatches_to_detail_with_map_when_map_is_also_named():
+    # Issue #204: "how did i do in my last match on Border" must get the rich detail view, with
+    # the map filter threaded through rather than silently dropped.
+    with patch.object(match_detail, "answer_match_detail",
+                      return_value={"source": "replay_match_detail"}) as mock_detail, \
+         patch.object(match_detail, "get_match_history") as mock_history:
+        result = match_detail.answer_match_history(
+            "How did my last match on Border go?", _classification(match_count=1, map="Border"),
+        )
+
+    assert result == {"source": "replay_match_detail"}
+    mock_detail.assert_called_once_with("How did my last match on Border go?", "GreasyJam", None,
+                                         "Border")
     mock_history.assert_not_called()
 
 
@@ -290,7 +344,7 @@ def test_answer_match_history_still_dispatches_to_list_for_multiple_matches():
         )
 
     mock_detail.assert_not_called()
-    mock_history.assert_called_once_with("GreasyJam", 3, None)
+    mock_history.assert_called_once_with("GreasyJam", 3, None, None)
 
 
 def test_explain_prompt_sanitizes_hostile_gamertags_in_kill_feed():

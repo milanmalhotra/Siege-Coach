@@ -1310,7 +1310,27 @@ MODE_PATTERNS = {
 }
 
 
-def get_match_history(username: str, n: Optional[int], mode: Optional[str]) -> List[dict]:
+def _resolve_map_filter(cur, map_name: Optional[str]) -> Optional[str]:
+    """The value to ILIKE replay_match_player_summary.map/replay_matches.map against for a
+    named map, or None if map_name is falsy (no filter requested).
+
+    Resolves map_name through the same maps.safename fold resolve_replay_map() uses at
+    ingestion time, so any casing/spacing variant of a real map name ("border", "Border")
+    matches the canonical value actually stored in the map column. An unrecognized map_name
+    (typo, or a map the `maps` catalog doesn't list) still returns the raw text rather than
+    None -- issue #204: once a map is named, the filter must always be applied, even if that
+    means a graceful zero-match miss. Silently dropping an unrecognized map name is exactly the
+    bug this fixes (falling through to the most recent match on a DIFFERENT map with no sign
+    the requested map was ignored).
+    """
+    if not map_name:
+        return None
+    resolved = load_map_lookup(cur).get(_map_lookup_key(map_name))
+    return resolved[1] if resolved else map_name
+
+
+def get_match_history(username: str, n: Optional[int], mode: Optional[str],
+                       map: Optional[str] = None) -> List[dict]:
     """
     Returns one row per ingested match involving `username` (case-insensitive), most recent
     first: {"match_id", "played_at", "map", "mode", "blue_score", "orange_score",
@@ -1319,8 +1339,10 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str]) -> L
     matches for this player. `mode` (the playlist the question named, e.g. "ranked") filters via
     MODE_PATTERNS against match_type when it's a recognized key; an unrecognized or None mode
     applies no filter at all -- a typo or an unmapped mode string should never silently zero-out
-    the answer. Never raises: returns [] on no matches or any DB error, matching every other
-    live-data function's contract in this codebase.
+    the answer. `map` (the map name the question named, e.g. "Border") filters against the map
+    column via _resolve_map_filter(); unlike mode, a named map ALWAYS filters -- see
+    _resolve_map_filter's docstring (issue #204). Never raises: returns [] on no matches or any
+    DB error, matching every other live-data function's contract in this codebase.
     """
     try:
         conn = get_conn()
@@ -1338,6 +1360,11 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str]) -> L
             if pattern:
                 query += " AND match_type ILIKE %s"
                 params.append(pattern)
+
+            map_filter = _resolve_map_filter(cur, map)
+            if map_filter:
+                query += " AND map ILIKE %s"
+                params.append(map_filter)
 
             query += " ORDER BY played_at DESC"
 
@@ -1359,8 +1386,8 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str]) -> L
         finally:
             conn.close()
     except Exception:
-        logger.exception("get_match_history failed for username=%s n=%r mode=%r",
-                          username, n, mode)
+        logger.exception("get_match_history failed for username=%s n=%r mode=%r map=%r",
+                          username, n, mode, map)
         return []
 
 
@@ -1455,13 +1482,14 @@ def _build_kill_feed(round_data: dict) -> list:
 
 
 def get_match_detail(username: str, match_id: Optional[str] = None,
-                     mode: Optional[str] = None) -> Optional[dict]:
+                     mode: Optional[str] = None, map: Optional[str] = None) -> Optional[dict]:
     """
     Rich round-by-round detail for one match: the given match_id, or username's most recent
     ingested match if match_id is None. `mode` narrows the most-recent lookup to that playlist
     with get_match_history()'s exact semantics (MODE_PATTERNS against match_type; unrecognized
-    or None applies no filter); it is ignored when match_id is given. Returns None if no
-    matching match exists.
+    or None applies no filter). `map` narrows it to that map with get_match_history()'s exact
+    semantics too (_resolve_map_filter(); unlike mode, a named map always filters -- issue
+    #204). Both are ignored when match_id is given. Returns None if no matching match exists.
     {"match_id", "username", "played_at", "map", "mode", "blue_score", "orange_score",
      "won": bool or None (whether `username`'s own team won -- resolved independently of
             blue/orange, which are keyed to the recording client's team, not the asked
@@ -1503,6 +1531,10 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
                 if pattern:
                     query += " AND match_type ILIKE %s"
                     params.append(pattern)
+                map_filter = _resolve_map_filter(cur, map)
+                if map_filter:
+                    query += " AND map ILIKE %s"
+                    params.append(map_filter)
                 query += " ORDER BY played_at DESC LIMIT 1"
                 cur.execute(query, params)
                 row = cur.fetchone()

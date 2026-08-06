@@ -103,7 +103,7 @@ The full pipeline for every question, regardless of entry point:
 flowchart TD
     Q["user question<br/>(+ history + gamertag when from the UI)"]
     RF["resolve_followup()  [LLM]<br/>rewrite follow-up into a standalone question<br/>(zero LLM calls on a conversation's first turn)"]
-    CI["classify_intent()  [LLM]<br/>one call extracting intent + 8 fields<br/>(falls back to historical on any parse failure)"]
+    CI["classify_intent()  [LLM]<br/>one call extracting intent + 9 fields<br/>(falls back to historical on any parse failure)"]
 
     Q --> RF --> CI
 

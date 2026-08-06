@@ -572,6 +572,30 @@
     "notes": "v3.54, issue #176: a playlist qualifier on a single-match question must still reach the rich match-detail path -- before the fix this exact phrasing fell through to replay_match_history (the source assertion alone fails pre-fix, which is the regression pin). Structure-only checks like live_my_last_match_backfill, deliberately not pinning which match, but this case additionally depends on the local DB holding at least one match_type=Ranked replay for GreasyJam (true since 2026-07-18's Chalet match); if ranked replays are ever purged, this seeds an expect_error case instead."
   },
   {
+    "id": "live_my_last_match_on_named_map",
+    "question": "How did I do in my last match on Chalet?",
+    "mode": "local_db",
+    "default_username": "GreasyJam",
+    "expected_intent": "live_player",
+    "expected_source": "replay_match_detail",
+    "expect_error": false,
+    "check_match_detail": true,
+    "expected_map": "Chalet",
+    "expected_min_rounds": 1,
+    "notes": "Issue #204: a map named on a single-match question must reach the rich match-detail path AND actually filter to that map -- before the fix, classify_intent() never extracted a map field at all, so this silently returned whatever match was most recent regardless of map (the expected_map assertion is the regression pin: it fails pre-fix whenever the most recent match isn't on Chalet). Depends on the local DB holding at least one Chalet replay for GreasyJam (true since 2026-07-18); if that's ever purged, swap to another map with an ingested match."
+  },
+  {
+    "id": "live_my_last_match_on_map_with_no_match",
+    "question": "How did I do in my last match on Bank?",
+    "mode": "local_db",
+    "default_username": "GreasyJam",
+    "expected_intent": "live_player",
+    "expected_source": "replay_match_detail",
+    "expect_error": true,
+    "error_contains": "Bank",
+    "notes": "Issue #204's graceful-miss case: Bank is a real map (present in the `maps` table) but GreasyJam has no ingested match on it, so the map filter must produce a clean 'no match found' error naming the map -- never a silent fallback to the most recent match on a DIFFERENT map, which was the original bug (verified in production: 'my last ranked match on Border' returned a real match on Chalet with no indication Border was honored). Depends on GreasyJam never having an ingested Bank replay; if one ever is, swap to another `maps` entry that stays absent from their history."
+  },
+  {
     "id": "live_named_player_beats_backfill",
     "question": "What rank is Xquiset?",
     "mode": "snapshot",

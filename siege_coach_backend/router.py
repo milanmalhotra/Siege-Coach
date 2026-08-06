@@ -28,6 +28,7 @@ Respond with ONLY a JSON object, no markdown fences, no explanation:
  "playlist": "ranked" or "quick-match" or "standard" or "event" or "arcade" or "dual-front" or null,
  "match_count": integer or null,
  "mode": "ranked" or "quick-match" or "standard" or "event" or "arcade" or "dual-front" or null,
+ "map": string or null,
  "season_named": true or false}
 
 Rules:
@@ -60,6 +61,11 @@ Rules:
 - Set "mode" only when the question explicitly names a mode/playlist for a match_history
   question, using the same normalized spellings as "playlist" above. Set it to null when no mode
   is named (the caller applies no filter) or when stat_type is not "match_history".
+- Set "map" only when the question explicitly names a specific map for a match_history question
+  (e.g. "my last match on Border" -> "Border", "how'd I do on Chalet last night" -> "Chalet").
+  Use the map name exactly as named in the question -- do not normalize casing or spelling.
+  Set it to null when no map is named or when stat_type is not "match_history". Once set, the
+  caller always filters on it, so never invent a map that wasn't actually named.
 - Choose stat_type based on what's being asked:
   - "evaluation" for single-player questions framed around overall operator skill/impact/rating
     -- "what's my Impact Score", "how good am I", "rate my skill", "what's my weakness" (meaning
@@ -173,7 +179,8 @@ def classify_intent(question: str) -> dict:
     """
     Returns {"intent": "historical"|"live_player"|"out_of_scope", "usernames": [str, ...],
              "platform": str|None, "stat_type": str|None, "operator": str|None,
-             "playlist": str|None, "match_count": int|None, "mode": str|None}.
+             "playlist": str|None, "match_count": int|None, "mode": str|None,
+             "map": str|None}.
     Falls back to "historical" if the model's response can't be parsed, so a classification
     glitch degrades to the existing, well-tested SQL path rather than crashing.
     """
@@ -187,7 +194,7 @@ def classify_intent(question: str) -> dict:
                         "falling back to historical intent", e)
         return {"intent": "historical", "usernames": [], "platform": None, "stat_type": None,
                 "operator": None, "playlist": None, "match_count": None, "mode": None,
-                "season_named": False}
+                "map": None, "season_named": False}
 
     if result.get("intent") not in ("historical", "live_player", "out_of_scope"):
         result["intent"] = "historical"
@@ -239,5 +246,6 @@ def classify_intent(question: str) -> dict:
         "playlist": playlist,
         "match_count": result.get("match_count"),
         "mode": mode,
+        "map": result.get("map"),
         "season_named": season_named,
     }
