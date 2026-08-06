@@ -1330,19 +1330,21 @@ def _resolve_map_filter(cur, map_name: Optional[str]) -> Optional[str]:
 
 
 def get_match_history(username: str, n: Optional[int], mode: Optional[str],
-                       map: Optional[str] = None) -> List[dict]:
+                       map: Optional[str] = None,
+                       date_range: Optional[Tuple[object, object]] = None) -> List[dict]:
     """
     Returns one row per ingested match involving `username` (case-insensitive), most recent
     first: {"match_id", "played_at", "map", "mode", "blue_score", "orange_score",
     "rounds_played", "kills", "deaths", "shots_fired", "shots_hit", "shot_accuracy_pct"}.
     `n` limits to the most recent N matches when a positive int, otherwise returns all ingested
-    matches for this player. `mode` (the playlist the question named, e.g. "ranked") filters via
-    MODE_PATTERNS against match_type when it's a recognized key; an unrecognized or None mode
-    applies no filter at all -- a typo or an unmapped mode string should never silently zero-out
-    the answer. `map` (the map name the question named, e.g. "Border") filters against the map
-    column via _resolve_map_filter(); unlike mode, a named map ALWAYS filters -- see
-    _resolve_map_filter's docstring (issue #204). Never raises: returns [] on no matches or any
-    DB error, matching every other live-data function's contract in this codebase.
+    matches for this player. `mode` filters via MODE_PATTERNS against match_type when it's a
+    recognized key; an unrecognized or None mode applies no filter at all. `map` filters against
+    the map column via _resolve_map_filter(); unlike mode, a named map ALWAYS filters (issue
+    #204). `date_range` is an optional (start, end) tuple filtering played_at to
+    [start, end) when given -- resolution of a raw date phrase into this tuple happens in
+    agents/match_detail.py (domain/date_phrases.py), not here; this function only applies
+    whatever range it's given. Never raises: returns [] on no matches or any DB error, matching
+    every other live-data function's contract in this codebase.
     """
     try:
         conn = get_conn()
@@ -1366,6 +1368,10 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str],
                 query += " AND map ILIKE %s"
                 params.append(map_filter)
 
+            if date_range:
+                query += " AND played_at >= %s AND played_at < %s"
+                params.extend([date_range[0], date_range[1]])
+
             query += " ORDER BY played_at DESC"
 
             if isinstance(n, int) and n > 0:
@@ -1386,8 +1392,8 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str],
         finally:
             conn.close()
     except Exception:
-        logger.exception("get_match_history failed for username=%s n=%r mode=%r map=%r",
-                          username, n, mode, map)
+        logger.exception("get_match_history failed for username=%s n=%r mode=%r map=%r "
+                          "date_range=%r", username, n, mode, map, date_range)
         return []
 
 
@@ -1482,14 +1488,17 @@ def _build_kill_feed(round_data: dict) -> list:
 
 
 def get_match_detail(username: str, match_id: Optional[str] = None,
-                     mode: Optional[str] = None, map: Optional[str] = None) -> Optional[dict]:
+                     mode: Optional[str] = None, map: Optional[str] = None,
+                     date_range: Optional[Tuple[object, object]] = None,
+                     offset: int = 0) -> Optional[dict]:
     """
     Rich round-by-round detail for one match: the given match_id, or username's most recent
-    ingested match if match_id is None. `mode` narrows the most-recent lookup to that playlist
-    with get_match_history()'s exact semantics (MODE_PATTERNS against match_type; unrecognized
-    or None applies no filter). `map` narrows it to that map with get_match_history()'s exact
-    semantics too (_resolve_map_filter(); unlike mode, a named map always filters -- issue
-    #204). Both are ignored when match_id is given. Returns None if no matching match exists.
+    ingested match if match_id is None. `mode`/`map`/`date_range` narrow the most-recent lookup
+    with get_match_history()'s exact semantics; a named map or date_range always filters
+    (issues #204/#45), an unrecognized mode applies no filter. `offset` (default 0) selects the
+    match `offset` positions back from the most recent match satisfying the other filters --
+    0 is today's existing "most recent" behavior, 1 is the second-most-recent, etc. All four are
+    ignored when match_id is given. Returns None if no matching match exists.
     {"match_id", "username", "played_at", "map", "mode", "blue_score", "orange_score",
      "won": bool or None (whether `username`'s own team won -- resolved independently of
             blue/orange, which are keyed to the recording client's team, not the asked
@@ -1535,7 +1544,13 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
                 if map_filter:
                     query += " AND map ILIKE %s"
                     params.append(map_filter)
+                if date_range:
+                    query += " AND played_at >= %s AND played_at < %s"
+                    params.extend([date_range[0], date_range[1]])
                 query += " ORDER BY played_at DESC LIMIT 1"
+                if offset:
+                    query += " OFFSET %s"
+                    params.append(offset)
                 cur.execute(query, params)
                 row = cur.fetchone()
                 if not row:

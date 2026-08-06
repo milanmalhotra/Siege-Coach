@@ -1,5 +1,6 @@
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -1783,6 +1784,46 @@ def test_get_match_history_negative_n_applies_no_limit(match_history_fixture):
 def test_get_match_history_non_int_n_applies_no_limit(match_history_fixture):
     rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME, "2", None)
     assert [r["match_id"] for r in rows] == ["test-mh-3", "test-mh-2", "test-mh-1"]
+
+
+def test_get_match_history_filters_by_date_range(match_history_fixture):
+    date_range = (datetime(2026, 1, 2, tzinfo=timezone.utc), datetime(2026, 1, 3, tzinfo=timezone.utc))
+    rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME, None, None, date_range=date_range)
+    assert [r["match_id"] for r in rows] == ["test-mh-2"]
+
+
+def test_get_match_history_date_range_with_no_matches_returns_empty(match_history_fixture):
+    date_range = (datetime(2020, 1, 1, tzinfo=timezone.utc), datetime(2020, 1, 2, tzinfo=timezone.utc))
+    rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME, None, None, date_range=date_range)
+    assert rows == []
+
+
+def test_get_match_detail_date_range_filter_picks_the_match_in_range(match_history_fixture):
+    date_range = (datetime(2026, 1, 2, tzinfo=timezone.utc), datetime(2026, 1, 3, tzinfo=timezone.utc))
+    detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME, date_range=date_range)
+    assert detail is not None
+    assert detail["match_id"] == "test-mh-2"
+
+
+def test_get_match_detail_date_range_with_no_matches_returns_none(match_history_fixture):
+    date_range = (datetime(2020, 1, 1, tzinfo=timezone.utc), datetime(2020, 1, 2, tzinfo=timezone.utc))
+    assert replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME, date_range=date_range) is None
+
+
+def test_get_match_detail_offset_picks_the_nth_most_recent_match(match_history_fixture):
+    # test-mh-3 (2026-01-03) is offset 0 (most recent); test-mh-2 (2026-01-02) is offset 1.
+    detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME, offset=1)
+    assert detail is not None
+    assert detail["match_id"] == "test-mh-2"
+
+
+def test_get_match_detail_offset_beyond_available_matches_returns_none(match_history_fixture):
+    assert replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME, offset=10) is None
+
+
+def test_get_match_detail_offset_zero_matches_default_behavior(match_history_fixture):
+    detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME, offset=0)
+    assert detail["match_id"] == "test-mh-3"
 
 
 # The tests below exercise sync_replays_with_progress()'s progress-reporting contract. Unlike
