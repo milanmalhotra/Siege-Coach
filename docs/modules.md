@@ -99,7 +99,7 @@ flowchart TD
 | Module | One job | Key functions | Called by |
 |---|---|---|---|
 | `dispatch.py` | The orchestrator: classify, pick an agent, time it, log one summary line | `answer()`, `resolve_followup()` | `server.py`, `cli.py`, eval runners |
-| `router.py` | The three-intent classifier (one LLM call → intent + 9 extracted fields), with deterministic playlist/mode/season_named backfill | `classify_intent()` | `dispatch.py` |
+| `router.py` | The three-intent classifier (one LLM call → intent + 11 extracted fields), with deterministic playlist/mode/season_named backfill | `classify_intent()` | `dispatch.py` |
 | `server.py` | FastAPI delivery: wraps `answer()` behind `/api/ask`, runs the welcome-flow validation + background ingest thread, and exposes the standalone `/api/replay` fetch (outside `answer()`, ADR-0015) | route handlers `ask()`, `setup()`, `ingest_status()`, `replay()` | uvicorn (the React UI's backend) |
 | `cli.py` | Terminal delivery: one question per invocation, prints per-variant output, verbose mode shows SQL/retries | `main()` | `python -m siege_coach_backend.cli` |
 
@@ -145,6 +145,7 @@ into `{"error": ...}` or empty rows (see ADR-0005).
 |---|---|---|---|
 | `domain/impact_score.py` | Impact Score computation — pure functions, no DB/API/LLM, unit-testable in isolation | `score_operator()` and friends | `agents/evaluation_flow.py` |
 | `domain/position_resampling.py` | Fixed-rate resampling of the sparse position/yaw traces r6-rec-parser stores per player per round onto one shared timeline, converting its countdown-clock convention to elapsed-ascending — pure functions, no DB/API/LLM, unit-testable in isolation | `resample_position_trace()`, `resample_yaw()` | `data/replay_positions.py` |
+| `domain/date_phrases.py` | Deterministic resolution of a raw date/time phrase ("yesterday", "last Tuesday") into a [start, end) datetime range, given an injected reference clock — pure functions, no DB/API/LLM, unit-testable in isolation | `resolve_date_phrase()` | `agents/match_detail.py` |
 | `config/logging_config.py` | One-time stderr logging setup honoring `LOG_LEVEL` | `configure_logging()` | `cli.py`, `server.py` |
 
 ## 3. Frontend key modules (`siege_coach_frontend/src/`)

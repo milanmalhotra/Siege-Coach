@@ -596,6 +596,29 @@
     "notes": "Issue #204's graceful-miss case: Bank is a real map (present in the `maps` table) but GreasyJam has no ingested match on it, so the map filter must produce a clean 'no match found' error naming the map -- never a silent fallback to the most recent match on a DIFFERENT map, which was the original bug (verified in production: 'my last ranked match on Border' returned a real match on Chalet with no indication Border was honored). Depends on GreasyJam never having an ingested Bank replay; if one ever is, swap to another `maps` entry that stays absent from their history."
   },
   {
+    "id": "live_match_before_my_last_one",
+    "question": "How did I do in the match before my last one?",
+    "mode": "local_db",
+    "default_username": "GreasyJam",
+    "expected_intent": "live_player",
+    "expected_source": "replay_match_detail",
+    "expect_error": false,
+    "check_match_detail": true,
+    "expected_min_rounds": 1,
+    "notes": "Issue #45: an ordinal reference ('the match before my last one' -> match_offset=1) must resolve to the second-most-recent match, not the most recent one. Deliberately not pinning which match (map/date), since the local DB keeps growing from normal use (same lesson as #204's map cases) -- this only depends on GreasyJam always having at least 2 ingested matches, which stays true as more are ingested. Chosen over a relative-date case ('yesterday') specifically because ordinal position doesn't shift with when the eval runs, unlike a relative date phrase would."
+  },
+  {
+    "id": "live_match_history_absolute_date_graceful_miss",
+    "question": "How did I do in my last match on January 1st?",
+    "mode": "local_db",
+    "default_username": "GreasyJam",
+    "expected_intent": "live_player",
+    "expected_source": "replay_match_detail",
+    "expect_error": true,
+    "error_contains": "January",
+    "notes": "Issue #45's graceful-miss case for the date dimension (mirrors #204's map graceful-miss case). Phrasing includes 'last match' (not just 'my match') deliberately: verified against two real classify_intent() calls that only the singular 'last match' framing sets match_count=1, which is what routes the question through answer_match_detail() (the rich single-match path, matching #204's convention) rather than answer_match_history()'s date-filtered list path -- a bare 'my match on January 1st' (no 'last') leaves match_count null and correctly takes the list path instead per tests/agents/test_match_detail.py's test_answer_match_history_passes_through_date_range, which would make expected_source wrong here. January 1st resolves to a real, valid calendar date, but replay ingestion only covers matches from 2026-07 onward, so no match exists on it in either the current or the resolver's year-rollback candidate year. Must produce a clean 'no match found' error naming the date, not a silent fallback to the most recent match on a DIFFERENT date."
+  },
+  {
     "id": "live_named_player_beats_backfill",
     "question": "What rank is Xquiset?",
     "mode": "snapshot",
