@@ -10,7 +10,7 @@ export default function DataTable({ card }) {
       </thead>
       <tbody>
         {card.rows.map((row, i) => (
-          <tr key={i}>
+          <tr key={i} className={card.highlightRow === i ? 'row-highlight' : undefined}>
             {row.map((cell, j) => (
               <td key={j}>
                 {card.iconColumn === j && card.icons?.[i] ? (

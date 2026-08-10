@@ -65,3 +65,70 @@ describe('fallbackCards', () => {
     expect(table.rows[0][1]).toBe('—')
   })
 })
+
+describe('question-aware metric picking (issue #209)', () => {
+  const rows = [
+    { operator: 'Ash', wins: 120, win_pct: 48 },
+    { operator: 'Ace', wins: 80, win_pct: 61 },
+    { operator: 'Mute', wins: 95, win_pct: 55 },
+  ]
+
+  it('charts the asked metric even when a rate-like column exists', () => {
+    const bars = fallbackCards(rows, 'which operator had the most wins')
+      .find((c) => c.kind === 'bars')
+    expect(bars.title).toBe('WINS')
+    expect(bars.rows[0].label).toBe('Ash')
+  })
+
+  it('still picks the rate column when the question asks for a rate', () => {
+    const bars = fallbackCards(rows, 'which operator has the best win rate')
+      .find((c) => c.kind === 'bars')
+    expect(bars.title).toBe('WIN PCT')
+    expect(bars.rows[0].label).toBe('Ace')
+  })
+
+  it('falls back to regex preference when the question matches no column', () => {
+    const bars = fallbackCards(rows, 'how am I doing lately')
+      .find((c) => c.kind === 'bars')
+    expect(bars.title).toBe('WIN PCT')
+  })
+
+  it('keeps the old behavior when no question is given', () => {
+    const bars = fallbackCards(rows).find((c) => c.kind === 'bars')
+    expect(bars.title).toBe('WIN PCT')
+  })
+
+  it('matches k/d spellings to kd-like columns', () => {
+    const kdRows = [
+      { operator: 'Ash', kills: 200, kd: 1.1 },
+      { operator: 'Ace', kills: 150, kd: 1.4 },
+    ]
+    const bars = fallbackCards(kdRows, 'best k/d by operator').find((c) => c.kind === 'bars')
+    expect(bars.title).toBe('KD')
+  })
+
+  it('sorts the table by a question-matched metric and highlights the top row', () => {
+    const table = fallbackCards(rows, 'which operator had the most wins')
+      .find((c) => c.kind === 'table')
+    expect(table.rows.map((r) => r[0])).toEqual(['Ash', 'Mute', 'Ace'])
+    expect(table.highlightRow).toBe(0)
+  })
+
+  it('leaves table order untouched when the metric was only regex-guessed', () => {
+    const table = fallbackCards(rows, 'how am I doing lately')
+      .find((c) => c.kind === 'table')
+    expect(table.rows.map((r) => r[0])).toEqual(['Ash', 'Ace', 'Mute'])
+    expect(table.highlightRow).toBeUndefined()
+  })
+
+  it('sorts and highlights the table even when rows exceed the bar-card cap', () => {
+    const many = Array.from({ length: 14 }, (_, i) => ({
+      operator: `op${i}`, wins: i, win_pct: 50,
+    }))
+    const cards = fallbackCards(many, 'most wins by operator')
+    expect(cards.map((c) => c.kind)).toEqual(['table'])
+    const table = cards[0]
+    expect(table.rows[0][0]).toBe('op13')
+    expect(table.highlightRow).toBe(0)
+  })
+})

@@ -48,6 +48,18 @@ describe('answerToVizSpec', () => {
     expect(spec.cards.find((c) => c.kind === 'table').rows).toHaveLength(3)
   })
 
+  it('passes the question through so fallback bars chart the asked metric (issue #209)', () => {
+    const rows = [
+      { operator: 'Ash', wins: 120, win_pct: 48 },
+      { operator: 'Ace', wins: 80, win_pct: 61 },
+    ]
+    const spec = answerToVizSpec('which operator had the most wins', {
+      rows, error: null, source: 'sql' })
+    const bars = spec.cards.find((c) => c.kind === 'bars')
+    expect(bars.title).toBe('WINS')
+    expect(bars.rows[0].label).toBe('Ash')
+  })
+
   it('gives table only when no numeric column varies', () => {
     const rows = [{ name: 'Ash', side: 'Attacker' }, { name: 'Mute', side: 'Defender' }]
     const spec = answerToVizSpec('sides?', { rows, error: null, source: 'sql' })

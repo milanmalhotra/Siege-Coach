@@ -534,6 +534,12 @@
   border-top: 1px solid var(--border);
 }
 
+/* The row holding the question's answer (fallback tables sorted by the asked metric). */
+.data-table .row-highlight td {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 /* Scoreboard (attack/defense round tables) -- fixed, name-keyed column widths so both sides
    of the same round, and every round, line up identically instead of each <table> auto-sizing
    its own columns off its own content (see RoundTabs.jsx COLUMN_WIDTHS). Sized up from the

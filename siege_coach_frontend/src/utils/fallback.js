@@ -15,13 +15,56 @@ function isNumericColumn(rows, key) {
   return rows.every((r) => typeof r[key] === 'number')
 }
 
-function pickBarMetric(rows) {
+// pct/percent/ratio and their plural forms all collapse to 'rate' so "win rate" in a
+// question can find a win_pct column, and vice versa.
+const SYNONYM = { pct: 'rate', percent: 'rate', percentage: 'rate', ratio: 'rate' }
+
+function stem(word) {
+  const w = SYNONYM[word] ?? word
+  return w.replace(/es$|s$/, '')
+}
+
+function columnTokens(key) {
+  return key.toLowerCase().split('_').filter(Boolean).map(stem)
+}
+
+function questionTokens(question) {
+  return new Set(
+    question.toLowerCase().replace(/\bk\/d\b/g, 'kd')
+      .split(/[^a-z0-9]+/).filter(Boolean).map(stem),
+  )
+}
+
+// The column whose name tokens best overlap the question's words, or null when nothing
+// overlaps. Fraction-of-tokens-matched beats absolute hits so "most wins" picks `wins`
+// (1/1) over `win_rate` (1/2); absolute hits break the tie the other way for "best win
+// rate" (`win_rate` 2/2 over `wins` 1/1).
+function questionMatchedMetric(candidates, question) {
+  const asked = questionTokens(question)
+  if (!asked.size) return null
+  let best = null
+  for (const key of candidates) {
+    const parts = columnTokens(key)
+    const hits = parts.filter((p) => asked.has(p)).length
+    if (!hits) continue
+    const frac = hits / parts.length
+    if (!best || frac > best.frac || (frac === best.frac && hits > best.hits)) {
+      best = { key, frac, hits }
+    }
+  }
+  return best?.key ?? null
+}
+
+function pickBarMetric(rows, question) {
   const keys = Object.keys(rows[0])
   const varies = (key) => new Set(rows.map((r) => r[key])).size > 1
   const candidates = keys.filter(
     (k) => classifyColumn(k) !== 'denied' && isNumericColumn(rows, k) && varies(k),
   )
-  return candidates.find((k) => classifyColumn(k) === 'preferred') ?? candidates[0] ?? null
+  const asked = questionMatchedMetric(candidates, question)
+  if (asked) return { key: asked, fromQuestion: true }
+  const guessed = candidates.find((k) => classifyColumn(k) === 'preferred') ?? candidates[0] ?? null
+  return { key: guessed, fromQuestion: false }
 }
 
 function pickLabelColumn(rows) {
@@ -48,31 +91,38 @@ function orderedColumns(rows) {
     .slice(0, MAX_TABLE_COLS)
 }
 
-export function fallbackCards(rows) {
+export function fallbackCards(rows, question = '') {
   const cards = []
+  const metric = pickBarMetric(rows, question)
 
   if (rows.length >= 2 && rows.length <= 12) {
     const labelKey = pickLabelColumn(rows)
-    const valueKey = pickBarMetric(rows)
-    if (labelKey && valueKey) {
+    if (labelKey && metric.key) {
       cards.push({
         kind: 'bars',
-        title: prettyLabel(valueKey),
+        title: prettyLabel(metric.key),
         rows: rows
-          .map((r) => ({ label: r[labelKey], value: r[valueKey], display: String(r[valueKey]) }))
+          .map((r) => ({ label: r[labelKey], value: r[metric.key], display: String(r[metric.key]) }))
           .sort((a, b) => b.value - a.value),
       })
     }
   }
 
+  // Only a question-matched metric re-orders the table: SQL's own ORDER BY may be the
+  // answer's ordering, and re-sorting by a regex-guessed column could contradict it.
+  const tableRows = metric.fromQuestion
+    ? [...rows].sort((a, b) => b[metric.key] - a[metric.key])
+    : rows
   const columns = orderedColumns(rows)
-  cards.push({
+  const table = {
     kind: 'table',
     title: 'RESULT DATA',
     columns: columns.map(prettyLabel),
-    rows: rows.slice(0, MAX_TABLE_ROWS).map((r) =>
+    rows: tableRows.slice(0, MAX_TABLE_ROWS).map((r) =>
       columns.map((c) => (r[c] === null || r[c] === undefined ? '—' : String(r[c]))),
     ),
-  })
+  }
+  if (metric.fromQuestion) table.highlightRow = 0
+  cards.push(table)
   return cards
 }

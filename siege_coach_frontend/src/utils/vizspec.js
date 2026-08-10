@@ -61,7 +61,7 @@ export function answerToVizSpec(question, result) {
   } else {
     cards = structuredCards(question, result)
     if (!cards && Array.isArray(result.rows) && result.rows.length > 0) {
-      cards = fallbackCards(result.rows)
+      cards = fallbackCards(result.rows, question)
     }
   }
   if (!cards || cards.length === 0) return null
