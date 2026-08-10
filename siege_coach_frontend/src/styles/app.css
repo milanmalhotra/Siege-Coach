@@ -576,6 +576,18 @@
   font-weight: 700;
 }
 
+/* Day-group header row (match-history session grouping, issue #220) -- a full-width
+   divider, not another data row. Must come after the base .data-table td rule above:
+   equal specificity, later wins, and this needs to override that rule's border-top. */
+.data-table-group-header td {
+  padding: 12px 0 4px;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+  border-top: none;
+}
+
 /* Scoreboard (attack/defense round tables) -- fixed, name-keyed column widths so both sides
    of the same round, and every round, line up identically instead of each <table> auto-sizing
    its own columns off its own content (see RoundTabs.jsx COLUMN_WIDTHS). Sized up from the

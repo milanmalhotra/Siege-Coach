@@ -389,7 +389,9 @@ describe('replay_match_history', () => {
     ])
     const table = cards.find((c) => c.kind === 'table')
     expect(table.columns).toEqual(['MAP', 'MODE', 'RESULT', 'SCORE', 'KILLS', 'DEATHS', 'ACCURACY'])
-    expect(table.rows[0]).toEqual(['Border', 'QuickMatchBomb', '—', '3–0', '1', '1', '3.6%'])
+    // Issue #220: rows.played_at differs by day (Jul 11 vs Jul 10), so this now groups into
+    // two single-match day headers instead of one flat table.
+    expect(table.groups[0].rows[0]).toEqual(['Border', 'QuickMatchBomb', '—', '3–0', '1', '1', '3.6%'])
   })
 
   // Issue #140: "how did my last matches go" is a win/loss question -- the player shouldn't
@@ -404,7 +406,9 @@ describe('replay_match_history', () => {
       source: 'replay_match_history', rows: wonRows, error: null,
     })
     const table = cards.find((c) => c.kind === 'table')
-    expect(table.rows.map((r) => r[2])).toEqual(['W', 'L', '—'])
+    // tones/toneColumn stay flat/global (position across every shown match, not per-group)
+    // even though rows are now grouped by day (issue #220).
+    expect(table.groups.flatMap((g) => g.rows).map((r) => r[2])).toEqual(['W', 'L', '—'])
     expect(table.toneColumn).toBe(2)
     expect(table.tones).toEqual(['good', 'bad', null])
     const tiles = cards.find((c) => c.kind === 'tiles')
@@ -457,7 +461,48 @@ describe('replay_match_history', () => {
     expect(tiles.tiles[1]).toEqual({ label: 'KILLS', value: '16', tone: undefined })
     const table = cards.find((c) => c.kind === 'table')
     expect(table.title).toBe('MATCHES · SHOWING 8 OF 10')
-    expect(table.rows).toHaveLength(8)
+    expect(table.groups.flatMap((g) => g.rows)).toHaveLength(8)
+  })
+
+  // Issue #220: "how did my sessions go" has no visual concept of a session -- group rows
+  // under day headers with a per-day W/L + K/D aggregate.
+  describe('day grouping', () => {
+    const multiDay = [
+      { match_id: 'a', played_at: '2026-08-10T20:00:00Z', map: 'Border', mode: 'Bomb', blue_score: 4, orange_score: 2, kills: 5, deaths: 3, won: true, shot_accuracy_pct: 30.0 },
+      { match_id: 'b', played_at: '2026-08-10T18:00:00Z', map: 'Chalet', mode: 'Bomb', blue_score: 1, orange_score: 4, kills: 2, deaths: 6, won: false, shot_accuracy_pct: 20.0 },
+      { match_id: 'c', played_at: '2026-08-09T21:00:00Z', map: 'Oregon', mode: 'Bomb', blue_score: 4, orange_score: 1, kills: 4, deaths: 2, won: true, shot_accuracy_pct: 40.0 },
+    ]
+
+    it('groups same-day matches under one header with a W/L + K/D aggregate', () => {
+      const table = structuredCards('how did my sessions go?', {
+        source: 'replay_match_history', rows: multiDay, error: null,
+      }).find((c) => c.kind === 'table')
+      expect(table.groups).toHaveLength(2)
+      expect(table.groups[0].label).toBe('AUG 10, 2026 · 1-1 · 0.78 K/D')
+      expect(table.groups[0].rows).toHaveLength(2)
+      expect(table.groups[1].label).toBe('AUG 9, 2026 · 1-0 · 2.00 K/D')
+      expect(table.groups[1].rows).toHaveLength(1)
+    })
+
+    it('omits the W/L portion of a day header when no match that day has a known result', () => {
+      const noResult = multiDay.map((r) => ({ ...r, won: undefined }))
+      const table = structuredCards('how did my sessions go?', {
+        source: 'replay_match_history', rows: noResult, error: null,
+      }).find((c) => c.kind === 'table')
+      expect(table.groups[0].label).toBe('AUG 10, 2026 · 0.78 K/D')
+    })
+
+    it('buckets a match with no parseable played_at into its own DATE UNKNOWN group', () => {
+      const rowsWithGap = [
+        multiDay[0],
+        { match_id: 'z', map: 'Bank', mode: 'Bomb', kills: 1, deaths: 1, won: null },
+      ]
+      const table = structuredCards('how did my sessions go?', {
+        source: 'replay_match_history', rows: rowsWithGap, error: null,
+      }).find((c) => c.kind === 'table')
+      expect(table.groups.at(-1).label).toBe('DATE UNKNOWN · 1.00 K/D')
+      expect(table.groups.at(-1).rows).toHaveLength(1)
+    })
   })
 })
 

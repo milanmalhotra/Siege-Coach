@@ -253,12 +253,17 @@ the LLM only writes `explanation`.
 }
 ```
 
-Viz: summary tiles (matches/record/kills/deaths/K/D) + a per-match table with a toned W/L
-RESULT column (issue #140; rows with `won: null` show an em dash). The tiles aggregate
-exactly the rows the table shows (the 8 most recent when truncated), and `history_meta`
-supplies the scope label ("LAST 8 OF 38 MATCHES · RANKED") so tiles, table, and narration
-can't silently describe three different sets (issue #210). 100% local Postgres — never
-touches the r6data API.
+Viz: summary tiles (matches/record/kills/deaths/K/D, plus a verdict line — "Won N of M,
+X.XX K/D" — when at least one shown match has a known result, issue #218) + a per-match
+table with a toned W/L RESULT column (issue #140; rows with `won: null` show an em dash).
+The tiles aggregate exactly the rows the table shows (the 8 most recent when truncated), and
+`history_meta` supplies the scope label ("LAST 8 OF 38 MATCHES · RANKED") so tiles, table,
+and narration can't silently describe three different sets (issue #210). The table's rows
+are grouped under calendar-day headers, each with its own W/L + K/D aggregate label (e.g.
+"AUG 10, 2026 · 1-1 · 0.78 K/D"; "DATE UNKNOWN" for a match with no parseable `played_at`)
+instead of a flat list — tracker.gg's date-grouped history pattern (issue #220). `tones`/
+`toneColumn` stay flat, indexed by absolute row position across every group, not per-group.
+100% local Postgres — never touches the r6data API.
 
 `mode` here is the objective type (Bomb, SecureArea, Hostage), not the playlist. A "last 3
 ranked matches"-style question filters internally on `replay_matches.match_type` (Ranked,

@@ -288,6 +288,49 @@ function historyScopeTitle(meta, shownCount, totalCount) {
   return parts.join(' · ')
 }
 
+function dayKey(playedAt) {
+  const d = playedAt ? new Date(playedAt) : null
+  if (!d || Number.isNaN(d.getTime())) return null
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+}
+
+function dayLabel(playedAt) {
+  return new Date(playedAt)
+    .toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+    .toUpperCase()
+}
+
+// Groups already-truncated, most-recent-first rows by calendar day, each with a per-day
+// W/L + K/D aggregate header (tracker.gg's date-grouped history pattern, issue #220) --
+// "how did my sessions go" had no visual concept of a session. `formattedRows` is the
+// caller's already-built table row strings, aligned 1:1 with `rows` by index -- tones/icons
+// stay flat/global (position across every shown match), only the row GROUPING changes here.
+// A match with no parseable played_at gets its own DATE UNKNOWN group rather than being
+// silently dropped or merged into a neighboring day.
+function dayGroups(rows, formattedRows) {
+  const groups = []
+  let current = null
+  rows.forEach((r, i) => {
+    const key = dayKey(r.played_at)
+    if (!current || current.key !== key) {
+      current = { key, source: [], rows: [] }
+      groups.push(current)
+    }
+    current.source.push(r)
+    current.rows.push(formattedRows[i])
+  })
+  return groups.map((g) => {
+    const kills = g.source.reduce((s, r) => s + (r.kills ?? 0), 0)
+    const deaths = g.source.reduce((s, r) => s + (r.deaths ?? 0), 0)
+    const wins = g.source.filter((r) => r.won === true).length
+    const losses = g.source.filter((r) => r.won === false).length
+    const parts = [g.key ? dayLabel(g.source[0].played_at) : 'DATE UNKNOWN']
+    if (wins + losses > 0) parts.push(`${wins}-${losses}`)
+    parts.push(`${kdRatio(kills, deaths).toFixed(2)} K/D`)
+    return { label: parts.join(' · '), rows: g.rows }
+  })
+}
+
 function matchHistoryCards(question, result) {
   const rows = result.rows.filter((r) => r.map !== undefined)
   if (!rows.length) return [null]
@@ -314,6 +357,15 @@ function matchHistoryCards(question, result) {
     summaryTiles.verdict = `Won ${wins} of ${wins + losses}, ${kdRatio(kills, deaths).toFixed(2)} K/D.`
   }
   const cards = [summaryTiles]
+  const formattedRows = shown.map((r) => [
+    String(r.map ?? '—'),
+    String(r.mode ?? '—'),
+    r.won === true ? 'W' : r.won === false ? 'L' : '—',
+    `${r.blue_score ?? '—'}–${r.orange_score ?? '—'}`,
+    String(r.kills ?? '—'),
+    String(r.deaths ?? '—'),
+    r.shot_accuracy_pct != null ? `${r.shot_accuracy_pct}%` : '—',
+  ])
   cards.push({
     kind: 'table',
     title: shown.length < rows.length
@@ -322,15 +374,7 @@ function matchHistoryCards(question, result) {
     columns: ['MAP', 'MODE', 'RESULT', 'SCORE', 'KILLS', 'DEATHS', 'ACCURACY'],
     toneColumn: 2,
     tones: shown.map((r) => (r.won === true ? 'good' : r.won === false ? 'bad' : null)),
-    rows: shown.map((r) => [
-      String(r.map ?? '—'),
-      String(r.mode ?? '—'),
-      r.won === true ? 'W' : r.won === false ? 'L' : '—',
-      `${r.blue_score ?? '—'}–${r.orange_score ?? '—'}`,
-      String(r.kills ?? '—'),
-      String(r.deaths ?? '—'),
-      r.shot_accuracy_pct != null ? `${r.shot_accuracy_pct}%` : '—',
-    ]),
+    groups: dayGroups(shown, formattedRows),
   })
   return cards
 }
