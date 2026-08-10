@@ -131,6 +131,20 @@ def _roster_average_components(roster: List[dict]) -> Optional[Dict[str, float]]
     return {key: round(sum(vals) / len(vals), 2) for key, vals in totals.items()}
 
 
+# "top 3-5" per issue #211's recommendation -- an upper bound, not a floor: a roster with
+# fewer qualifying operators just returns fewer entries.
+ROSTER_DISPLAY_CAP = 5
+
+
+def _roster_ranking(roster: List[dict]) -> List[dict]:
+    """The top ROSTER_DISPLAY_CAP scored operators (score_roster()'s own descending order,
+    winner included) as {"operator", "total"} pairs -- issue #211: score_roster() computed
+    a full ranking then answer_evaluation() discarded everything but the single pick, so the
+    player could never see runners-up or margins. Frontend-only: never reaches the
+    explanation prompt, matching roster_average (issue #213)."""
+    return [{"operator": r["operator"], "total": r["total"]} for r in roster[:ROSTER_DISPLAY_CAP]]
+
+
 def _explain_evaluation(
     question: str, scores: dict, role_info: dict, coaching_signals: Optional[dict] = None
 ) -> Optional[str]:
@@ -253,6 +267,13 @@ def answer_evaluation(question: str, classification: dict) -> dict:
     fewer than 2 operators qualify on that side -- a self-only "average" would just coincide
     with the picked operator's own polygon. Frontend-only: never reaches the LLM prompt.
 
+    A roster-wide (not named-operator) flat "scores" shape also carries "roster" (issue #211):
+    the top ROSTER_DISPLAY_CAP scored operators as {"operator", "total"} pairs, winner
+    included, for a ranked bars card beside the winner's radar -- score_roster() already
+    computes the full ranking; this stops discarding it down to a single pick before the
+    wire. A named-operator question isn't asking for a ranking, so it doesn't get one.
+    Frontend-only: never reaches the LLM prompt, same as roster_average.
+
     "scores" takes one of three shapes:
     - A named-operator question: a single score_operator() result dict (with "operator"/"side"/
       "low_sample" added).
@@ -325,6 +346,7 @@ def answer_evaluation(question: str, classification: dict) -> dict:
         scores = roster[-1] if weakest else roster[0]
         scores["low_sample"] = False
         scores["roster_average"] = _roster_average_components(roster)
+        scores["roster"] = _roster_ranking(roster)
         role_info = roles_by_operator.get(scores["operator"].strip(), {"roles": [], "side": scores.get("side")})
         return _single_operator_response(scores, role_info, question, fetch, live_meta, coaching_signals)
 
@@ -344,6 +366,7 @@ def answer_evaluation(question: str, classification: dict) -> dict:
         if pick:
             pick["low_sample"] = False
             pick["roster_average"] = _roster_average_components(roster)
+            pick["roster"] = _roster_ranking(roster)
 
     scores = {"attacker": attacker_pick, "defender": defender_pick}
     explanation = _explain_roster_evaluation(question, scores, roles_by_operator, coaching_signals)

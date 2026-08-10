@@ -56,6 +56,39 @@ describe('answerToVizSpec', () => {
 
   // Issue #141: low_sample already flows through the score payload but was never rendered
   // -- a radar off a handful of rounds looked identical to one off hundreds.
+  // Issue #211: score_roster() computed a full ranking then answer_evaluation() discarded
+  // everything but the pick -- the player couldn't see runners-up or margins.
+  it('adds a ranked bars card beside the radar when roster is present', () => {
+    const spec = answerToVizSpec("who's my best attacker?", {
+      scores: { ...flatScore, roster: [{ operator: 'Ace', total: 72.5 }, { operator: 'Sledge', total: 50.25 }] },
+      explanation: 'x', error: null, source: 'live' })
+    expect(spec.cards.map((c) => c.kind)).toEqual(['radar', 'bars'])
+    expect(spec.cards[1]).toMatchObject({
+      title: 'ROSTER RANKING — ACE',
+      rows: [
+        { label: 'Ace', value: 72.5, display: '72.5' },
+        { label: 'Sledge', value: 50.25, display: '50.25' },
+      ],
+    })
+    expect(spec.cards[1].rows[0].icon).toMatch(/ace\.svg/)
+  })
+
+  it('omits the roster ranking card when roster is absent (named-operator question)', () => {
+    const spec = answerToVizSpec('rate my Ace', {
+      scores: flatScore, explanation: 'x', error: null, source: 'live' })
+    expect(spec.cards.map((c) => c.kind)).toEqual(['radar'])
+  })
+
+  it('adds a roster ranking card per side for a dual-side evaluation', () => {
+    const spec = answerToVizSpec('best ops?', {
+      scores: {
+        attacker: { ...flatScore, operator: 'Ace', roster: [{ operator: 'Ace', total: 72.5 }] },
+        defender: { ...flatScore, operator: 'Thorn', roster: [{ operator: 'Thorn', total: 61.26 }] },
+      },
+      explanation: 'x', error: null, source: 'live' })
+    expect(spec.cards.map((c) => c.kind)).toEqual(['radar', 'bars', 'radar', 'bars'])
+  })
+
   it('adds a LOW SAMPLE badge to the radar when low_sample is true', () => {
     const spec = answerToVizSpec('rate my Maverick', {
       scores: { ...flatScore, low_sample: true }, explanation: 'x', error: null, source: 'live' })

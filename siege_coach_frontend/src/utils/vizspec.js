@@ -37,6 +37,19 @@ function radarCard(flat, title) {
   return card
 }
 
+// score_roster() computes a full ranking; answer_evaluation() used to discard everything
+// but the single pick (issue #211). Already sorted descending by the backend -- the winner
+// is self-evidently the top bar, no extra highlight needed.
+function rosterCard(flat, title) {
+  return {
+    kind: 'bars',
+    title,
+    rows: flat.roster.map((r) => ({
+      label: r.operator, value: r.total, display: String(r.total), icon: operatorIconUrl(r.operator),
+    })),
+  }
+}
+
 // "What's dragging it down" phrasings want a diagnosis, not another profile radar
 // (issue #212).
 const DIAGNOSIS = /drag|improv|weak|worst|fix|work on|hurt|holding|costing|bring.*down/i
@@ -70,6 +83,7 @@ function evaluationCards(scores, question) {
       if (drag) cards.push(drag)
     }
     cards.push(radarCard(flat, `IMPACT SCORE ${suffix}`))
+    if (flat.roster) cards.push(rosterCard(flat, `ROSTER RANKING ${suffix}`))
   }
   return cards
 }

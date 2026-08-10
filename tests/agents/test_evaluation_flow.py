@@ -128,6 +128,61 @@ def test_answer_evaluation_roster_wide_includes_roster_average_per_side():
     assert result["scores"]["defender"]["roster_average"] == _expected_roster_average(THORN_ROW, CASTLE_ROW)
 
 
+def test_answer_evaluation_side_specific_includes_roster_ranking():
+    # Issue #211: score_roster() computes a full ranking then discarded everything but the
+    # pick -- the player couldn't see runners-up or margins. Same ranking every roster_average
+    # test already relies on: attacker [Ace, Sledge] (Maverick excluded, 19 rounds).
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": None}
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(narration, "ask_model", return_value="Ace is your best attacker."):
+        result = evaluation_flow.answer_evaluation("Who's GreasyJam's best attacker?", classification)
+
+    assert result["scores"]["roster"] == [
+        {"operator": "Ace", "total": 54.43}, {"operator": "Sledge", "total": 50.25},
+    ]
+
+
+def test_answer_evaluation_roster_wide_includes_roster_ranking_per_side():
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": None}
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(narration, "ask_model", return_value="Ace leads on Attack, Thorn leads on Defense."):
+        result = evaluation_flow.answer_evaluation("Which operator is GreasyJam best with?", classification)
+
+    assert result["scores"]["attacker"]["roster"] == [
+        {"operator": "Ace", "total": 54.43}, {"operator": "Sledge", "total": 50.25},
+    ]
+    assert result["scores"]["defender"]["roster"] == [
+        {"operator": "Thorn", "total": 61.26}, {"operator": "Castle", "total": 25.54},
+    ]
+
+
+def test_answer_evaluation_roster_ranking_caps_at_five():
+    many_rows = [
+        {"operator": f"Op{i}", "side": "Attacker", "kd": 1.0, "headshot_percent": 30.0,
+         "kills": 100, "deaths": 100, "rounds_played": 100 - i, "matches_played": 50,
+         "first_bloods": 10, "first_deaths": 5, "clutches": 2, "clutches_lost": 2,
+         "match_win_percent": 50.0 + i}
+        for i in range(8)
+    ]
+    fetch = {"rows": many_rows, "cache_hit": True, "stale": False,
+              "fetched_at": "2026-07-03T00:00:00", "error": None}
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": None}
+    with patch.object(evaluation_flow, "get_live_stats", return_value=fetch), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value={}), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(narration, "ask_model", return_value="ok"):
+        result = evaluation_flow.answer_evaluation("Who's GreasyJam's best attacker?", classification)
+
+    assert len(result["scores"]["roster"]) == 5
+
+
 def test_answer_evaluation_roster_average_absent_when_only_one_operator_qualifies():
     # A reference polygon coinciding with the picked operator's own polygon (average of just
     # itself) adds nothing -- omitted rather than rendered as a fake baseline.
@@ -167,6 +222,38 @@ def test_roster_average_components_only_averages_over_entries_that_have_the_comp
         {"components": {"kd": {"value": 80}}},
     ]
     assert evaluation_flow._roster_average_components(roster) == {"kd": 70.0, "clutch_rate": 100.0}
+
+
+def test_answer_evaluation_named_operator_has_no_roster_ranking():
+    # #211 is scoped to roster-wide questions ("who's my best operator") -- a targeted
+    # named-operator lookup isn't asking for a ranking and shouldn't get an unsolicited one.
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": "Ace"}
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(narration, "ask_model", return_value="You're solid on Ace."):
+        result = evaluation_flow.answer_evaluation("What's GreasyJam's Impact Score on Ace?", classification)
+
+    assert "roster" not in result["scores"]
+
+
+def test_answer_evaluation_roster_ranking_never_reaches_the_explanation_prompt():
+    classification = {"usernames": ["GreasyJam"], "platform": "uplay",
+                       "stat_type": "evaluation", "operator": None}
+    captured = {}
+
+    def fake_ask_model(prompt, **kwargs):
+        captured["prompt"] = prompt
+        return "Ace is your best attacker."
+
+    with patch.object(evaluation_flow, "get_live_stats", return_value=FAKE_FETCH_RESULT), \
+         patch.object(evaluation_flow, "_fetch_operator_roles", return_value=FAKE_ROLES), \
+         patch.object(evaluation_flow, "get_coaching_signals", return_value=None), \
+         patch.object(narration, "ask_model", side_effect=fake_ask_model):
+        evaluation_flow.answer_evaluation("Who's GreasyJam's best attacker?", classification)
+
+    assert '"roster"' not in captured["prompt"]
 
 
 def test_answer_evaluation_roster_average_never_reaches_the_explanation_prompt():

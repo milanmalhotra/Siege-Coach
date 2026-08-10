@@ -203,10 +203,16 @@ of one silently overwriting the other (issue #135).
   "scores": {                          // one of THREE shapes, see below
     "operator": "Ash", "side": "attacker", "total": 71, "low_sample": false,
     "components": { "gunfight_efficiency": { "value": 78, "weight": 0.35 } /* , ... */ },
-    "roster_average": { "gunfight_efficiency": 65 /* , ... */ }  // per-component average
+    "roster_average": { "gunfight_efficiency": 65 /* , ... */ }, // per-component average
                                           // across the player's other same-side operators
                                           // (issue #213) -- the radar's reference polygon.
                                           // null when fewer than 2 operators qualify.
+                                          // Frontend-only: never reaches the LLM prompt.
+    "roster": [                          // roster-wide questions only (absent for a
+                                          // named-operator question, issue #211): the top
+      { "operator": "Ash", "total": 71 }, // 5 scored operators on this side, score_roster()'s
+      { "operator": "Sledge", "total": 64 } // own descending order, winner included -- a
+    ]                                     // ranked bars card beside the winner's radar.
                                           // Frontend-only: never reaches the LLM prompt.
   },
   "explanation": "Your Ash impact is carried by strong entry duels...", // LLM prose, or null
