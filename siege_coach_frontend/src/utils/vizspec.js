@@ -9,15 +9,31 @@ function clamp(n) {
   return Math.min(100, Math.max(0, n))
 }
 
+// Weights (e.g. win_rate: 38) sum to 100 across the full component set, but an excluded
+// component (entry_success_rate for a Defender, clutch_rate with no clutch situations)
+// shrinks that sum -- share is computed against the INCLUDED components' own total, not a
+// fixed /100, so the label reflects each axis's real contribution to the total actually
+// shown, not an understated one (issue #146).
+function weightShares(components) {
+  const totalWeight = Object.values(components).reduce((s, c) => s + (c.weight ?? 0), 0)
+  const shares = {}
+  for (const [key, c] of Object.entries(components)) {
+    shares[key] = totalWeight > 0 && c.weight != null
+      ? Math.round((c.weight / totalWeight) * 100) : null
+  }
+  return shares
+}
+
 function radarCard(flat, title) {
   const keys = Object.keys(flat.components)
+  const shares = weightShares(flat.components)
   const card = {
     kind: 'radar',
     title,
     titleIcon: operatorIconUrl(flat.operator),
     total: flat.total,
     axes: keys.map((key) => ({
-      label: prettyLabel(key),
+      label: shares[key] != null ? `${prettyLabel(key)} · ${shares[key]}%` : prettyLabel(key),
       value: clamp(flat.components[key].value),
     })),
     // low_sample already flowed through the score payload but was never rendered -- a

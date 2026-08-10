@@ -23,9 +23,31 @@ describe('answerToVizSpec', () => {
     expect(spec.cards).toHaveLength(1)
     expect(spec.cards[0]).toMatchObject({
       kind: 'radar', title: 'IMPACT SCORE — ACE', total: 72.5 })
-    expect(spec.cards[0].axes[0]).toEqual({ label: 'WIN RATE', value: 61.0 })
+    // Issue #146: the axis label carries the component's real weight share (of the
+    // INCLUDED components' total, not a fixed /100 -- an excluded component like
+    // clutch_rate here must not silently understate the others' true contribution).
+    // 30+25+20 = 75; win_rate's share is round(30/75*100) = 40%.
+    expect(spec.cards[0].axes[0]).toEqual({ label: 'WIN RATE · 40%', value: 61.0 })
     expect(spec.cards[0].titleIcon).toMatch(/ace\.svg/)
     expect(spec.cards[0].badge).toBeUndefined()
+  })
+
+  it('weights every axis label by its real share of the included components (issue #146)', () => {
+    const spec = answerToVizSpec('rate my Ace', {
+      scores: flatScore, explanation: 'x', error: null, source: 'live' })
+    expect(spec.cards[0].axes.map((a) => a.label)).toEqual([
+      'WIN RATE · 40%', 'KD · 33%', 'SURVIVAL RATE · 27%',
+    ])
+  })
+
+  it('omits the weight suffix when a component has no weight at all', () => {
+    const noWeight = {
+      ...flatScore,
+      components: { ...flatScore.components, kd: { value: 70.0, weight: null, tier: null } },
+    }
+    const spec = answerToVizSpec('rate my Ace', {
+      scores: noWeight, explanation: 'x', error: null, source: 'live' })
+    expect(spec.cards[0].axes.find((a) => a.label.startsWith('KD')).label).toBe('KD')
   })
 
   // Issue #213: the radar floated in unanchored space -- a reference polygon anchors it.
