@@ -22,18 +22,39 @@ function radarCard(flat, title) {
   }
 }
 
-function evaluationCards(scores) {
-  if (scores.components) {
-    return [radarCard(scores, `IMPACT SCORE — ${scores.operator.toUpperCase()}`)]
-  }
+// "What's dragging it down" phrasings want a diagnosis, not another profile radar
+// (issue #212).
+const DIAGNOSIS = /drag|improv|weak|worst|fix|work on|hurt|holding|costing|bring.*down/i
+
+// Points each component costs the total vs a perfect 100: weight * (100 - value) / 100.
+// Sorted descending so the biggest drag is literally the longest bar. Pure display math
+// over the deterministic score payload -- nothing here is computed by the LLM.
+function dragCard(flat, title) {
+  const rows = Object.entries(flat.components)
+    .filter(([, c]) => c.weight != null)
+    .map(([key, c]) => {
+      const lost = Math.round(c.weight * (100 - clamp(c.value))) / 100
+      return { label: prettyLabel(key), value: lost, display: `-${lost} PTS` }
+    })
+    .sort((a, b) => b.value - a.value)
+  return rows.length ? { kind: 'bars', title, rows } : null
+}
+
+function evaluationCards(scores, question) {
+  const diagnose = DIAGNOSIS.test(question)
   const cards = []
-  if (scores.attacker) {
-    cards.push(radarCard(scores.attacker,
-      `IMPACT SCORE — ATTACK: ${scores.attacker.operator.toUpperCase()}`))
-  }
-  if (scores.defender) {
-    cards.push(radarCard(scores.defender,
-      `IMPACT SCORE — DEFENSE: ${scores.defender.operator.toUpperCase()}`))
+  const sides = scores.components
+    ? [[scores, `— ${scores.operator.toUpperCase()}`]]
+    : [
+      ...(scores.attacker ? [[scores.attacker, `— ATTACK: ${scores.attacker.operator.toUpperCase()}`]] : []),
+      ...(scores.defender ? [[scores.defender, `— DEFENSE: ${scores.defender.operator.toUpperCase()}`]] : []),
+    ]
+  for (const [flat, suffix] of sides) {
+    if (diagnose) {
+      const drag = dragCard(flat, `SCORE DRAG ${suffix}`)
+      if (drag) cards.push(drag)
+    }
+    cards.push(radarCard(flat, `IMPACT SCORE ${suffix}`))
   }
   return cards
 }
@@ -67,7 +88,7 @@ export function answerToVizSpec(question, result) {
 
   let cards = null
   if (result.scores) {
-    cards = evaluationCards(result.scores)
+    cards = evaluationCards(result.scores, question)
   } else {
     cards = structuredCards(question, result)
     if (!cards && Array.isArray(result.rows) && result.rows.length > 0) {

@@ -27,6 +27,31 @@ describe('answerToVizSpec', () => {
     expect(spec.cards[0].titleIcon).toMatch(/ace\.svg/)
   })
 
+  // Issue #212: a diagnosis follow-up ("what's dragging my score down") re-rendered the
+  // identical radar, which neither orders nor quantifies the drag.
+  it('prepends a sorted score-drag bars card for diagnosis phrasings', () => {
+    const spec = answerToVizSpec("what's dragging my Ace score down?", {
+      scores: flatScore, explanation: 'x', error: null, source: 'live' })
+    expect(spec.cards).toHaveLength(2)
+    expect(spec.cards[0].kind).toBe('bars')
+    expect(spec.cards[0].title).toBe('SCORE DRAG — ACE')
+    // weight * (100 - value) / 100, biggest drag first
+    expect(spec.cards[0].rows).toEqual([
+      { label: 'WIN RATE', value: 11.7, display: '-11.7 PTS' },
+      { label: 'SURVIVAL RATE', value: 9, display: '-9 PTS' },
+      { label: 'KD', value: 7.5, display: '-7.5 PTS' },
+    ])
+    expect(spec.cards[1].kind).toBe('radar')
+  })
+
+  it('adds a drag card per side for a dual-evaluation diagnosis', () => {
+    const spec = answerToVizSpec('what should I improve?', {
+      scores: { attacker: flatScore, defender: null },
+      explanation: 'x', error: null, source: 'live' })
+    expect(spec.cards.map((c) => c.kind)).toEqual(['bars', 'radar'])
+    expect(spec.cards[0].title).toBe('SCORE DRAG — ATTACK: ACE')
+  })
+
   it('maps a dual evaluation to two radars and no gauges', () => {
     const spec = answerToVizSpec('best ops?', {
       scores: { attacker: flatScore, defender: null },
