@@ -53,6 +53,8 @@ function careerCompareCard(rows) {
   if (byPlayer.size < 2) return null
   const picked = [...byPlayer.values()].slice(0, 2)
   const metrics = []
+  let rankedCount = 0
+  const wins = [0, 0]
   for (const m of COMPARE_METRICS) {
     const values = picked.map(m.value)
     if (values.some((v) => v == null)) continue
@@ -60,14 +62,25 @@ function careerCompareCard(rows) {
       ? (values[0] > values[1] ? 0 : 1)
       : null
     metrics.push({ label: m.label, values, displays: values.map(m.display), leader })
+    if (m.ranked) rankedCount++
+    if (leader != null) wins[leader]++
   }
   if (!metrics.length) return null
-  return {
+  const card = {
     kind: 'compare',
     title: 'CAREER COMPARISON',
     players: picked.map((r) => r.player),
     metrics,
   }
+  // The deterministic verdict pattern, generalized beyond rate-comparison (issue #218).
+  // Only counts ranked metrics (MATCHES is context, never a contest -- see COMPARE_METRICS);
+  // omitted entirely when no ranked metric survived the null-value filter above.
+  if (rankedCount > 0) {
+    card.verdict = wins[0] !== wins[1]
+      ? `${card.players[wins[0] > wins[1] ? 0 : 1]} leads on ${Math.max(...wins)} of ${rankedCount} metrics.`
+      : `Even across ${rankedCount} ranked metrics.`
+  }
+  return card
 }
 
 function statsCards(question, result) {
@@ -287,13 +300,20 @@ function matchHistoryCards(question, result) {
   // resolve it -- rendered as an em dash, never guessed from blue/orange scores.
   const wins = shown.filter((r) => r.won === true).length
   const losses = shown.filter((r) => r.won === false).length
-  const cards = [tilesCard(historyScopeTitle(result.history_meta, shown.length, rows.length), [
+  const summaryTiles = tilesCard(historyScopeTitle(result.history_meta, shown.length, rows.length), [
     tile('MATCHES', fmtNumber(shown.length)),
     wins + losses > 0 ? tile('RECORD', `${wins}–${losses}`) : null,
     tile('KILLS', fmtNumber(kills)),
     tile('DEATHS', fmtNumber(deaths)),
     tile('K/D', kdRatio(kills, deaths).toFixed(2)),
-  ])]
+  ])
+  // Only when at least one shown match has a known result -- the deterministic verdict
+  // pattern, generalized beyond rate-comparison (issue #218). Never fabricated when won is
+  // unresolvable for every shown match.
+  if (summaryTiles && wins + losses > 0) {
+    summaryTiles.verdict = `Won ${wins} of ${wins + losses}, ${kdRatio(kills, deaths).toFixed(2)} K/D.`
+  }
+  const cards = [summaryTiles]
   cards.push({
     kind: 'table',
     title: shown.length < rows.length
@@ -516,7 +536,12 @@ function coachingSignalCards(question, result) {
         display: `${m.accuracy}% (${m.rounds} rds)`,
         ...(m.accuracy === worst ? { tone: 'bad' } : {}),
       }))
-    return [{ kind: 'bars', title: 'MAP ACCURACY', rows }]
+    // backend returns map_accuracy ascending by accuracy (weakest first), so rows[0] is
+    // the weakest map -- the deterministic verdict pattern, generalized beyond
+    // rate-comparison (issue #218).
+    const weakest = result.rows[0]
+    const verdict = `Weakest on ${weakest.map}: ${weakest.accuracy}% accuracy across ${weakest.rounds} rounds.`
+    return [{ kind: 'bars', title: 'MAP ACCURACY', rows, verdict }]
   }
   if (r.side !== undefined) {
     // A genuinely computed improving/declining/stable trend that previously reached only

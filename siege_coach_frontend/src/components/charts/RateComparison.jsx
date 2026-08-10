@@ -1,3 +1,5 @@
+// card.verdict is rendered generically by VizPanel below every card kind, not here
+// (issue #218 -- the verdict-line pattern generalized beyond this card).
 export default function RateComparison({ card }) {
   return (
     <div className="rate-comparison">
@@ -19,7 +21,6 @@ export default function RateComparison({ card }) {
           <p className="rate-bar-sub">{bar.sub}</p>
         </div>
       ))}
-      <p className="rate-verdict">{card.verdict}</p>
     </div>
   )
 }

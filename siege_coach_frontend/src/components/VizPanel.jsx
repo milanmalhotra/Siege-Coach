@@ -71,6 +71,7 @@ export default function VizPanel({ spec }) {
                 </p>
               )}
               <Renderer card={card} onOpenReplay={setOpenReplay} />
+              {card.verdict && <p className="rajdhani card-verdict">{card.verdict}</p>}
             </div>
           )
         })}

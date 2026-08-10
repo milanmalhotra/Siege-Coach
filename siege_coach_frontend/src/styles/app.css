@@ -826,8 +826,11 @@
   color: var(--accent);
 }
 
-.rate-verdict {
-  margin: 4px 0 0;
+/* The deterministic verdict line, generalized beyond rate-comparison to any card that sets
+   card.verdict (issue #218) -- rendered generically by VizPanel below the card's own
+   content. */
+.card-verdict {
+  margin: 10px 0 0;
   font-size: var(--font-size-base);
   color: var(--text);
   border-top: 1px solid var(--border);

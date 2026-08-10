@@ -447,13 +447,25 @@ Envelope is otherwise identical to 2d (`sql: null`, `retries: 0`, plus `narratio
 `weakest_map` renders as a ranked `bars` card (MAP ACCURACY, descending like every other bars
 card so charts stay visually consistent app-wide), with the map(s) tied for lowest accuracy
 tagged a `bad` tone rather than sorted to the top (issue #206, superseding the unshipped part
-of #137/#138). The two paired-rate shapes render as a `rate-comparison` card: two horizontal
-bars (percent + sample-size sub-label) plus a one-line verdict naming the higher-rate side and
-the delta. `accuracy_trend` renders as a `tiles` card (one tile per side, an arrow suffix for
-improving/declining/stable, `good`/`bad` tone for improving/declining) — a genuinely computed
-trend that previously reached only the evaluation explanation's LLM prompt, never a
-player-visible answer of its own (issue #214). 100% local Postgres (added v3.36 — these
-questions previously misrouted to evaluation; dedicated viz added v3.59, issue #137).
+of #137/#138), plus a verdict line naming the weakest map, its accuracy, and its rounds (issue
+#218). The two paired-rate shapes render as a `rate-comparison` card: two horizontal bars
+(percent + sample-size sub-label) plus a one-line verdict naming the higher-rate side and the
+delta; a bucket under a stricter display-only sample-size bar (20, independent of the
+backend's own hard-floor `MIN_ENGAGEMENTS_FOR_*` gates) gets a LOW SAMPLE badge and the
+verdict gains a "treat as provisional" caveat (issue #219). `accuracy_trend` renders as a
+`tiles` card (one tile per side, an arrow suffix for improving/declining/stable, `good`/`bad`
+tone for improving/declining) — a genuinely computed trend that previously reached only the
+evaluation explanation's LLM prompt, never a player-visible answer of its own (issue #214).
+100% local Postgres (added v3.36 — these questions previously misrouted to evaluation;
+dedicated viz added v3.59, issue #137).
+
+**The deterministic verdict line is a generic card mechanism, not specific to
+`rate-comparison`** (issue #218): any card sets a `verdict` string and the viz panel renders
+it below that card's own content, always computed by the descriptor, never the LLM. Currently
+set by `rate-comparison`, `weakest_map`'s `bars` card, `replay_match_history`'s summary
+`tiles` (2d, "Won N of M, X.XX K/D" when at least one shown match has a known result), and the
+two-player career `compare` card (2b, "Player leads on N of M metrics" or "Even across N
+ranked metrics," counting only `ranked: true` metrics and omitted when none survive).
 
 ### 2g. `source: "out_of_scope"`
 

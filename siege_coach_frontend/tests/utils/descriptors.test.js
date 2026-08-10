@@ -140,6 +140,35 @@ describe('live:stats career comparison', () => {
   it('emits no compare card for a single-player career answer', () => {
     expect(structuredCards('how good am I overall?', live('stats', [careerRows[0]]))).toBeNull()
   })
+
+  // Issue #218: the deterministic verdict-line pattern generalized beyond rate-comparison.
+  it('verdict names the player leading on more ranked metrics (MATCHES excluded from the count)', () => {
+    const compare = structuredCards("who's better, GreasyJam or Xquiset?", live('stats', careerRows))
+      .find((c) => c.kind === 'compare')
+    expect(compare.verdict).toBe('GreasyJam leads on 2 of 2 metrics.')
+  })
+
+  it('verdict says "Even" when the ranked-metric lead is tied', () => {
+    const tiedRows = [
+      // GreasyJam leads K/D (1.25 > 1.0); Xquiset leads win rate (60% > 40%) -- 1-1.
+      { player: 'GreasyJam', playlist: 'overall', scope: 'career', kd_ratio: 1.25, wins: 40, losses: 60, matches_played: 100 },
+      { player: 'Xquiset', playlist: 'overall', scope: 'career', kd_ratio: 1.0, wins: 60, losses: 40, matches_played: 100 },
+    ]
+    const compare = structuredCards('who is better?', live('stats', tiedRows))
+      .find((c) => c.kind === 'compare')
+    expect(compare.verdict).toBe('Even across 2 ranked metrics.')
+  })
+
+  it('omits the verdict when no ranked metric survives the null-value filter', () => {
+    const matchesOnly = [
+      { player: 'GreasyJam', playlist: 'overall', scope: 'career', matches_played: 220 },
+      { player: 'Xquiset', playlist: 'overall', scope: 'career', matches_played: 240 },
+    ]
+    const compare = structuredCards('who is better?', live('stats', matchesOnly))
+      .find((c) => c.kind === 'compare')
+    expect(compare.metrics.map((m) => m.label)).toEqual(['MATCHES'])
+    expect(compare.verdict).toBeUndefined()
+  })
 })
 
 describe('live:account_info / playtime / ban_status', () => {
@@ -380,11 +409,14 @@ describe('replay_match_history', () => {
     expect(table.tones).toEqual(['good', 'bad', null])
     const tiles = cards.find((c) => c.kind === 'tiles')
     expect(tiles.tiles[1]).toEqual({ label: 'RECORD', value: '1–1', tone: undefined })
+    // Issue #218: the deterministic verdict-line pattern generalized to match-history tiles.
+    expect(tiles.verdict).toBe('Won 1 of 2, 1.29 K/D.')
   })
 
-  it('omits the RECORD tile when no match has a known result', () => {
+  it('omits the RECORD tile and the verdict when no match has a known result', () => {
     const tiles = structuredCards('last 2 matches?', result).find((c) => c.kind === 'tiles')
     expect(tiles.tiles.map((t) => t.label)).toEqual(['MATCHES', 'KILLS', 'DEATHS', 'K/D'])
+    expect(tiles.verdict).toBeUndefined()
   })
 
   // Issue #210: tiles, table, and their labels must all describe the same set of matches.
@@ -720,6 +752,15 @@ describe('replay_coaching_signal', () => {
       { map: 'Bank', accuracy: 10.0, rounds: 6 },
     ]))
     expect(cards[0].rows.every((r) => r.tone === 'bad')).toBe(true)
+  })
+
+  // Issue #218: the deterministic verdict-line pattern generalized to the weakest-map card.
+  it('weakest_map: verdict names the weakest map (backend rows are already ascending)', () => {
+    const cards = structuredCards('what is my weakest map?', replayCoaching([
+      { map: 'Kafe', accuracy: 10.0, rounds: 4 },
+      { map: 'Oregon', accuracy: 60.0, rounds: 8 },
+    ]))
+    expect(cards[0].verdict).toBe('Weakest on Kafe: 10% accuracy across 4 rounds.')
   })
 
   it('first_shooter_win_rate: emits a rate-comparison card with correct verdict', () => {
