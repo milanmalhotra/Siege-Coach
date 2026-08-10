@@ -259,8 +259,13 @@ function matchHistoryCards(question, result) {
   const shown = rows.slice(0, MAX_HISTORY_ROWS)
   const kills = shown.reduce((s, r) => s + (r.kills ?? 0), 0)
   const deaths = shown.reduce((s, r) => s + (r.deaths ?? 0), 0)
+  // won is the asked player's own result (issue #140); null means the backend couldn't
+  // resolve it -- rendered as an em dash, never guessed from blue/orange scores.
+  const wins = shown.filter((r) => r.won === true).length
+  const losses = shown.filter((r) => r.won === false).length
   const cards = [tilesCard(historyScopeTitle(result.history_meta, shown.length, rows.length), [
     tile('MATCHES', fmtNumber(shown.length)),
+    wins + losses > 0 ? tile('RECORD', `${wins}–${losses}`) : null,
     tile('KILLS', fmtNumber(kills)),
     tile('DEATHS', fmtNumber(deaths)),
     tile('K/D', kdRatio(kills, deaths).toFixed(2)),
@@ -270,10 +275,13 @@ function matchHistoryCards(question, result) {
     title: shown.length < rows.length
       ? `MATCHES · SHOWING ${shown.length} OF ${rows.length}`
       : 'MATCHES',
-    columns: ['MAP', 'MODE', 'SCORE', 'KILLS', 'DEATHS', 'ACCURACY'],
+    columns: ['MAP', 'MODE', 'RESULT', 'SCORE', 'KILLS', 'DEATHS', 'ACCURACY'],
+    toneColumn: 2,
+    tones: shown.map((r) => (r.won === true ? 'good' : r.won === false ? 'bad' : null)),
     rows: shown.map((r) => [
       String(r.map ?? '—'),
       String(r.mode ?? '—'),
+      r.won === true ? 'W' : r.won === false ? 'L' : '—',
       `${r.blue_score ?? '—'}–${r.orange_score ?? '—'}`,
       String(r.kills ?? '—'),
       String(r.deaths ?? '—'),

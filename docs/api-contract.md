@@ -225,7 +225,8 @@ renders one radar card per operator breakdown. Scoring itself is 100% determinis
 {
   "sql": null,
   "rows": [ { "map": "Chalet", "mode": "Bomb", "blue_score": 4, "orange_score": 2,
-              "kills": 9, "deaths": 5, "shot_accuracy_pct": 34.2 } ],
+              "kills": 9, "deaths": 5, "shot_accuracy_pct": 34.2,
+              "won": true } ],         // the asked player's own result; null = unresolvable
   "error": null, "retries": 0,
   "source": "replay_match_history",
   "narration": "...",                  // or null
@@ -239,7 +240,8 @@ renders one radar card per operator breakdown. Scoring itself is 100% determinis
 }
 ```
 
-Viz: summary tiles (matches/kills/deaths/K/D) + a per-match table. The tiles aggregate
+Viz: summary tiles (matches/record/kills/deaths/K/D) + a per-match table with a toned W/L
+RESULT column (issue #140; rows with `won: null` show an em dash). The tiles aggregate
 exactly the rows the table shows (the 8 most recent when truncated), and `history_meta`
 supplies the scope label ("LAST 8 OF 38 MATCHES · RANKED") so tiles, table, and narration
 can't silently describe three different sets (issue #210). 100% local Postgres — never

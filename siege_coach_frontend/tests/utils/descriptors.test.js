@@ -302,8 +302,32 @@ describe('replay_match_history', () => {
       { label: 'K/D', value: '1.40', tone: undefined },
     ])
     const table = cards.find((c) => c.kind === 'table')
-    expect(table.columns).toEqual(['MAP', 'MODE', 'SCORE', 'KILLS', 'DEATHS', 'ACCURACY'])
-    expect(table.rows[0]).toEqual(['Border', 'QuickMatchBomb', '3–0', '1', '1', '3.6%'])
+    expect(table.columns).toEqual(['MAP', 'MODE', 'RESULT', 'SCORE', 'KILLS', 'DEATHS', 'ACCURACY'])
+    expect(table.rows[0]).toEqual(['Border', 'QuickMatchBomb', '—', '3–0', '1', '1', '3.6%'])
+  })
+
+  // Issue #140: "how did my last matches go" is a win/loss question -- the player shouldn't
+  // have to decode blue–orange scores from memory.
+  it('shows a toned W/L result per match and a RECORD tile when won is known', () => {
+    const wonRows = [
+      { ...rows[0], won: true },
+      { ...rows[1], won: false },
+      { match_id: 'c', map: 'Bank', mode: 'Bomb', kills: 2, deaths: 2, won: null },
+    ]
+    const cards = structuredCards('last 3 matches?', {
+      source: 'replay_match_history', rows: wonRows, error: null,
+    })
+    const table = cards.find((c) => c.kind === 'table')
+    expect(table.rows.map((r) => r[2])).toEqual(['W', 'L', '—'])
+    expect(table.toneColumn).toBe(2)
+    expect(table.tones).toEqual(['good', 'bad', null])
+    const tiles = cards.find((c) => c.kind === 'tiles')
+    expect(tiles.tiles[1]).toEqual({ label: 'RECORD', value: '1–1', tone: undefined })
+  })
+
+  it('omits the RECORD tile when no match has a known result', () => {
+    const tiles = structuredCards('last 2 matches?', result).find((c) => c.kind === 'tiles')
+    expect(tiles.tiles.map((t) => t.label)).toEqual(['MATCHES', 'KILLS', 'DEATHS', 'K/D'])
   })
 
   // Issue #210: tiles, table, and their labels must all describe the same set of matches.

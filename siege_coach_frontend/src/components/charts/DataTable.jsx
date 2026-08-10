@@ -12,7 +12,7 @@ export default function DataTable({ card }) {
         {card.rows.map((row, i) => (
           <tr key={i} className={card.highlightRow === i ? 'row-highlight' : undefined}>
             {row.map((cell, j) => (
-              <td key={j}>
+              <td key={j} className={card.toneColumn === j && card.tones?.[i] ? `cell-${card.tones[i]}` : undefined}>
                 {card.iconColumn === j && card.icons?.[i] ? (
                   <span className="table-cell-icon">
                     <img className="table-icon" src={card.icons[i]} alt="" />

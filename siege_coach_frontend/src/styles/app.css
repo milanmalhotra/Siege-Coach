@@ -549,6 +549,17 @@
   font-weight: 600;
 }
 
+/* Per-cell win/loss tones (match-history RESULT column, issue #140). */
+.data-table td.cell-good {
+  color: var(--good);
+  font-weight: 700;
+}
+
+.data-table td.cell-bad {
+  color: var(--bad);
+  font-weight: 700;
+}
+
 /* Scoreboard (attack/defense round tables) -- fixed, name-keyed column widths so both sides
    of the same round, and every round, line up identically instead of each <table> auto-sizing
    its own columns off its own content (see RoundTabs.jsx COLUMN_WIDTHS). Sized up from the

@@ -1771,6 +1771,36 @@ def test_get_match_history_username_case_insensitive(match_history_fixture):
     assert len(rows) == 3
 
 
+def _set_raw_response_last_round(conn, match_id, my_score, other_score, team_index=0):
+    """Stores a minimal raw_response whose last round lets _player_won resolve the fixture
+    player's own result: two teams with the given scores, the player on team_index."""
+    teams = [{"score": None}, {"score": None}]
+    teams[team_index]["score"] = my_score
+    teams[1 - team_index]["score"] = other_score
+    raw = {"rounds": [{
+        "teams": teams,
+        "players": [{"username": MATCH_HISTORY_USERNAME, "teamIndex": team_index}],
+    }]}
+    cur = conn.cursor()
+    cur.execute("UPDATE replay_matches SET raw_response = %s WHERE match_id = %s",
+                (psycopg2.extras.Json(raw), match_id))
+    conn.commit()
+
+
+def test_get_match_history_derives_won_from_stored_raw_response(match_history_fixture):
+    # Issue #140: each history row carries the player's own win/loss, derived from the stored
+    # raw_response's last round exactly like get_match_detail does -- never from blue/orange
+    # scores, which are keyed to the recording client's team, not the asked player's.
+    _set_raw_response_last_round(match_history_fixture, "test-mh-3", 2, 6)
+    _set_raw_response_last_round(match_history_fixture, "test-mh-2", 5, 2, team_index=1)
+    rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME, None, None)
+    by_id = {r["match_id"]: r for r in rows}
+    assert by_id["test-mh-3"]["won"] is False
+    assert by_id["test-mh-2"]["won"] is True
+    # test-mh-1 has no raw_response stored (pre-v3.18 ingestion) -- unknown, not a guess.
+    assert by_id["test-mh-1"]["won"] is None
+
+
 def test_get_match_history_zero_n_applies_no_limit(match_history_fixture):
     rows = replay_ingest.get_match_history(MATCH_HISTORY_USERNAME, 0, None)
     assert [r["match_id"] for r in rows] == ["test-mh-3", "test-mh-2", "test-mh-1"]

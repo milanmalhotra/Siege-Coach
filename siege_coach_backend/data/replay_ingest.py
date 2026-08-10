@@ -324,8 +324,11 @@ def _player_won(match_json: dict, username: str) -> Optional[bool]:
     teams = last_round.get("teams") or []
     if len(teams) != 2:
         return None
+    # Case-insensitive, matching every other username comparison in this module -- the asked
+    # name comes from user-typed classification and may not match the replay's casing.
     player = next(
-        (p for p in (last_round.get("players") or []) if p.get("username") == username),
+        (p for p in (last_round.get("players") or [])
+         if str(p.get("username") or "").lower() == username.lower()),
         None,
     )
     if player is None:
@@ -1335,7 +1338,9 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str],
     """
     Returns one row per ingested match involving `username` (case-insensitive), most recent
     first: {"match_id", "played_at", "map", "mode", "blue_score", "orange_score",
-    "rounds_played", "kills", "deaths", "shots_fired", "shots_hit", "shot_accuracy_pct"}.
+    "rounds_played", "kills", "deaths", "shots_fired", "shots_hit", "shot_accuracy_pct",
+    "won"} -- `won` is the asked player's own result (bool, or None when the stored
+    raw_response can't resolve it; issue #140).
     `n` limits to the most recent N matches when a positive int, otherwise returns all ingested
     matches for this player. `mode` filters via MODE_PATTERNS against match_type when it's a
     recognized key; an unrecognized or None mode applies no filter at all. `map` filters against
@@ -1388,6 +1393,22 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str],
                 if d["shot_accuracy_pct"] is not None:
                     d["shot_accuracy_pct"] = float(d["shot_accuracy_pct"])
                 rows.append(d)
+
+            # Issue #140: each row carries the player's OWN win/loss, derived at query time
+            # from the stored raw_response's last round (the only round _player_won reads),
+            # same semantics as get_match_detail. blue/orange scores can't answer this --
+            # they're keyed to the recording client's team, not the asked player's. Matches
+            # without a stored raw_response (pre-v3.18) stay None: unknown, never guessed.
+            if rows:
+                cur.execute(
+                    "SELECT match_id, raw_response->'rounds'->-1 FROM replay_matches"
+                    " WHERE match_id = ANY(%s) AND raw_response IS NOT NULL",
+                    ([d["match_id"] for d in rows],),
+                )
+                last_rounds = dict(cur.fetchall())
+                for d in rows:
+                    last = last_rounds.get(d["match_id"])
+                    d["won"] = _player_won({"rounds": [last]}, username) if last else None
             return rows
         finally:
             conn.close()
