@@ -116,7 +116,9 @@ describe('answerToVizSpec', () => {
     const spec = answerToVizSpec('win rates?', { rows, error: null, source: 'sql' })
     const bars = spec.cards.find((c) => c.kind === 'bars')
     expect(bars.title).toBe('WIN RATE')
-    expect(bars.rows[0]).toEqual({ label: 'Ace', value: 61, display: '61' })
+    // toMatchObject, not toEqual -- these are real operator names, so issue #207's icon
+    // detection legitimately adds an `icon` field; this test's concern is bar sorting.
+    expect(bars.rows[0]).toMatchObject({ label: 'Ace', value: 61, display: '61' })
     expect(spec.cards.find((c) => c.kind === 'table').rows).toHaveLength(3)
   })
 

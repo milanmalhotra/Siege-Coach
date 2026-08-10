@@ -1,4 +1,5 @@
 import { prettyLabel } from './vizFormat.js'
+import { operatorIconUrl } from './operatorIcons.js'
 
 const MAX_TABLE_COLS = 6
 const MAX_TABLE_ROWS = 8
@@ -120,11 +121,21 @@ export function fallbackCards(rows, question = '') {
   if (rows.length >= 2 && rows.length <= 12) {
     const labelKey = pickLabelColumn(rows)
     if (labelKey && metric.key) {
+      // The historical SQL path has no schema-typed "operator" column the way the live
+      // API path does, so icons are only attached when EVERY label resolves to a real
+      // vendored operator -- a single miss means the labels are something else entirely
+      // (a map, a weapon, a username), and a half-iconed chart would be worse than none
+      // (issue #207).
+      const icons = rows.map((r) => operatorIconUrl(r[labelKey]))
+      const allResolve = icons.every((i) => i != null)
       cards.push({
         kind: 'bars',
         title: prettyLabel(metric.key),
         rows: rows
-          .map((r) => ({ label: r[labelKey], value: r[metric.key], display: String(r[metric.key]) }))
+          .map((r, i) => ({
+            label: r[labelKey], value: r[metric.key], display: String(r[metric.key]),
+            ...(allResolve ? { icon: icons[i] } : {}),
+          }))
           .sort((a, b) => b.value - a.value),
       })
     }

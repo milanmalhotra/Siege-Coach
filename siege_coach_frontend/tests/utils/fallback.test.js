@@ -32,7 +32,10 @@ describe('fallbackCards', () => {
     ]
     const bars = fallbackCards(rows).find((c) => c.kind === 'bars')
     expect(bars.title).toBe('WIN PCT')
-    expect(bars.rows[0]).toEqual({ label: 'Ace', value: 61, display: '61' })
+    // toMatchObject, not toEqual -- the fixture's labels are real operator names, so issue
+    // #207's icon detection legitimately adds an `icon` field; this test's own concern is
+    // metric picking, not icon presence (covered by its own describe block above).
+    expect(bars.rows[0]).toMatchObject({ label: 'Ace', value: 61, display: '61' })
   })
   it('requires unique labels for bars', () => {
     const rows = [
@@ -99,6 +102,39 @@ describe('single-row tiles (issue #139)', () => {
   it('keeps the table when nothing survives the deny/null filters', () => {
     const cards = fallbackCards([{ season_id: 42, rank: 22 }], 'rank?')
     expect(cards.map((c) => c.kind)).toEqual(['table'])
+  })
+})
+
+// Issue #207: the historical SQL path has zero dedicated visualization -- when a fallback
+// bar chart's label column is entirely real operator names, attach icons (already vendored
+// via operatorIcons.js) instead of leaving it text-only, matching the live path's polish.
+describe('operator-icon detection on fallback bars (issue #207)', () => {
+  it('attaches an icon per row when every label resolves to a real operator', () => {
+    const rows = [
+      { operator: 'Ash', win_pct: 61 },
+      { operator: 'Mute', win_pct: 41 },
+    ]
+    const bars = fallbackCards(rows).find((c) => c.kind === 'bars')
+    expect(bars.rows[0].icon).toMatch(/ash\.svg/)
+    expect(bars.rows[1].icon).toMatch(/mute\.svg/)
+  })
+
+  it('omits icons entirely when even one label does not resolve to an operator', () => {
+    const rows = [
+      { map: 'Bank', win_pct: 61 },
+      { map: 'Chalet', win_pct: 41 },
+    ]
+    const bars = fallbackCards(rows).find((c) => c.kind === 'bars')
+    expect(bars.rows.every((r) => r.icon === undefined)).toBe(true)
+  })
+
+  it('omits icons when only some labels resolve (mixed real/fake names)', () => {
+    const rows = [
+      { operator: 'Ash', win_pct: 61 },
+      { operator: 'NotARealOperator', win_pct: 41 },
+    ]
+    const bars = fallbackCards(rows).find((c) => c.kind === 'bars')
+    expect(bars.rows.every((r) => r.icon === undefined)).toBe(true)
   })
 })
 
