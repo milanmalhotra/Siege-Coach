@@ -26,9 +26,12 @@ describe('fallbackCards', () => {
     expect(fallbackCards(rows).map((c) => c.kind)).toEqual(['table'])
   })
   it('prefers rate-like metrics over neutral ones', () => {
+    // 3 rows, not 2 -- a 2-row win_pct result now reuses the rate-comparison card instead
+    // (issue #225), a separate concern from this test's own (metric picking).
     const rows = [
       { operator: 'Ace', kills: 100, win_pct: 61 },
       { operator: 'Mute', kills: 220, win_pct: 41 },
+      { operator: 'Thorn', kills: 150, win_pct: 55 },
     ]
     const bars = fallbackCards(rows).find((c) => c.kind === 'bars')
     expect(bars.title).toBe('WIN PCT')
@@ -123,11 +126,84 @@ describe('single-row tiles (issue #139)', () => {
 // Issue #207: the historical SQL path has zero dedicated visualization -- when a fallback
 // bar chart's label column is entirely real operator names, attach icons (already vendored
 // via operatorIcons.js) instead of leaving it text-only, matching the live path's polish.
+// Issue #225: deferred out of #207 -- a two-row historical SQL result reuses the
+// rate-comparison card only when a real detection heuristic confirms a genuine 0-100 rate
+// semantic (metric name AND value range), never for an arbitrary two-row result that could
+// just as easily be counts.
+describe('two-row rate-comparison detection (issue #225)', () => {
+  it('reuses rate-comparison for a genuine 0-100 rate metric', () => {
+    const rows = [
+      { side: 'Attacker', win_pct: 61.4 },
+      { side: 'Defender', win_pct: 48.2 },
+    ]
+    const cards = fallbackCards(rows)
+    expect(cards.map((c) => c.kind)).toEqual(['rate-comparison', 'table'])
+    expect(cards[0]).toMatchObject({
+      title: 'WIN PCT',
+      bars: [
+        { label: 'Attacker', value: 61.4, display: '61%' },
+        { label: 'Defender', value: 48.2, display: '48%' },
+      ],
+      verdict: 'Attacker leads by 13 pts.',
+    })
+  })
+
+  it('rescales an anomalous 0-1 fractional rate before comparing, same convention as fmtCell', () => {
+    const rows = [
+      { side: 'Attacker', win_rate: 0.61 },
+      { side: 'Defender', win_rate: 0.48 },
+    ]
+    const cards = fallbackCards(rows)
+    expect(cards[0].kind).toBe('rate-comparison')
+    expect(cards[0].bars.map((b) => b.display)).toEqual(['61%', '48%'])
+  })
+
+  it('says "Even split" when both rates round to the same value', () => {
+    const rows = [
+      { side: 'Attacker', win_pct: 50.1 },
+      { side: 'Defender', win_pct: 49.9 },
+    ]
+    const cards = fallbackCards(rows)
+    expect(cards[0].verdict).toBe('Even split.')
+  })
+
+  it('does not reuse rate-comparison for a non-rate metric (e.g. raw counts)', () => {
+    const rows = [
+      { map: 'Bank', picks: 340 },
+      { map: 'Chalet', picks: 210 },
+    ]
+    const cards = fallbackCards(rows)
+    expect(cards.map((c) => c.kind)).toEqual(['bars', 'table'])
+  })
+
+  it('does not reuse rate-comparison for a rate-named metric outside 0-100 after rescaling', () => {
+    // kd_ratio-style values (e.g. 1.5) look rate-named-adjacent by regex but aren't a rate.
+    const rows = [
+      { side: 'Attacker', avg_rate: 340 },
+      { side: 'Defender', avg_rate: 210 },
+    ]
+    const cards = fallbackCards(rows)
+    expect(cards.map((c) => c.kind)).toEqual(['bars', 'table'])
+  })
+
+  it('does not apply to more than two rows -- stays a ranked bars chart', () => {
+    const rows = [
+      { side: 'Attacker', win_pct: 61 },
+      { side: 'Defender', win_pct: 48 },
+      { side: 'Both', win_pct: 55 },
+    ]
+    const cards = fallbackCards(rows)
+    expect(cards.map((c) => c.kind)).toEqual(['bars', 'table'])
+  })
+})
+
 describe('operator-icon detection on fallback bars (issue #207)', () => {
+  // kills, not win_pct -- a 2-row rate-named metric now reuses the rate-comparison card
+  // instead (issue #225), a separate concern from icon detection.
   it('attaches an icon per row when every label resolves to a real operator', () => {
     const rows = [
-      { operator: 'Ash', win_pct: 61 },
-      { operator: 'Mute', win_pct: 41 },
+      { operator: 'Ash', kills: 61 },
+      { operator: 'Mute', kills: 41 },
     ]
     const bars = fallbackCards(rows).find((c) => c.kind === 'bars')
     expect(bars.rows[0].icon).toMatch(/ash\.svg/)
@@ -136,8 +212,8 @@ describe('operator-icon detection on fallback bars (issue #207)', () => {
 
   it('omits icons entirely when even one label does not resolve to an operator', () => {
     const rows = [
-      { map: 'Bank', win_pct: 61 },
-      { map: 'Chalet', win_pct: 41 },
+      { map: 'Bank', kills: 61 },
+      { map: 'Chalet', kills: 41 },
     ]
     const bars = fallbackCards(rows).find((c) => c.kind === 'bars')
     expect(bars.rows.every((r) => r.icon === undefined)).toBe(true)
@@ -145,8 +221,8 @@ describe('operator-icon detection on fallback bars (issue #207)', () => {
 
   it('omits icons when only some labels resolve (mixed real/fake names)', () => {
     const rows = [
-      { operator: 'Ash', win_pct: 61 },
-      { operator: 'NotARealOperator', win_pct: 41 },
+      { operator: 'Ash', kills: 61 },
+      { operator: 'NotARealOperator', kills: 41 },
     ]
     const bars = fallbackCards(rows).find((c) => c.kind === 'bars')
     expect(bars.rows.every((r) => r.icon === undefined)).toBe(true)

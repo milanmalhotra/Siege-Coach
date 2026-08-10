@@ -109,6 +109,45 @@ function scalarTiles(row) {
   }
 }
 
+// A two-row result reuses the rate-comparison card only when BOTH the metric's name looks
+// like a rate AND its values genuinely fall in a 0-100 (or rescalable 0-1) range -- an
+// arbitrary two-row SQL result could just as easily be counts, and forcing every two-row
+// shape through the win-rate-verdict framing would fabricate a misleading "leads by" verdict
+// on data that was never a rate to begin with (issue #225, deferred out of #207's scope).
+const RATE_NAME = /_pct$|_percent$|_rate$/
+
+function isRateComparisonShape(rows, metricKey) {
+  if (rows.length !== 2 || !metricKey || !RATE_NAME.test(metricKey)) return false
+  const values = rows.map((r) => r[metricKey])
+  if (values.some((v) => typeof v !== 'number')) return false
+  // Same fractional-anomaly rescale as fmtCell (issue #145): a raw SQL AVG(boolean) can
+  // violate this app's 0-100 rate convention and come back 0-1 instead.
+  const fractional = values.every((v) => v >= 0 && v <= 1)
+  const scaled = fractional ? values.map((v) => v * 100) : values
+  return scaled.every((v) => v >= 0 && v <= 100)
+}
+
+function rateComparisonFromRows(rows, labelKey, metricKey) {
+  const raw = rows.map((r) => r[metricKey])
+  const fractional = raw.every((v) => v >= 0 && v <= 1)
+  const scaled = fractional ? raw.map((v) => v * 100) : raw
+  const [a, b] = rows.map((r, i) => ({ label: String(r[labelKey]), rate: scaled[i] }))
+  const ra = Math.round(a.rate)
+  const rb = Math.round(b.rate)
+  const delta = Math.abs(ra - rb)
+  return {
+    kind: 'rate-comparison',
+    title: prettyLabel(metricKey),
+    bars: [
+      { label: a.label, value: a.rate, display: `${ra}%` },
+      { label: b.label, value: b.rate, display: `${rb}%` },
+    ],
+    verdict: delta === 0
+      ? 'Even split.'
+      : `${a.rate >= b.rate ? a.label : b.label} leads by ${delta} pt${delta === 1 ? '' : 's'}.`,
+  }
+}
+
 export function fallbackCards(rows, question = '') {
   if (rows.length === 1) {
     const tiles = scalarTiles(rows[0])
@@ -120,7 +159,9 @@ export function fallbackCards(rows, question = '') {
 
   if (rows.length >= 2 && rows.length <= 12) {
     const labelKey = pickLabelColumn(rows)
-    if (labelKey && metric.key) {
+    if (labelKey && metric.key && isRateComparisonShape(rows, metric.key)) {
+      cards.push(rateComparisonFromRows(rows, labelKey, metric.key))
+    } else if (labelKey && metric.key) {
       // The historical SQL path has no schema-typed "operator" column the way the live
       // API path does, so icons are only attached when EVERY label resolves to a real
       // vendored operator -- a single miss means the labels are something else entirely

@@ -18,7 +18,7 @@ export default function RateComparison({ card }) {
               style={{ width: `${bar.value}%` }}
             />
           </div>
-          <p className="rate-bar-sub">{bar.sub}</p>
+          {bar.sub && <p className="rate-bar-sub">{bar.sub}</p>}
         </div>
       ))}
     </div>

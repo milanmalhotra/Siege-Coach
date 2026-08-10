@@ -207,7 +207,11 @@ describe('answerToVizSpec', () => {
   })
 
   it('still renders cards when a warning is present alongside data (stale-cache serve, issue #114)', () => {
-    const rows = [{ operator: 'Mute', win_rate: 41 }, { operator: 'Ace', win_rate: 61 }]
+    // 3 rows, not 2 -- this test's own concern is "warning doesn't suppress the chart," not
+    // which chart kind a 2-row rate result now picks (issue #225).
+    const rows = [
+      { operator: 'Mute', win_rate: 41 }, { operator: 'Ace', win_rate: 61 }, { operator: 'Thorn', win_rate: 58 },
+    ]
     const spec = answerToVizSpec('win rates?', {
       rows, error: null, warning: 'Rate-limit budget exhausted; showing last cached result.',
       source: 'sql',

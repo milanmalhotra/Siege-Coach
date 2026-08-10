@@ -144,6 +144,14 @@ Consumers: narration → chat bubble; rows → viz panel via the generic fallbac
 (there is no `sql` descriptor). The `sql` and `retries` fields are **ignored by the UI**
 — only the CLI's verbose mode surfaces them.
 
+`fallbackCards()` reuses the `rate-comparison` card for a two-row result only when a real
+detection heuristic confirms a genuine rate: the metric column's name matches `_pct`/
+`_percent`/`_rate` AND its values are numeric and fall in \[0, 100\] (or \[0, 1\], rescaled the
+same way `fmtCell` does — see the `win_rate: 0.54` example above, a real raw-SQL fraction).
+Anything else (an arbitrary two-row result that could be counts, not a rate) stays a ranked
+`bars` card, never forced through the rate-comparison verdict framing (issue #225, deferred
+out of #207's scope).
+
 ### 2b. `source: "live"` — live player stats (generic)
 
 ```jsonc
