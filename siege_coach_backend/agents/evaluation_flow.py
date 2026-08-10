@@ -111,6 +111,26 @@ def _fetch_operator_roles(operator_names: List[str]) -> Dict[str, dict]:
         return {}
 
 
+def _roster_average_components(roster: List[dict]) -> Optional[Dict[str, float]]:
+    """Per-component average value across a scored same-side roster (issue #213) -- the
+    radar's reference polygon, so a 55 and a 75 don't look alike at a glance. The player's
+    own other operators on that side are the baseline (not a global player population, which
+    this app has no data source for). Frontend-only: never reaches the explanation prompt.
+    A component is averaged only over the roster entries that actually have it (e.g.
+    clutch_rate is excluded for an operator with zero clutch situations recorded) -- never
+    treated as 0 for an entry that simply lacks the data.
+    Returns None when fewer than 2 operators qualify: with just the picked operator itself,
+    "average" would coincide with its own polygon and add nothing.
+    """
+    if len(roster) < 2:
+        return None
+    totals: Dict[str, List[float]] = {}
+    for entry in roster:
+        for key, c in entry["components"].items():
+            totals.setdefault(key, []).append(c["value"])
+    return {key: round(sum(vals) / len(vals), 2) for key, vals in totals.items()}
+
+
 def _explain_evaluation(
     question: str, scores: dict, role_info: dict, coaching_signals: Optional[dict] = None
 ) -> Optional[str]:
@@ -227,6 +247,12 @@ def answer_evaluation(question: str, classification: dict) -> dict:
     (e.g. a stale-cache serve) alongside a still-valid score, mirroring get_live_stats()'s
     contract.
 
+    Every flat "scores" shape also carries "roster_average" (issue #213): the per-component
+    average across the player's other same-side operators (score_roster()'s output, before
+    it's reduced to a single pick), for the frontend radar's reference polygon. None when
+    fewer than 2 operators qualify on that side -- a self-only "average" would just coincide
+    with the picked operator's own polygon. Frontend-only: never reaches the LLM prompt.
+
     "scores" takes one of three shapes:
     - A named-operator question: a single score_operator() result dict (with "operator"/"side"/
       "low_sample" added).
@@ -281,6 +307,8 @@ def answer_evaluation(question: str, classification: dict) -> dict:
         scores["operator"] = matched["operator"]
         scores["side"] = matched["side"]
         scores["low_sample"] = matched["rounds_played"] < evaluation.MIN_ROUNDS_PLAYED
+        side_rows = [r for r in fetch["rows"] if r["side"] == matched["side"]]
+        scores["roster_average"] = _roster_average_components(evaluation.score_roster(side_rows))
         role_info = roles_by_operator.get(scores["operator"].strip(), {"roles": [], "side": scores.get("side")})
         return _single_operator_response(scores, role_info, question, fetch, live_meta, coaching_signals)
 
@@ -296,6 +324,7 @@ def answer_evaluation(question: str, classification: dict) -> dict:
                     "retries": 0, "source": "live", "live_meta": live_meta}
         scores = roster[-1] if weakest else roster[0]
         scores["low_sample"] = False
+        scores["roster_average"] = _roster_average_components(roster)
         role_info = roles_by_operator.get(scores["operator"].strip(), {"roles": [], "side": scores.get("side")})
         return _single_operator_response(scores, role_info, question, fetch, live_meta, coaching_signals)
 
@@ -311,9 +340,10 @@ def answer_evaluation(question: str, classification: dict) -> dict:
 
     attacker_pick = (attacker_roster[-1] if weakest else attacker_roster[0]) if attacker_roster else None
     defender_pick = (defender_roster[-1] if weakest else defender_roster[0]) if defender_roster else None
-    for pick in (attacker_pick, defender_pick):
+    for pick, roster in ((attacker_pick, attacker_roster), (defender_pick, defender_roster)):
         if pick:
             pick["low_sample"] = False
+            pick["roster_average"] = _roster_average_components(roster)
 
     scores = {"attacker": attacker_pick, "defender": defender_pick}
     explanation = _explain_roster_evaluation(question, scores, roles_by_operator, coaching_signals)

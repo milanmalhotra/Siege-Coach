@@ -28,6 +28,32 @@ describe('answerToVizSpec', () => {
     expect(spec.cards[0].badge).toBeUndefined()
   })
 
+  // Issue #213: the radar floated in unanchored space -- a reference polygon anchors it.
+  it('adds a roster-average reference polygon when roster_average is present', () => {
+    const spec = answerToVizSpec('rate my Ace', {
+      scores: { ...flatScore, roster_average: { win_rate: 50, kd: 62, survival_rate: 48 } },
+      explanation: 'x', error: null, source: 'live' })
+    expect(spec.cards[0].reference).toEqual({
+      label: 'ROSTER AVG',
+      // Same order as axes: win_rate, kd, survival_rate.
+      values: [50, 62, 48],
+    })
+  })
+
+  it('omits the reference polygon when roster_average is absent', () => {
+    const spec = answerToVizSpec('rate my Ace', {
+      scores: flatScore, explanation: 'x', error: null, source: 'live' })
+    expect(spec.cards[0].reference).toBeUndefined()
+  })
+
+  it('omits the reference polygon rather than fabricate a missing axis value', () => {
+    // roster_average lacks survival_rate entirely -- never render a partial/fake polygon.
+    const spec = answerToVizSpec('rate my Ace', {
+      scores: { ...flatScore, roster_average: { win_rate: 50, kd: 62 } },
+      explanation: 'x', error: null, source: 'live' })
+    expect(spec.cards[0].reference).toBeUndefined()
+  })
+
   // Issue #141: low_sample already flows through the score payload but was never rendered
   // -- a radar off a handful of rounds looked identical to one off hundreds.
   it('adds a LOW SAMPLE badge to the radar when low_sample is true', () => {

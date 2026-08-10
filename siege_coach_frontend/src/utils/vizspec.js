@@ -10,19 +10,31 @@ function clamp(n) {
 }
 
 function radarCard(flat, title) {
-  return {
+  const keys = Object.keys(flat.components)
+  const card = {
     kind: 'radar',
     title,
     titleIcon: operatorIconUrl(flat.operator),
     total: flat.total,
-    axes: Object.entries(flat.components).map(([key, c]) => ({
+    axes: keys.map((key) => ({
       label: prettyLabel(key),
-      value: clamp(c.value),
+      value: clamp(flat.components[key].value),
     })),
     // low_sample already flowed through the score payload but was never rendered -- a
     // radar off a handful of rounds looked identical to one off hundreds (issue #141).
     ...(flat.low_sample ? { badge: { text: 'LOW SAMPLE', tone: 'warn' } } : {}),
   }
+  // The radar floated in unanchored 0-100 space with no "is this good?" reference
+  // (issue #213). roster_average is keyed by component name, not pre-ordered to match
+  // axes -- and may be missing a key some other roster operator lacked. All-or-nothing:
+  // a partial polygon would fabricate a value for an axis with no real roster data.
+  if (flat.roster_average) {
+    const values = keys.map((key) => flat.roster_average[key])
+    if (values.every((v) => v != null)) {
+      card.reference = { label: 'ROSTER AVG', values: values.map(clamp) }
+    }
+  }
+  return card
 }
 
 // "What's dragging it down" phrasings want a diagnosis, not another profile radar

@@ -30,6 +30,42 @@ describe('buildOption', () => {
     expect(opt.title.textStyle.color).toBe(palette.accent)
   })
 
+  // Issue #213: an unanchored radar can't answer "is this good?" without a reference and
+  // per-axis values in the tooltip.
+  it('radar: adds a muted second series for a reference polygon when present', () => {
+    const opt = buildOption({
+      kind: 'radar', title: 'X', total: 72,
+      axes: [{ label: 'WIN RATE', value: 61 }, { label: 'KD', value: 70 }],
+      reference: { label: 'ROSTER AVG', values: [50, 62] },
+    }, palette)
+    expect(opt.series).toHaveLength(2)
+    expect(opt.series[1].data[0].value).toEqual([50, 62])
+    expect(opt.series[1].data[0].name).toBe('ROSTER AVG')
+    // Muted: no fill, unlike the primary series' filled area.
+    expect(opt.series[1].areaStyle).toBeUndefined()
+  })
+
+  it('radar: omits the second series entirely when no reference is present', () => {
+    const opt = buildOption({
+      kind: 'radar', title: 'X', total: 72,
+      axes: [{ label: 'WIN RATE', value: 61 }, { label: 'KD', value: 70 }],
+    }, palette)
+    expect(opt.series).toHaveLength(1)
+  })
+
+  it('radar: tooltip formatter lists every axis value, including the reference', () => {
+    const opt = buildOption({
+      kind: 'radar', title: 'X', total: 72,
+      axes: [{ label: 'WIN RATE', value: 61 }, { label: 'KD', value: 70 }],
+      reference: { label: 'ROSTER AVG', values: [50, 62] },
+    }, palette)
+    const text = opt.tooltip.formatter({ value: [61, 70] })
+    expect(text).toContain('WIN RATE')
+    expect(text).toContain('61')
+    expect(text).toContain('ROSTER AVG')
+    expect(text).toContain('50')
+  })
+
   it('bars rows-variant: horizontal, category y-axis reversed so #1 is on top', () => {
     const opt = buildOption({
       kind: 'bars', title: 'K/D',

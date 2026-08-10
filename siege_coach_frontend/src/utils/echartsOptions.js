@@ -15,7 +15,43 @@ function baseGrid(palette) {
   }
 }
 
+// Ignores the hovered params and always lists every axis for both series (issue #213) --
+// a per-vertex tooltip would only ever show one point at a time, defeating the "is this
+// good?" comparison the reference polygon exists for.
+function radarTooltipFormatter(card) {
+  return () => {
+    const lines = card.axes.map((a, i) => {
+      const ref = card.reference ? ` (${card.reference.label} ${card.reference.values[i]})` : ''
+      return `${a.label}: ${a.value}${ref}`
+    })
+    return lines.join('<br/>')
+  }
+}
+
 function radarOption(card, palette) {
+  const series = [{
+    type: 'radar',
+    data: [{
+      value: card.axes.map((a) => a.value),
+      name: card.title,
+      areaStyle: { color: palette.accent, opacity: 0.25 },
+      lineStyle: { color: palette.accent },
+      itemStyle: { color: palette.accent },
+    }],
+  }]
+  if (card.reference) {
+    // No areaStyle -- an outline only, so the reference polygon reads as a muted baseline
+    // rather than competing with the primary polygon's filled area.
+    series.push({
+      type: 'radar',
+      data: [{
+        value: card.reference.values,
+        name: card.reference.label,
+        lineStyle: { color: palette.textDim, type: 'dashed' },
+        itemStyle: { color: palette.textDim },
+      }],
+    })
+  }
   return {
     title: {
       text: String(card.total),
@@ -24,7 +60,7 @@ function radarOption(card, palette) {
       textStyle: { color: palette.accent, fontSize: 22, fontWeight: 700, fontFamily: palette.fontHeading },
     },
     tooltip: { backgroundColor: palette.panel, borderColor: palette.border,
-      textStyle: { color: palette.text } },
+      textStyle: { color: palette.text }, formatter: radarTooltipFormatter(card) },
     radar: {
       indicator: card.axes.map((a) => ({ name: a.label, max: 100 })),
       axisName: axisText(palette),
@@ -32,16 +68,7 @@ function radarOption(card, palette) {
       splitArea: { show: false },
       axisLine: { lineStyle: { color: palette.border } },
     },
-    series: [{
-      type: 'radar',
-      data: [{
-        value: card.axes.map((a) => a.value),
-        name: card.title,
-        areaStyle: { color: palette.accent, opacity: 0.25 },
-        lineStyle: { color: palette.accent },
-        itemStyle: { color: palette.accent },
-      }],
-    }],
+    series,
   }
 }
 
