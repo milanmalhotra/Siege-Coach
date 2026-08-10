@@ -62,6 +62,40 @@ def _asked_player_rounds(detail: dict, username: str) -> list:
     return player_rounds
 
 
+def _highlight_round(detail: dict, username: str) -> Optional[int]:
+    """The 0-based round_number the match-detail viz should open on, so the scoreboard
+    doesn't sit on R1 while the prose discusses a different round (issue #217). Purely
+    deterministic -- no LLM call, no routing data asked of the model. Priority mirrors
+    MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT's own instruction to call out clutch rounds
+    first, so the visual and the prose are likely to agree: the player's first clutch
+    round, else their highest-kill round (ties broken toward the more recent round), else
+    their most recent round. Falls back to the match's last round when the player has no
+    rows in it at all (e.g. an unresolvable username) -- a safe display default, not a claim
+    about the player's own performance.
+    """
+    rounds = detail.get("rounds") or []
+    if not rounds:
+        return None
+    target = (username or "").lower()
+    player_rounds = [
+        (rnd.get("round_number") or 0, row)
+        for rnd in rounds
+        for side in ("attack", "defense")
+        for row in rnd.get(side) or []
+        if (row.get("username") or "").lower() == target
+    ]
+    if not player_rounds:
+        return rounds[-1].get("round_number", len(rounds) - 1)
+    clutch = next((n for n, row in player_rounds if row.get("is_clutch")), None)
+    if clutch is not None:
+        return clutch
+    best_kills = max((row.get("kills") or 0) for _, row in player_rounds)
+    if best_kills > 0:
+        return next(n for n, row in reversed(player_rounds)
+                     if (row.get("kills") or 0) == best_kills)
+    return player_rounds[-1][0]
+
+
 def _explain_match_detail(question: str, detail: dict, username: str) -> Optional[str]:
     # The kill feed stays whole-lobby, matching what the removed play_by_play field already
     # fed this prompt -- it is the round context the coach voice reasons over. The system
@@ -132,7 +166,9 @@ def answer_match_detail(question: str, username: str, mode: Optional[str] = None
                         offset: int = 0, now: Optional[datetime] = None) -> dict:
     """
     Returns {"sql": None, "rows": [], "match_detail": dict|None, "explanation": str|None,
-             "error": str|None, "retries": 0, "source": "replay_match_detail"}.
+             "highlight_round": int|None, "error": str|None, "retries": 0,
+             "source": "replay_match_detail"}. highlight_round is the 0-based round_number
+    the viz should open on (issue #217), or None when there's no match to highlight into.
     Rich round-by-round detail for username's single most recent ingested match matching
     mode/map/date_phrase (issues #176/#204/#45), or the `offset`-th match back from that most
     recent one when an ordinal position was named. `now` overrides the reference clock used to
@@ -148,6 +184,7 @@ def answer_match_detail(question: str, username: str, mode: Optional[str] = None
     if detail is None:
         return {
             "sql": None, "rows": [], "match_detail": None, "explanation": None,
+            "highlight_round": None,
             "retries": 0, "source": "replay_match_detail",
             "error": f"No ingested match history found for {username}"
                      f"{_filter_note(mode, map, date_phrase, offset)}.",
@@ -156,6 +193,7 @@ def answer_match_detail(question: str, username: str, mode: Optional[str] = None
     explanation = _explain_match_detail(question, detail, username)
     return {
         "sql": None, "rows": [], "match_detail": detail, "explanation": explanation,
+        "highlight_round": _highlight_round(detail, username),
         "error": None, "retries": 0, "source": "replay_match_detail",
     }
 

@@ -254,6 +254,57 @@ def test_asked_player_rounds_strips_rank_points_at_match():
     assert "rank_points_at_match" not in rounds[0]
 
 
+def _round_row(round_number, username="GreasyJam", kills=0, is_clutch=False, side="attack"):
+    other_side = "defense" if side == "attack" else "attack"
+    return {
+        "round_number": round_number,
+        side: [{"username": username, "operator": "Ash", "kills": kills, "deaths": 0,
+                "is_clutch": is_clutch}],
+        other_side: [],
+        "kill_feed": [],
+    }
+
+
+def test_highlight_round_prefers_first_clutch_round():
+    # Issue #217: the visual should open on the round the narration is most likely
+    # discussing -- clutch rounds are always called out by MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT,
+    # so they take priority even over a higher-kill round.
+    detail = {"rounds": [
+        _round_row(0, kills=5),
+        _round_row(1, kills=1, is_clutch=True),
+        _round_row(2, kills=0),
+    ]}
+    assert match_detail._highlight_round(detail, "GreasyJam") == 1
+
+
+def test_highlight_round_falls_back_to_highest_kill_round_ties_broken_by_recency():
+    detail = {"rounds": [
+        _round_row(0, kills=1),
+        _round_row(1, kills=3),
+        _round_row(2, kills=3),
+    ]}
+    assert match_detail._highlight_round(detail, "GreasyJam") == 2
+
+
+def test_highlight_round_falls_back_to_most_recent_round_when_no_kills_or_clutch():
+    detail = {"rounds": [_round_row(0, kills=0), _round_row(1, kills=0)]}
+    assert match_detail._highlight_round(detail, "GreasyJam") == 1
+
+
+def test_highlight_round_falls_back_to_last_round_when_player_not_found():
+    detail = {"rounds": [_round_row(0, username="Someone Else"), _round_row(1, username="Someone Else")]}
+    assert match_detail._highlight_round(detail, "GreasyJam") == 1
+
+
+def test_highlight_round_none_for_no_rounds():
+    assert match_detail._highlight_round({"rounds": []}, "GreasyJam") is None
+
+
+def test_highlight_round_matches_case_insensitively():
+    detail = {"rounds": [_round_row(0, username="greasyjam", is_clutch=True)]}
+    assert match_detail._highlight_round(detail, "GreasyJam") == 0
+
+
 def test_explain_match_detail_returns_none_on_explanation_failure():
     with patch.object(match_detail, "run_explanation_model", return_value=None):
         result = match_detail._explain_match_detail("How did I do?", DETAIL_FIXTURE, "GreasyJam")
@@ -312,6 +363,23 @@ def test_answer_match_detail_happy_path():
     mock_get.assert_called_once_with("GreasyJam", mode=None, map=None, date_range=None, offset=0)
     mock_explain.assert_called_once_with("How did I do in my last match?", DETAIL_RESULT,
                                           "GreasyJam")
+
+
+def test_answer_match_detail_includes_highlight_round():
+    with patch.object(match_detail, "get_match_detail", return_value=DETAIL_RESULT), \
+         patch.object(match_detail, "_explain_match_detail", return_value="Nice win!"), \
+         patch.object(match_detail, "_highlight_round", return_value=2) as mock_highlight:
+        result = match_detail.answer_match_detail("How did I do in my last match?", "GreasyJam")
+
+    assert result["highlight_round"] == 2
+    mock_highlight.assert_called_once_with(DETAIL_RESULT, "GreasyJam")
+
+
+def test_answer_match_detail_no_data_has_no_highlight_round():
+    with patch.object(match_detail, "get_match_detail", return_value=None):
+        result = match_detail.answer_match_detail("How did I do in my last match?", "NobodyReal")
+
+    assert result["highlight_round"] is None
 
 
 def test_answer_match_detail_passes_mode_to_get_match_detail():

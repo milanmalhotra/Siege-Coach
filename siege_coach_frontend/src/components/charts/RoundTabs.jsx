@@ -53,7 +53,7 @@ function KillFeedEntry({ e }) {
   )
 }
 
-function Scoreboard({ label, columns, rows, icons, rankIcons, rankLabels }) {
+function Scoreboard({ label, columns, rows, icons, rankIcons, rankLabels, focalUsername }) {
   // Columns are matched by name (columns.indexOf(...)), not a hardcoded position -- a future
   // reorder of SCOREBOARD_COLUMNS in descriptors.js must not silently misalign an icon with the
   // wrong cell. OPERATOR carries the operator icon (decorative -- the operator name is the
@@ -62,6 +62,9 @@ function Scoreboard({ label, columns, rows, icons, rankIcons, rankLabels }) {
   // is the only place the rank tier is exposed to a screen reader or a hover).
   const operatorColumn = columns.indexOf('OPERATOR')
   const playerColumn = columns.indexOf('PLAYER')
+  // Row match is case-insensitive and by PLAYER-column text, not a separate username field
+  // -- rows are already plain cell arrays by the time they reach here (issue #217).
+  const focal = focalUsername ? String(focalUsername).toLowerCase() : null
 
   return (
     <div className="round-side">
@@ -84,7 +87,11 @@ function Scoreboard({ label, columns, rows, icons, rankIcons, rankLabels }) {
           </thead>
           <tbody>
             {rows.map((row, i) => (
-              <tr key={i}>
+              <tr
+                key={i}
+                className={playerColumn >= 0 && focal
+                  && String(row[playerColumn]).toLowerCase() === focal ? 'row-highlight' : undefined}
+              >
                 {row.map((cell, j) => (
                   <td key={j}>
                     {j === operatorColumn ? (
@@ -104,7 +111,16 @@ function Scoreboard({ label, columns, rows, icons, rankIcons, rankLabels }) {
 }
 
 export default function RoundTabs({ card }) {
-  const [active, setActive] = useState(0)
+  const [active, setActive] = useState(card.activeRoundIndex ?? 0)
+  // Same render-phase reset pattern as VizPanel's prevSpec check -- a new match-detail
+  // answer reuses this component instance (same position in the card list), so a plain
+  // useState initializer alone would only apply activeRoundIndex on first mount, not when
+  // the user asks about a different match (issue #217).
+  const [prevCard, setPrevCard] = useState(card)
+  if (card !== prevCard) {
+    setPrevCard(card)
+    setActive(card.activeRoundIndex ?? 0)
+  }
   const round = card.rounds[active] ?? card.rounds[0]
   if (!round) return null
 
@@ -130,10 +146,10 @@ export default function RoundTabs({ card }) {
 
       <Scoreboard label="ATTACK" columns={card.columns} rows={round.attack}
                   icons={round.attackIcons} rankIcons={round.attackRankIcons}
-                  rankLabels={round.attackRankLabels} />
+                  rankLabels={round.attackRankLabels} focalUsername={card.focalUsername} />
       <Scoreboard label="DEFENSE" columns={card.columns} rows={round.defense}
                   icons={round.defenseIcons} rankIcons={round.defenseRankIcons}
-                  rankLabels={round.defenseRankLabels} />
+                  rankLabels={round.defenseRankLabels} focalUsername={card.focalUsername} />
 
       {round.killFeed.length > 0 && (
         <div className="round-side">

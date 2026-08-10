@@ -374,6 +374,7 @@ describe('replay_match_history', () => {
 
 const ROUND_TABS_RESULT = {
   source: 'replay_match_detail',
+  highlight_round: 1,
   match_detail: {
     match_id: 'm1', username: 'GreasyJam', map: 'Clubhouse', mode: 'Bomb',
     blue_score: 4, orange_score: 3,
@@ -500,6 +501,41 @@ describe('matchDetailCards round-tabs', () => {
     expect(tabs.rounds[1].defenseRankIcons).toEqual([])
     expect(tabs.rounds[1].defenseRankLabels).toEqual([])
     expect(tabs.rounds[1].killFeed).toEqual([])
+  })
+
+  // Issue #217: the scoreboard should highlight the asked player's row and open on the
+  // round the backend's highlight_round names, instead of always sitting on R1.
+  it('carries the asked player as focalUsername for row highlighting', () => {
+    const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
+    const tabs = cards.find((c) => c.kind === 'round-tabs')
+    expect(tabs.focalUsername).toBe('GreasyJam')
+  })
+
+  it('resolves activeRoundIndex from highlight_round\'s round_number', () => {
+    const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
+    const tabs = cards.find((c) => c.kind === 'round-tabs')
+    // highlight_round: 1 is the fixture's second round (round_number 1), array index 1.
+    expect(tabs.activeRoundIndex).toBe(1)
+  })
+
+  it('defaults activeRoundIndex to 0 when highlight_round is absent or unmatched', () => {
+    const noHighlight = { ...ROUND_TABS_RESULT, highlight_round: null }
+    expect(structuredCards('how did my last match go?', noHighlight)
+      .find((c) => c.kind === 'round-tabs').activeRoundIndex).toBe(0)
+
+    const unmatched = { ...ROUND_TABS_RESULT, highlight_round: 99 }
+    expect(structuredCards('how did my last match go?', unmatched)
+      .find((c) => c.kind === 'round-tabs').activeRoundIndex).toBe(0)
+  })
+
+  it('omits focalUsername when no username scopes the match (no tiles either)', () => {
+    const noUsername = {
+      ...ROUND_TABS_RESULT,
+      match_detail: { ...ROUND_TABS_RESULT.match_detail, username: undefined },
+    }
+    const tabs = structuredCards('how did that match go?', noUsername)
+      .find((c) => c.kind === 'round-tabs')
+    expect(tabs.focalUsername).toBeNull()
   })
 
   it('scopes the summary tiles to the asked player, not the whole lobby', () => {

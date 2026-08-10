@@ -323,6 +323,12 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
     ]
   },
   "explanation": "...",                // LLM match summary, or null
+  "highlight_round": 1,                // 0-based round_number the viz should open on
+                                        // (issue #217) -- deterministic, not LLM-chosen:
+                                        // "username"'s first clutch round, else their
+                                        // highest-kill round (ties toward the more recent
+                                        // round), else their most recent round. null when
+                                        // there's no match_detail to highlight into.
   "error": null, "retries": 0,
   "source": "replay_match_detail"
 }
@@ -331,7 +337,10 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
 Chat bubble shows `explanation`; viz renders match tiles (scoped to `username`), a "View Match
 Replay" launch card, and a round-tabs card carrying both sides' scoreboards and that round's kill
 feed. `username` is echoed back precisely so the tiles can stay player-scoped now that
-`rounds[]` holds the whole lobby.
+`rounds[]` holds the whole lobby. The round-tabs card opens on `highlight_round` (falling back
+to the first round when absent or unmatched) and tone-highlights `username`'s own scoreboard
+row (issue #217), instead of always opening on R1 and rendering the asked player identically
+to everyone else in the lobby.
 
 The flat `engagements` and `play_by_play` fields were removed in v3.53 (issue #60) rather than
 kept alongside the per-round shape -- single consumer, no external API contract to preserve.

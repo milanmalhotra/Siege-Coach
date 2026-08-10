@@ -363,11 +363,21 @@ function matchDetailCards(question, result) {
     focal_username: mine.length ? d.username : null,
   })
 
+  // The round the backend judges most narration-worthy (clutch, else highest-kill, else
+  // most recent -- see match_detail.py's _highlight_round), resolved to an array index so
+  // the tabs open on it instead of always sitting on R1 (issue #217). Falls back to 0 when
+  // absent or when no round in this payload actually carries that round_number.
+  const activeRoundIndex = Math.max(0, d.rounds.findIndex(
+    (r) => r.round_number === result.highlight_round,
+  ))
+
   cards.push({
     kind: 'round-tabs',
     title: 'ROUNDS',
     wide: true,
     columns: SCOREBOARD_COLUMNS,
+    focalUsername: mine.length ? d.username : null,
+    activeRoundIndex,
     rounds: d.rounds.map((r) => ({
       label: `R${(r.round_number ?? 0) + 1}`,
       // The asked player's own round result (issue #143) -- tones the round tab so the tab
