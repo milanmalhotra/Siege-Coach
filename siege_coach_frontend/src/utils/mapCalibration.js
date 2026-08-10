@@ -36,24 +36,30 @@ const BORDER_CALIBRATION = {
   ],
 }
 
-// PLACEHOLDER pending a live calibration session via the restored ReplayCalibrationPanel
-// (see MatchReplayView.jsx) -- seeded from Border's confirmed transform as a reasonable
-// starting guess for live tuning, not because Chalet's real transform is expected to match
-// it. offsetX/offsetY start at 0 (map-origin dependent, no reason to inherit Border's).
-// Floor z-boundaries are also placeholders; the 4th blueprint image (roof) is a mostly-solid
-// exterior shot, not a real walkable floor plan, so it has no floor entry -- same call Border
-// made for its own unused roof image.
+// Rotation/scale/mirror/cone calibration visually confirmed against real gameplay
+// (2026-08-10) using the in-app calibration panel (ReplayCalibrationPanel.jsx), against
+// match 0d44f2a9-0eb4-4807-9a59-7e7fa59b69a7 -- all four happened to match the Border-seeded
+// starting guess exactly, so only offsetX/offsetY (map-origin dependent, no reason to
+// inherit Border's) needed live tuning. Cone calibration confirmed the same session,
+// independently of the position transform (see calibrateYawDeg's own comment for why).
+// Basement/1F/2F z-boundaries confirmed by manual observation of staircase crossings in the
+// same match, using a per-player z label added to the map for this purpose: Basement at
+// z <= -1.9, 1F from -1.8 to 1.7, 2F from 1.8 to 7 (roof entry observed starting at 7.1+) --
+// the boundaries below are the midpoints of those observed gaps. Chalet's 4th blueprint
+// image (roof) is a mostly-solid exterior shot, not a real floor plan -- its z-boundary
+// isn't measured, so a player who somehow reaches it currently still resolves to 2F (the
+// last real floor band), same call Border made for its own unused roof image.
 const CHALET_CALIBRATION = {
   rotationDeg: 180,
   scale: 16,
-  offsetX: 0,
-  offsetY: 0,
+  offsetX: 817,
+  offsetY: 401.5,
   mirror: true,
   coneCalibration: { mirror: true, offsetDeg: -7 },
   floors: [
-    { id: 'Basement', image: chaletBasement, minZ: -Infinity, maxZ: 0 },
-    { id: '1F', image: chalet1F, minZ: 0, maxZ: 3.0 },
-    { id: '2F', image: chalet2F, minZ: 3.0, maxZ: Infinity },
+    { id: 'Basement', image: chaletBasement, minZ: -Infinity, maxZ: -1.85 },
+    { id: '1F', image: chalet1F, minZ: -1.85, maxZ: 1.75 },
+    { id: '2F', image: chalet2F, minZ: 1.75, maxZ: Infinity },
   ],
 }
 

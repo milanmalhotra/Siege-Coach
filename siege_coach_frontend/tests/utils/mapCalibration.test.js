@@ -14,7 +14,7 @@ describe('getMapCalibration', () => {
     expect(getMapCalibration('Consulate')).toBeNull()
   })
 
-  it('returns Chalet\'s placeholder calibration pending live tuning', () => {
+  it('returns Chalet\'s confirmed calibration', () => {
     const calib = getMapCalibration('Chalet')
     expect(calib).not.toBeNull()
     expect(calib.floors.map((f) => f.id)).toEqual(['Basement', '1F', '2F'])
@@ -25,6 +25,14 @@ describe('getMapCalibration', () => {
     const { floors } = getMapCalibration('Border')
     expect(selectFloor(floors, 2.9).id).toBe('1F')
     expect(selectFloor(floors, 3.0).id).toBe('2F')
+  })
+
+  it('resolves Chalet\'s confirmed floor z-boundaries', () => {
+    const { floors } = getMapCalibration('Chalet')
+    expect(selectFloor(floors, -1.95).id).toBe('Basement')
+    expect(selectFloor(floors, -1.85).id).toBe('1F')
+    expect(selectFloor(floors, 1.65).id).toBe('1F')
+    expect(selectFloor(floors, 1.75).id).toBe('2F')
   })
 })
 
