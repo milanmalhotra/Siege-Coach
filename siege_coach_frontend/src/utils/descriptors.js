@@ -125,7 +125,9 @@ function accountInfoCards(question, result) {
   const r = result.rows[0] ?? {}
   return [tilesCard(undefined, [
     tile('LEVEL', r.level != null ? fmtNumber(r.level) : null),
-    tile('XP', r.xp != null ? fmtNumber(r.xp) : null),
+    // xp: 0 is r6data's placeholder for missing data, not a truthful "zero XP" (issue #222)
+    // -- same convention as rank_points: 0 meaning Unranked, not a real Copper 5 (issue #178).
+    tile('XP', r.xp ? fmtNumber(r.xp) : null),
     Array.isArray(r.platforms) && r.platforms.length
       ? tile('PLATFORMS', r.platforms.join(', '))
       : null,

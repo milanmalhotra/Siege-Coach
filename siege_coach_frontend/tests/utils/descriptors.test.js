@@ -169,6 +169,15 @@ describe('live:account_info / playtime / ban_status', () => {
       ],
     }])
   })
+  // Issue #222: xp: 0 next to a real LEVEL is r6data's placeholder for missing data, not a
+  // truthful "zero XP" -- suppressed the same way rank_points: 0 means Unranked (issue #178).
+  it('account_info omits the XP tile when r6data sends the 0 placeholder', () => {
+    const cards = structuredCards('level?', live('account_info', [
+      { level: 161, xp: 0, platforms: ['uplay'] },
+    ]))
+    expect(cards[0].tiles.map((t) => t.label)).toEqual(['LEVEL', 'PLATFORMS'])
+  })
+
   it('playtime becomes a tiles row', () => {
     const cards = structuredCards('playtime?', live('playtime', [
       { total_hours_played: 412.5, operator_count: 71 },
