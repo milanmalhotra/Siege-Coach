@@ -71,6 +71,21 @@ describe('fallbackCards', () => {
 
 // Issue #139: a single-number answer was buried in a one-cell "RESULT DATA" table --
 // visually heavier than the answer itself.
+describe('table cell formatting (issue #145)', () => {
+  it('rescales an anomalous 0-1 fractional _rate column and appends % consistently', () => {
+    // Observed live 2026-08-10: shot_first_win_rate 0.71 rendered as a raw decimal right
+    // next to shot_accuracy_pct 21.4 with no % sign at all -- two unnormalized conventions
+    // in the same table.
+    const rows = [
+      { operator: 'Ash', shot_first_win_rate: 0.71, shot_accuracy_pct: 21.4 },
+      { operator: 'Mute', shot_first_win_rate: 0.38, shot_accuracy_pct: 33.3 },
+    ]
+    const table = fallbackCards(rows).find((c) => c.kind === 'table')
+    expect(table.rows[0]).toEqual(['Ash', '71%', '21.4%'])
+    expect(table.rows[1]).toEqual(['Mute', '38%', '33.3%'])
+  })
+})
+
 describe('single-row tiles (issue #139)', () => {
   it('renders a lone scalar as a stat tile, not a table', () => {
     const cards = fallbackCards([{ total_kills: 4231 }], 'how many kills do I have?')

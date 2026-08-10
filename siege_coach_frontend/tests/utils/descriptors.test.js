@@ -247,6 +247,12 @@ describe('live:operator_stats', () => {
     expect(table.columns[table.iconColumn]).toBe('OPERATOR')
     expect(table.icons[0]).toMatch(/osa\.svg/) // rows[0] in the fixture is Osa (table isn't sorted)
   })
+  it('formats win_percent/headshot_percent with % but leaves kd (not a percentage) alone (issue #145)', () => {
+    const cards = structuredCards('kd by operator?', result)
+    const table = cards.find((c) => c.kind === 'table')
+    // columns: OPERATOR, SIDE, KD, WIN PERCENT, HEADSHOT PERCENT, MATCHES PLAYED
+    expect(table.rows[0]).toEqual(['Osa', 'Attacker', '1.06', '50%', '29.4%', '24'])
+  })
   it('ambiguous question → both bars cards', () => {
     const cards = structuredCards('best operator?', result)
     expect(cards.filter((c) => c.kind === 'bars').map((c) => c.title)).toEqual(['K/D', 'WIN RATE'])

@@ -3,7 +3,7 @@ import { rankTierAndIcon, RANKED_3_0_SEASON_ID } from './rankIcons.js'
 import { tierThresholdsInRange, progressToNextTier } from './rankTiers.js'
 import { operatorIconUrl } from './operatorIcons.js'
 import { weaponIconUrl } from './weaponIcons.js'
-import { fmtNumber, kdRatio, prettyLabel, fmtClock, fmtDaysAgo, fmtDuration } from './vizFormat.js'
+import { fmtNumber, kdRatio, prettyLabel, fmtClock, fmtDaysAgo, fmtDuration, fmtCell } from './vizFormat.js'
 
 // Helper: build a tile, or null when the row lacks the field (nulls are filtered out
 // by the caller so a missing field shrinks the row instead of rendering a dash tile).
@@ -167,12 +167,15 @@ export function matchMetrics(question) {
 function descriptorTable(rows, columns, { iconColumn, iconFor } = {}) {
   const present = columns.filter((c) => rows.some((r) => r[c] !== undefined))
   if (!present.length) return null
+  // Whole-column values, not per-row -- fmtCell (issue #145) needs every value in a _rate
+  // column to decide whether it's an anomalous 0-1 fraction that needs rescaling.
+  const columnValues = Object.fromEntries(present.map((c) => [c, rows.map((r) => r[c])]))
   const card = {
     kind: 'table',
     title: 'DETAILS',
     columns: present.map(prettyLabel),
     rows: rows.slice(0, 8).map((r) =>
-      present.map((c) => (r[c] === null || r[c] === undefined ? '—' : String(r[c]))),
+      present.map((c) => fmtCell(c, r[c], columnValues[c])),
     ),
   }
   if (iconColumn && iconFor && present.includes(iconColumn)) {

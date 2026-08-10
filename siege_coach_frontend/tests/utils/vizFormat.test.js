@@ -1,7 +1,7 @@
 // src/vizFormat.test.js
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
-  prettyLabel, fmtNumber, kdRatio, fmtClock, fmtDaysAgo, fmtDuration,
+  prettyLabel, fmtNumber, kdRatio, fmtClock, fmtDaysAgo, fmtDuration, fmtCell,
 } from '../../src/utils/vizFormat.js'
 
 describe('vizFormat', () => {
@@ -20,6 +20,43 @@ describe('vizFormat', () => {
     expect(kdRatio(130, 124)).toBe(1.05)
     expect(kdRatio(3, 0)).toBe(3)
     expect(kdRatio(0, 0)).toBe(0)
+  })
+})
+
+// Issue #145: a raw 0.71 next to a raw 21.4 in the same table forces the player to
+// mentally normalize two different unit conventions.
+describe('fmtCell', () => {
+  it('appends % to a _pct column, rounded to 2dp', () => {
+    expect(fmtCell('shot_accuracy_pct', 21.4, [21.4, 33.333])).toBe('21.4%')
+    expect(fmtCell('shot_accuracy_pct', 33.333, [21.4, 33.333])).toBe('33.33%')
+  })
+  it('also handles the _percent spelling (headshot_percent, win_percent -- live API naming)', () => {
+    expect(fmtCell('win_percent', 53.43, [53.43, 51.61])).toBe('53.43%')
+  })
+  it('rescales a whole _rate column that is anomalously 0-1 fractional', () => {
+    // This app's own convention (api-contract.md) is 0-100 for every *_win_rate field --
+    // a raw SQL AVG(boolean) can violate that and come back 0-1 instead.
+    expect(fmtCell('shot_first_win_rate', 0.71, [0.71, 0.38])).toBe('71%')
+    expect(fmtCell('shot_first_win_rate', 0.38, [0.71, 0.38])).toBe('38%')
+  })
+  it('leaves an already 0-100-scale _rate column alone (just appends %)', () => {
+    expect(fmtCell('shot_first_win_rate', 71.43, [71.43, 38.2])).toBe('71.43%')
+  })
+  it('a single out-of-range value in the column is enough to disable rescaling', () => {
+    // Whole-column decision, not per-cell -- one 0-100-scale row proves the column isn't
+    // fractional, so a coincidental 0 or 1 elsewhere in the same column must not get scaled.
+    expect(fmtCell('win_rate', 0, [0, 71.43])).toBe('0%')
+  })
+  it('does not touch a _ratio column -- kd_ratio is a real ratio, not a percentage', () => {
+    expect(fmtCell('kd_ratio', 1.5, [1.5, 0.8])).toBe('1.5')
+  })
+  it('non-numeric and null/undefined values pass through the existing dash convention', () => {
+    expect(fmtCell('map', 'Border', ['Border'])).toBe('Border')
+    expect(fmtCell('shot_accuracy_pct', null, [null])).toBe('—')
+    expect(fmtCell('shot_accuracy_pct', undefined, [undefined])).toBe('—')
+  })
+  it('an unsuffixed numeric column renders as a plain string, untouched', () => {
+    expect(fmtCell('kills', 130, [130, 45])).toBe('130')
   })
 })
 

@@ -1,4 +1,4 @@
-import { prettyLabel } from './vizFormat.js'
+import { prettyLabel, fmtCell } from './vizFormat.js'
 import { operatorIconUrl } from './operatorIcons.js'
 
 const MAX_TABLE_COLS = 6
@@ -147,12 +147,15 @@ export function fallbackCards(rows, question = '') {
     ? [...rows].sort((a, b) => b[metric.key] - a[metric.key])
     : rows
   const columns = orderedColumns(rows)
+  // Whole-column values, not per-row -- fmtCell (issue #145) needs every value in a _rate
+  // column to decide whether it's an anomalous 0-1 fraction that needs rescaling.
+  const columnValues = Object.fromEntries(columns.map((c) => [c, rows.map((r) => r[c])]))
   const table = {
     kind: 'table',
     title: 'RESULT DATA',
     columns: columns.map(prettyLabel),
     rows: tableRows.slice(0, MAX_TABLE_ROWS).map((r) =>
-      columns.map((c) => (r[c] === null || r[c] === undefined ? '—' : String(r[c]))),
+      columns.map((c) => fmtCell(c, r[c], columnValues[c])),
     ),
   }
   if (metric.fromQuestion) table.highlightRow = 0
