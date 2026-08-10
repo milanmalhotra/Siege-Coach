@@ -38,16 +38,26 @@ function evaluationCards(scores) {
   return cards
 }
 
-// Finds the most recent message with a viz-worthy spec. A plain loop that returns on the first
-// hit, walking newest-first, rather than mapping answerToVizSpec over every message and
-// filtering afterward -- that would recompute a spec for every past message on every render,
-// wasted work that grows with conversation length.
+function specTitle(question) {
+  let q = question.toUpperCase()
+  if (q.length > MAX_TITLE) q = `${q.slice(0, MAX_TITLE - 1)}…`
+  return `VISUALS — “${q}”`
+}
+
+// The spec for the newest ANSWERED message. Messages still awaiting a result are skipped so
+// the panel doesn't flash empty mid-answer, but the walk stops at the first answered turn:
+// a text-only answer gets an explicit empty-state card rather than resurrecting an older
+// question's cards, which read as describing the current answer (issue #208).
 export function findLatestVizSpec(messages) {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]
     if (!m.result) continue
     const spec = answerToVizSpec(m.question, m.result)
     if (spec) return spec
+    return {
+      title: specTitle(m.question),
+      cards: [{ kind: 'empty', text: 'No visuals for this answer.' }],
+    }
   }
   return null
 }
@@ -66,7 +76,5 @@ export function answerToVizSpec(question, result) {
   }
   if (!cards || cards.length === 0) return null
 
-  let q = question.toUpperCase()
-  if (q.length > MAX_TITLE) q = `${q.slice(0, MAX_TITLE - 1)}…`
-  return { title: `VISUALS — “${q}”`, cards }
+  return { title: specTitle(question), cards }
 }

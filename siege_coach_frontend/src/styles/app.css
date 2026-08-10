@@ -442,6 +442,15 @@
   color: var(--text-dim);
 }
 
+/* The explicit "this answer has no visuals" card (issue #208) -- deliberately quiet so it
+   reads as an intentional cleared state, not an error. */
+.empty-card {
+  padding: 24px 8px;
+  text-align: center;
+  font-size: var(--font-size-sm);
+  color: var(--text-dim);
+}
+
 .viz-header {
   font-size: var(--font-size-base);
   font-weight: 600;

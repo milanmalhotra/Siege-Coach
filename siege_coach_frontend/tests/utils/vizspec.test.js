@@ -96,24 +96,42 @@ describe('findLatestVizSpec', () => {
   const notVizWorthy = { question: 'anything', result: { rows: [], error: null, source: 'sql' } }
   const noResultYet = { question: 'pending', result: null }
 
-  it('walks backward past non-qualifying messages to find an older viz-worthy one', () => {
+  // Issue #208: a text-only newest answer must NOT resurrect an older question's cards --
+  // the player reads stale charts as describing the current answer.
+  it('returns an empty-state spec when the newest answered turn has no visuals', () => {
     const spec = findLatestVizSpec([vizWorthy, notVizWorthy, noResultYet])
-    expect(spec).not.toBeNull()
-    expect(spec.cards.some((c) => c.kind === 'bars')).toBe(true)
+    expect(spec.cards).toHaveLength(1)
+    expect(spec.cards[0].kind).toBe('empty')
+    expect(spec.title).toContain('ANYTHING')
   })
 
-  it('finds a viz-worthy message even when it is not the last one', () => {
+  it('finds a viz-worthy message when it is the newest answered one', () => {
     const spec = findLatestVizSpec([notVizWorthy, vizWorthy])
     expect(spec).not.toBeNull()
     expect(spec.cards.some((c) => c.kind === 'bars')).toBe(true)
   })
 
-  it('returns null when no message has a viz-worthy result', () => {
-    expect(findLatestVizSpec([notVizWorthy, noResultYet])).toBeNull()
+  it('keeps the previous visuals while the newest turn is still pending', () => {
+    const spec = findLatestVizSpec([vizWorthy, noResultYet])
+    expect(spec).not.toBeNull()
+    expect(spec.cards.some((c) => c.kind === 'bars')).toBe(true)
+  })
+
+  it('shows the empty state even for an out-of-scope refusal', () => {
+    const refusal = {
+      question: 'what is the weather',
+      result: { source: 'out_of_scope', rows: [], error: 'x' },
+    }
+    const spec = findLatestVizSpec([vizWorthy, refusal])
+    expect(spec.cards[0].kind).toBe('empty')
   })
 
   it('returns null for an empty message list', () => {
     expect(findLatestVizSpec([])).toBeNull()
+  })
+
+  it('returns null when no message has answered yet', () => {
+    expect(findLatestVizSpec([noResultYet])).toBeNull()
   })
 
   it('stops at the first hit without evaluating older messages', () => {

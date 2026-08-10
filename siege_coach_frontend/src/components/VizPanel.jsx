@@ -7,6 +7,7 @@ import DataTable from './charts/DataTable.jsx'
 import RoundTabs from './charts/RoundTabs.jsx'
 import RateComparison from './charts/RateComparison.jsx'
 import MatchReplayLaunch from './charts/MatchReplayLaunch.jsx'
+import EmptyCard from './charts/EmptyCard.jsx'
 import MatchReplayView from './MatchReplayView.jsx'
 
 export const RENDERERS = {
@@ -20,6 +21,7 @@ export const RENDERERS = {
   'round-tabs': RoundTabs,
   'rate-comparison': RateComparison,
   'match-replay-launch': MatchReplayLaunch,
+  empty: EmptyCard,
 }
 
 export default function VizPanel({ spec }) {
