@@ -18,6 +18,57 @@ function tilesCard(title, tiles) {
   return present.length ? { kind: 'tiles', title, tiles: present } : null
 }
 
+function careerWinRate(r) {
+  if (r.wins == null || r.losses == null) return null
+  const total = r.wins + r.losses
+  return total > 0 ? Math.round((r.wins / total) * 1000) / 10 : null
+}
+
+// ranked: false marks a context metric (how much data) rather than a contest metric (who's
+// ahead) -- it never gets leader emphasis.
+const COMPARE_METRICS = [
+  { label: 'K/D', ranked: true,
+    value: (r) => r.kd_ratio ?? (r.kills != null && r.deaths != null ? kdRatio(r.kills, r.deaths) : null),
+    display: (v) => v.toFixed(2) },
+  { label: 'WIN RATE', ranked: true, value: careerWinRate, display: (v) => `${v}%` },
+  { label: 'MATCHES', ranked: false,
+    value: (r) => r.matches_played ?? (r.wins != null && r.losses != null ? r.wins + r.losses : null),
+    display: (v) => fmtNumber(v) },
+]
+
+// A "who's better" comparison answered from career rollup rows has no board/rank_points, so
+// the per-board rank cards below can't represent it -- without this it fell through to the
+// fallback single-metric K/D bar pair (issue #215). One row per metric, both players on a
+// shared scale, leader emphasis per row.
+function careerCompareCard(rows) {
+  const byPlayer = new Map()
+  for (const r of rows) {
+    if (r.scope !== 'career' || !r.player) continue
+    const seen = byPlayer.get(r.player)
+    if (!seen || (seen.playlist !== 'overall' && r.playlist === 'overall')) {
+      byPlayer.set(r.player, r)
+    }
+  }
+  if (byPlayer.size < 2) return null
+  const picked = [...byPlayer.values()].slice(0, 2)
+  const metrics = []
+  for (const m of COMPARE_METRICS) {
+    const values = picked.map(m.value)
+    if (values.some((v) => v == null)) continue
+    const leader = m.ranked && values[0] !== values[1]
+      ? (values[0] > values[1] ? 0 : 1)
+      : null
+    metrics.push({ label: m.label, values, displays: values.map(m.display), leader })
+  }
+  if (!metrics.length) return null
+  return {
+    kind: 'compare',
+    title: 'CAREER COMPARISON',
+    players: picked.map((r) => r.player),
+    metrics,
+  }
+}
+
 function statsCards(question, result) {
   // Keyed by (board, player) rather than board alone -- a bare board key means a two-player
   // comparison's second player silently overwrites the first whenever both share a board
@@ -31,6 +82,8 @@ function statsCards(question, result) {
   }
   const multiPlayer = new Set([...byKey.values()].map((r) => r.player)).size > 1
   const cards = []
+  const compare = careerCompareCard(result.rows)
+  if (compare) cards.push(compare)
   for (const r of byKey.values()) {
     const board = r.board
     // Uppercase display is a CSS concern (.rajdhani on the title, text-transform on .rank-sub),

@@ -76,6 +76,53 @@ describe('live:stats', () => {
   })
 })
 
+// Issue #215: a "who's better" comparison answered from career rollup rows (no board, no
+// rank_points) fell through to the fallback K/D bar pair -- one metric standing in for a
+// multi-dimensional verdict.
+describe('live:stats career comparison', () => {
+  const careerRows = [
+    { player: 'GreasyJam', playlist: 'overall', scope: 'career', kills: 1000, deaths: 800, wins: 120, losses: 100, kd_ratio: 1.25, matches_played: 220 },
+    { player: 'Xquiset', playlist: 'overall', scope: 'career', kills: 900, deaths: 900, wins: 100, losses: 120, kd_ratio: 1.0, matches_played: 240 },
+  ]
+
+  it('renders a multi-metric compare panel with per-row leader emphasis', () => {
+    const cards = structuredCards("who's better, GreasyJam or Xquiset?", live('stats', careerRows))
+    const compare = cards.find((c) => c.kind === 'compare')
+    expect(compare.title).toBe('CAREER COMPARISON')
+    expect(compare.players).toEqual(['GreasyJam', 'Xquiset'])
+    expect(compare.metrics).toEqual([
+      { label: 'K/D', values: [1.25, 1.0], displays: ['1.25', '1.00'], leader: 0 },
+      { label: 'WIN RATE', values: [54.5, 45.5], displays: ['54.5%', '45.5%'], leader: 0 },
+      // MATCHES is context, not a contest -- never gets a leader even when values differ.
+      { label: 'MATCHES', values: [220, 240], displays: ['220', '240'], leader: null },
+    ])
+  })
+
+  it('prefers each player\'s overall rollup row over playlist-specific career rows', () => {
+    const rows = [
+      { player: 'GreasyJam', playlist: 'ranked', scope: 'career', kills: 10, deaths: 20, wins: 1, losses: 3, kd_ratio: 0.5, matches_played: 4 },
+      ...careerRows,
+    ]
+    const compare = structuredCards('who is better?', live('stats', rows))
+      .find((c) => c.kind === 'compare')
+    expect(compare.metrics[0].values).toEqual([1.25, 1.0])
+  })
+
+  it('omits a metric row when either player lacks its fields', () => {
+    const rows = [
+      { player: 'GreasyJam', playlist: 'overall', scope: 'career', kd_ratio: 1.25 },
+      { player: 'Xquiset', playlist: 'overall', scope: 'career', kd_ratio: 1.0, wins: 100, losses: 120, matches_played: 240 },
+    ]
+    const compare = structuredCards('who is better?', live('stats', rows))
+      .find((c) => c.kind === 'compare')
+    expect(compare.metrics.map((m) => m.label)).toEqual(['K/D'])
+  })
+
+  it('emits no compare card for a single-player career answer', () => {
+    expect(structuredCards('how good am I overall?', live('stats', [careerRows[0]]))).toBeNull()
+  })
+})
+
 describe('live:account_info / playtime / ban_status', () => {
   it('account_info with no rows returns null instead of dash tiles', () => {
     expect(structuredCards('level?', live('account_info', []))).toBeNull()

@@ -730,6 +730,48 @@
   color: var(--text-dim);
 }
 
+/* Multi-metric two-player compare panel (issue #215). Reuses the rate-bar track/fill
+   palette; each metric is a pair of rows on a shared scale. */
+.compare-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.compare-metric-label {
+  margin: 0 0 4px;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+}
+
+.compare-row {
+  display: grid;
+  grid-template-columns: minmax(72px, 1fr) 2fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.compare-player {
+  font-size: var(--font-size-xs);
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compare-value {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.compare-leader .compare-player,
+.compare-leader .compare-value {
+  color: var(--accent);
+}
+
 .rate-verdict {
   margin: 4px 0 0;
   font-size: var(--font-size-base);
