@@ -1310,3 +1310,90 @@
   color: var(--text-dim);
   font-size: 0.8rem;
 }
+
+.replay-calibration-toggle {
+  background: var(--inset);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+  margin: 6px 0;
+  padding: 5px 11px;
+}
+
+.replay-calibration-toggle:hover {
+  color: var(--text);
+}
+
+.replay-calibration-panel {
+  background: var(--inset);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin-bottom: 14px;
+  padding: 12px;
+}
+
+.replay-calibration-title {
+  color: var(--text-dim);
+  font-size: var(--font-size-sm);
+  margin: 0 0 8px;
+}
+
+.replay-calibration-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.replay-calibration-field {
+  color: var(--text-dim);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--font-size-sm);
+  gap: 4px;
+}
+
+.replay-calibration-field input[type='number'] {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  padding: 4px 6px;
+  width: 100px;
+}
+
+.replay-calibration-checkbox {
+  flex-direction: row;
+  align-items: center;
+}
+
+.replay-calibration-readout {
+  color: var(--text);
+  font-size: 0.9rem;
+  margin: 10px 0;
+}
+
+.replay-calibration-actions {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.replay-calibration-button {
+  background: var(--accent);
+  border: none;
+  border-radius: 4px;
+  color: var(--accent-contrast);
+  cursor: pointer;
+  padding: 5px 12px;
+}
+
+.replay-calibration-output {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  padding: 8px;
+  width: 100%;
+}

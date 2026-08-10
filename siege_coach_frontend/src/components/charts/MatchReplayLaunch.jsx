@@ -1,4 +1,4 @@
-const SUPPORTED_MAPS = ['Border']
+const SUPPORTED_MAPS = ['Border', 'Chalet']
 
 export default function MatchReplayLaunch({ card, onOpenReplay }) {
   if (!SUPPORTED_MAPS.includes(card.map)) {
