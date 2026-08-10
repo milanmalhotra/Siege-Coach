@@ -427,9 +427,15 @@ that meets the minimum-rounds gate, ascending by accuracy (weakest first); the p
 // positioning_approach
 { "rows": [ { "holding_win_rate": 55.0, "holding_engagements": 40,
               "swinging_win_rate": 44.0, "swinging_engagements": 71 } ], ... }
+// accuracy_trend -- one row per side with >= 1 round present (issue #214)
+{ "rows": [
+  { "side": "Attacker", "accuracy": 28.4, "trend": "improving", "rounds": 20 },
+  { "side": "Defender", "accuracy": 35.1, "trend": "stable", "rounds": 15 }
+], ... }
 ```
 
-Win rates are 0-100 scale, not 0-1 fractions.
+Win rates are 0-100 scale, not 0-1 fractions. `trend` is `"improving"` | `"declining"` |
+`"stable"` | `null` (too few rounds on that side to say).
 
 Envelope is otherwise identical to 2d (`sql: null`, `retries: 0`, plus `narration`).
 `weakest_map` renders as a ranked `bars` card (MAP ACCURACY, descending like every other bars
@@ -437,8 +443,11 @@ card so charts stay visually consistent app-wide), with the map(s) tied for lowe
 tagged a `bad` tone rather than sorted to the top (issue #206, superseding the unshipped part
 of #137/#138). The two paired-rate shapes render as a `rate-comparison` card: two horizontal
 bars (percent + sample-size sub-label) plus a one-line verdict naming the higher-rate side and
-the delta. 100% local Postgres (added v3.36 — these questions previously misrouted to
-evaluation; dedicated viz added v3.59, issue #137).
+the delta. `accuracy_trend` renders as a `tiles` card (one tile per side, an arrow suffix for
+improving/declining/stable, `good`/`bad` tone for improving/declining) — a genuinely computed
+trend that previously reached only the evaluation explanation's LLM prompt, never a
+player-visible answer of its own (issue #214). 100% local Postgres (added v3.36 — these
+questions previously misrouted to evaluation; dedicated viz added v3.59, issue #137).
 
 ### 2g. `source: "out_of_scope"`
 

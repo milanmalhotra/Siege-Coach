@@ -769,6 +769,38 @@ describe('replay_coaching_signal', () => {
     })
   })
 
+  // Issue #214: shot-accuracy trend already flowed into the evaluation LLM prompt but no
+  // agent ever shaped it into rows a UI could render on its own.
+  it('accuracy_trend: emits a tile per side with an arrow and good/bad tone by trend', () => {
+    const cards = structuredCards("is my aim improving?", replayCoaching([
+      { side: 'Attacker', accuracy: 28.4, trend: 'improving', rounds: 20 },
+      { side: 'Defender', accuracy: 35.1, trend: 'declining', rounds: 15 },
+    ]))
+    expect(cards).toHaveLength(1)
+    expect(cards[0]).toMatchObject({
+      kind: 'tiles',
+      title: 'ACCURACY TREND',
+      tiles: [
+        { label: 'ATTACKER', value: '28.4% ↑', tone: 'good' },
+        { label: 'DEFENDER', value: '35.1% ↓', tone: 'bad' },
+      ],
+    })
+  })
+
+  it('accuracy_trend: stable gets a flat arrow and no tone', () => {
+    const cards = structuredCards("is my aim improving?", replayCoaching([
+      { side: 'Attacker', accuracy: 30.0, trend: 'stable', rounds: 20 },
+    ]))
+    expect(cards[0].tiles[0]).toEqual({ label: 'ATTACKER', value: '30% →', tone: undefined })
+  })
+
+  it('accuracy_trend: null trend (too few rounds) omits the arrow entirely', () => {
+    const cards = structuredCards("is my aim improving?", replayCoaching([
+      { side: 'Attacker', accuracy: 30.0, trend: null, rounds: 4 },
+    ]))
+    expect(cards[0].tiles[0]).toEqual({ label: 'ATTACKER', value: '30%', tone: undefined })
+  })
+
   it('equal rates: verdict says "even" and names no winner', () => {
     const cards = structuredCards('gunfight win rate?', replayCoaching([
       {

@@ -21,7 +21,8 @@ from siege_coach_backend.agents.narration import _attach_narration
 
 logger = logging.getLogger(__name__)
 
-COACHING_SIGNAL_STAT_TYPES = {"weakest_map", "first_shooter_win_rate", "positioning_approach"}
+COACHING_SIGNAL_STAT_TYPES = {"weakest_map", "first_shooter_win_rate", "positioning_approach",
+                               "accuracy_trend"}
 
 # resolve_followup() transcript caps (issue #122): follow-ups reference recent turns, so only
 # the last FOLLOWUP_MAX_TURNS Q/A pairs are sent, and each answer (a narration, often several

@@ -492,6 +492,16 @@ function coachingSignalCards(question, result) {
       }))
     return [{ kind: 'bars', title: 'MAP ACCURACY', rows }]
   }
+  if (r.side !== undefined) {
+    // A genuinely computed improving/declining/stable trend that previously reached only
+    // the evaluation LLM prompt, never a player-visible answer of its own (issue #214).
+    // trend: null (too few rounds to say) omits the arrow rather than guessing a direction.
+    const ARROWS = { improving: ' ↑', declining: ' ↓', stable: ' →' }
+    const TONES = { improving: 'good', declining: 'bad' }
+    return [tilesCard('ACCURACY TREND', result.rows.map((s) => tile(
+      s.side.toUpperCase(), `${s.accuracy}%${ARROWS[s.trend] ?? ''}`, TONES[s.trend],
+    )))]
+  }
   if (r.shot_first_win_rate !== undefined) {
     return [rateComparisonCard(
       'GUNFIGHT WIN RATE',

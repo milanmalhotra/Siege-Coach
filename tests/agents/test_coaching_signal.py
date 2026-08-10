@@ -6,7 +6,10 @@ import siege_coach_backend.agents.narration as narration
 
 SIGNALS = {
     "total_rounds": 40,
-    "shot_accuracy": {},
+    "shot_accuracy": {
+        "Attacker": {"average": 28.4, "trend": "improving", "rounds": 20},
+        "Defender": {"average": 35.1, "trend": "stable", "rounds": 20},
+    },
     "weakest_map": {"map": "Kafe Dostoyevsky", "accuracy": 41.2, "rounds": 4},
     "map_accuracy": [
         {"map": "Kafe Dostoyevsky", "accuracy": 41.2, "rounds": 4},
@@ -52,6 +55,39 @@ def test_answer_coaching_signal_weakest_map_no_data_when_map_accuracy_is_empty()
     with patch.object(coaching_signal, "get_coaching_signals", return_value=signals_no_maps):
         result = coaching_signal.answer_coaching_signal(
             "Which map is GreasyJam weakest on?", _classification("weakest_map"))
+
+    assert result["rows"] == []
+    assert result["error"] is not None
+
+
+def test_answer_coaching_signal_accuracy_trend_one_row_per_side_in_canonical_order():
+    with patch.object(coaching_signal, "get_coaching_signals", return_value=SIGNALS):
+        result = coaching_signal.answer_coaching_signal(
+            "Is GreasyJam's aim improving?", _classification("accuracy_trend"))
+
+    assert result["error"] is None
+    assert result["rows"] == [
+        {"side": "Attacker", "accuracy": 28.4, "trend": "improving", "rounds": 20},
+        {"side": "Defender", "accuracy": 35.1, "trend": "stable", "rounds": 20},
+    ]
+
+
+def test_answer_coaching_signal_accuracy_trend_only_present_sides():
+    one_side = {**SIGNALS, "shot_accuracy": {
+        "Defender": {"average": 35.1, "trend": "stable", "rounds": 20},
+    }}
+    with patch.object(coaching_signal, "get_coaching_signals", return_value=one_side):
+        result = coaching_signal.answer_coaching_signal(
+            "Is GreasyJam's aim improving?", _classification("accuracy_trend"))
+
+    assert result["rows"] == [{"side": "Defender", "accuracy": 35.1, "trend": "stable", "rounds": 20}]
+
+
+def test_answer_coaching_signal_accuracy_trend_no_data_when_shot_accuracy_empty():
+    no_accuracy = {**SIGNALS, "shot_accuracy": {}}
+    with patch.object(coaching_signal, "get_coaching_signals", return_value=no_accuracy):
+        result = coaching_signal.answer_coaching_signal(
+            "Is GreasyJam's aim improving?", _classification("accuracy_trend"))
 
     assert result["rows"] == []
     assert result["error"] is not None
@@ -126,3 +162,19 @@ def test_answer_dispatches_coaching_signal_stat_types_to_answer_coaching_signal(
     mock_fn.assert_called_once()
     assert result["source"] == "replay_coaching_signal"
     assert result["narration"] == "Some prose."
+
+
+def test_answer_dispatches_accuracy_trend_to_answer_coaching_signal():
+    # Issue #214: accuracy_trend must route through COACHING_SIGNAL_STAT_TYPES, not evaluation.
+    classification = _classification("accuracy_trend")
+    with patch.object(dispatch, "classify_intent", return_value=classification), \
+         patch.object(dispatch, "answer_coaching_signal",
+                      return_value={"sql": None, "rows": [{"side": "Attacker", "accuracy": 28.4,
+                                                             "trend": "improving", "rounds": 20}],
+                                    "error": None, "retries": 0,
+                                    "source": "replay_coaching_signal"}) as mock_fn, \
+         patch.object(narration, "narrate_rows", return_value="Some prose."):
+        result = dispatch.answer("Is GreasyJam's aim improving?", narrate=True)
+
+    mock_fn.assert_called_once()
+    assert result["source"] == "replay_coaching_signal"
