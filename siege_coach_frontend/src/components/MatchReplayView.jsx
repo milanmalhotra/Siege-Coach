@@ -6,8 +6,6 @@ import ReplayMapViewport from './ReplayMapViewport.jsx'
 import ReplayScoreBar from './ReplayScoreBar.jsx'
 import { toggleHidden } from '../utils/replayToggles.js'
 import { getMapCalibration } from '../utils/mapCalibration.js'
-import ReplayCalibrationPanel from './ReplayCalibrationPanel.jsx'
-import { frameAtElapsed } from '../utils/replayPlayback.js'
 
 export default function MatchReplayView({ matchId, map, roundsCount, focalUsername, onBack }) {
   const [roundNumber, setRoundNumber] = useState(0)
@@ -17,9 +15,6 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
   const [playing, setPlaying] = useState(false)
   const [hiddenPlayers, setHiddenPlayers] = useState(() => new Set())
   const [prevRoundNumber, setPrevRoundNumber] = useState(roundNumber)
-  const [showCalibration, setShowCalibration] = useState(false)
-  const [calibrationOverride, setCalibrationOverride] = useState(() => getMapCalibration(map))
-  const [prevMap, setPrevMap] = useState(map)
   const rafRef = useRef(null)
   const lastTickRef = useRef(null)
 
@@ -29,18 +24,8 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
     setPlaying(false)
   }
 
-  if (map !== prevMap) {
-    setPrevMap(map)
-    setCalibrationOverride(getMapCalibration(map))
-    setShowCalibration(false)
-  }
-
   const round = roundsCache[roundNumber]
-  const calibration = calibrationOverride
-  const focalPlayer = round?.players?.find(
-    (p) => p.username.toLowerCase() === focalUsername?.toLowerCase(),
-  )
-  const focalFrame = focalPlayer ? frameAtElapsed(focalPlayer.frames, elapsed) : null
+  const calibration = getMapCalibration(map)
 
   useEffect(() => {
     if (roundsCache[roundNumber] !== undefined) return
@@ -132,21 +117,6 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
         <>
           <p className="rajdhani replay-legend-hint">Toggle an operator to hide them from the replay</p>
           <PlayerLegend players={round.players} hiddenPlayers={hiddenPlayers} onToggle={togglePlayer} />
-          <button
-            type="button"
-            className="replay-calibration-toggle rajdhani"
-            onClick={() => setShowCalibration((v) => !v)}
-          >
-            {showCalibration ? 'Hide calibration' : 'Calibrate'}
-          </button>
-          {showCalibration && (
-            <ReplayCalibrationPanel
-              calibration={calibrationOverride}
-              focalZ={focalFrame?.z ?? null}
-              onChange={setCalibrationOverride}
-              onReset={() => setCalibrationOverride(getMapCalibration(map))}
-            />
-          )}
           <div className="replay-map-wrapper">
             <ReplayScoreBar teams={round.teams} origin={round.origin} elapsed={elapsed} />
             <ReplayMapViewport
@@ -155,7 +125,6 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
               hiddenPlayers={hiddenPlayers}
               elapsed={elapsed}
               focalUsername={focalUsername}
-              showZLabels={showCalibration}
             />
           </div>
           <ReplayControls

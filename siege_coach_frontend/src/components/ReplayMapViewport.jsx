@@ -40,7 +40,7 @@ export function chevronPoints(cx, cy, direction) {
   ].join(' ')
 }
 
-export default function ReplayMapViewport({ calibration, players, hiddenPlayers, elapsed, focalUsername, showZLabels }) {
+export default function ReplayMapViewport({ calibration, players, hiddenPlayers, elapsed, focalUsername }) {
   const focalPlayer = players.find((p) => p.username.toLowerCase() === focalUsername?.toLowerCase())
   const focalFrame = focalPlayer ? frameAtElapsed(focalPlayer.frames, elapsed) : null
   const floor = selectFloor(calibration.floors, focalFrame?.z)
@@ -126,16 +126,6 @@ export default function ReplayMapViewport({ calibration, players, hiddenPlayers,
                   className={`replay-token-floor-arrow replay-token-floor-arrow-${sideSuffix}`}
                   fill="none"
                 />
-              )}
-              {showZLabels && (
-                <text
-                  x={px}
-                  y={py + TOKEN_RADIUS + 14}
-                  textAnchor="middle"
-                  className="mono replay-token-z-label"
-                >
-                  {frame.z.toFixed(2)}
-                </text>
               )}
             </g>
           )
