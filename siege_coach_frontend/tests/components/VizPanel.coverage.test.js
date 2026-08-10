@@ -5,7 +5,10 @@ import { RENDERERS } from '../../src/components/VizPanel.jsx'
 // (grep-verified against each file's `kind: '...'` literals). Update this list whenever a
 // builder starts emitting a new kind -- this test exists to catch exactly that case landing
 // with no matching VizPanel renderer.
-const PRODUCED_CARD_KINDS = ['tiles', 'rank', 'table', 'bars', 'line', 'feed', 'radar', 'round-tabs', 'rate-comparison', 'match-replay-launch', 'empty', 'compare']
+// 'feed' was removed (issue #205): FeedList was registered here and asserted below since
+// before this test existed, but no builder ever emitted kind: 'feed' -- the round-tabs kill
+// feed is a separate, richer inline renderer in RoundTabs.jsx, not this card kind at all.
+const PRODUCED_CARD_KINDS = ['tiles', 'rank', 'table', 'bars', 'line', 'radar', 'round-tabs', 'rate-comparison', 'match-replay-launch', 'empty', 'compare']
 
 describe('VizPanel RENDERERS coverage', () => {
   it('has a renderer for every card kind the descriptor/fallback/vizspec builders produce', () => {

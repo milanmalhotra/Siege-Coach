@@ -2,7 +2,6 @@ import { useState } from 'react'
 import EChart from './charts/EChart.jsx'
 import TileRow from './charts/TileRow.jsx'
 import RankCard from './charts/RankCard.jsx'
-import FeedList from './charts/FeedList.jsx'
 import DataTable from './charts/DataTable.jsx'
 import RoundTabs from './charts/RoundTabs.jsx'
 import RateComparison from './charts/RateComparison.jsx'
@@ -17,7 +16,6 @@ export const RENDERERS = {
   line: EChart,
   tiles: TileRow,
   rank: RankCard,
-  feed: FeedList,
   table: DataTable,
   'round-tabs': RoundTabs,
   'rate-comparison': RateComparison,
