@@ -1,5 +1,35 @@
 # Changelog
 
+## v3.62 — Chalet as a Second Supported Match-Replay Map
+**vitest full suite green (`npm run test`, 287/287), no regressions. `npm run lint` clean, no
+errors. Pure frontend change (calibration data + one launch-gate array entry); no backend or
+eval surfaces touched.**
+
+Chalet is now the second supported map in the match-replay viewer, alongside Border --
+`MatchReplayLaunch.jsx`'s `SUPPORTED_MAPS` gate now reads `['Border', 'Chalet']`.
+
+Calibration followed the same panel-then-delete process Border's original calibration used:
+`ReplayCalibrationPanel.jsx` (a dev-only overlay, absent from the shipped app) was restored
+from Border's git history, generalized to take any map's calibration rather than being
+Border-specific, and given a new per-player z-position readout next to each token on the map
+to make floor-boundary crossings easier to spot. It was wired in, used for one live human
+calibration session against real Chalet gameplay footage, then deleted again once the values
+were confirmed -- the same commit pattern (`f9514f2`, `81f6c34`, `b36a83f` build and wire the
+panel; `2f51434` applies the confirmed values; `4b3102b` removes the panel).
+
+Confirmed transform, derived from match `0d44f2a9-0eb4-4807-9a59-7e7fa59b69a7` (2026-07-17, 9
+rounds; calibrated 2026-08-10): `rotationDeg: 180, scale: 16, offsetX: 817, offsetY: 401.5,
+mirror: true`, cone `{ mirror: true, offsetDeg: -7 }`. Notably, rotation/scale/mirror/cone all
+matched the Border-seeded starting guess exactly -- only `offsetX`/`offsetY` (map-origin
+dependent, with no reason to inherit Border's) needed live tuning. Three real floors were
+calibrated from observed staircase crossings in the same match: Basement, 1F, and 2F, with
+z-boundaries at -1.85 (Basement/1F) and 1.75 (1F/2F).
+
+Known, intentional gap carried over unchanged: Chalet's 4th blueprint image (roof) has no
+measured z-boundary -- it's a mostly-solid exterior shot, not a real floor plan, the same
+situation as Border's own unused rooftop image. A player who somehow reaches it currently
+still resolves to 2F, the last real floor band.
+
 ## v3.61 — Icon Polish + Scoreboard/Impact-Score Operator Icons (Issue #152 follow-up)
 **vitest full suite green (`npm run test`, 120/120), no regressions. Pure frontend change,
 verified live against the running app via browser automation (Chrome), both themes.**
