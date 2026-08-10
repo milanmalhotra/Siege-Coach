@@ -19,6 +19,9 @@ function radarCard(flat, title) {
       label: prettyLabel(key),
       value: clamp(c.value),
     })),
+    // low_sample already flowed through the score payload but was never rendered -- a
+    // radar off a handful of rounds looked identical to one off hundreds (issue #141).
+    ...(flat.low_sample ? { badge: { text: 'LOW SAMPLE', tone: 'warn' } } : {}),
   }
 }
 

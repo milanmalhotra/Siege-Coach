@@ -216,8 +216,10 @@ of one silently overwriting the other (issue #135).
 best/weakest pick from the roster (roster-wide question), or
 `{"attacker": {...}, "defender": {...}}` (side-split question, either side possibly
 absent). No `rows`, no `narration` — the chat bubble shows `explanation`, the viz panel
-renders one radar card per operator breakdown. Scoring itself is 100% deterministic
-(`domain/impact_score.py`); the LLM only writes `explanation`.
+renders one radar card per operator breakdown, with a "LOW SAMPLE" badge on any side whose
+`low_sample` is true (issue #141) so a score off a handful of rounds doesn't look as
+confident as one off hundreds. Scoring itself is 100% deterministic (`domain/impact_score.py`);
+the LLM only writes `explanation`.
 
 ### 2d. `source: "replay_match_history"` — recent matches from ingested replays
 

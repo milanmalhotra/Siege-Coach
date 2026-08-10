@@ -25,6 +25,27 @@ describe('answerToVizSpec', () => {
       kind: 'radar', title: 'IMPACT SCORE — ACE', total: 72.5 })
     expect(spec.cards[0].axes[0]).toEqual({ label: 'WIN RATE', value: 61.0 })
     expect(spec.cards[0].titleIcon).toMatch(/ace\.svg/)
+    expect(spec.cards[0].badge).toBeUndefined()
+  })
+
+  // Issue #141: low_sample already flows through the score payload but was never rendered
+  // -- a radar off a handful of rounds looked identical to one off hundreds.
+  it('adds a LOW SAMPLE badge to the radar when low_sample is true', () => {
+    const spec = answerToVizSpec('rate my Maverick', {
+      scores: { ...flatScore, low_sample: true }, explanation: 'x', error: null, source: 'live' })
+    expect(spec.cards[0].badge).toEqual({ text: 'LOW SAMPLE', tone: 'warn' })
+  })
+
+  it('badges only the low-sample side of a dual evaluation', () => {
+    const spec = answerToVizSpec('best ops?', {
+      scores: {
+        attacker: { ...flatScore, operator: 'Ace', low_sample: true },
+        defender: { ...flatScore, operator: 'Rook', low_sample: false },
+      },
+      explanation: 'x', error: null, source: 'live' })
+    const radars = spec.cards.filter((c) => c.kind === 'radar')
+    expect(radars[0].badge).toEqual({ text: 'LOW SAMPLE', tone: 'warn' })
+    expect(radars[1].badge).toBeUndefined()
   })
 
   // Issue #212: a diagnosis follow-up ("what's dragging my score down") re-rendered the

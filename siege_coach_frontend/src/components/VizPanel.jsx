@@ -65,6 +65,11 @@ export default function VizPanel({ spec }) {
                 <p className="rajdhani card-title">
                   {card.titleIcon && <img className="card-title-icon" src={card.titleIcon} alt="" />}
                   {card.title}
+                  {card.badge && (
+                    <span className={`card-badge card-badge-${card.badge.tone}`}>
+                      {card.badge.text}
+                    </span>
+                  )}
                 </p>
               )}
               <Renderer card={card} onOpenReplay={setOpenReplay} />
