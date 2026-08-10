@@ -1,5 +1,6 @@
 // src/descriptors.js
 import { rankTierAndIcon, RANKED_3_0_SEASON_ID } from './rankIcons.js'
+import { tierThresholdsInRange } from './rankTiers.js'
 import { operatorIconUrl } from './operatorIcons.js'
 import { weaponIconUrl } from './weaponIcons.js'
 import { fmtNumber, kdRatio, prettyLabel, fmtClock, fmtDaysAgo, fmtDuration } from './vizFormat.js'
@@ -220,7 +221,14 @@ function seasonHistoryCards(question, result) {
   // Two single-series cards, not one dual-axis card -- independently auto-scaled axes on one
   // chart can visually fabricate correlation between series on very different scales (issue #136).
   if (rows.length >= 2 && rp.some((v) => v !== null)) {
-    cards.push({ kind: 'line', title: 'RANK POINTS', x, series: [{ name: 'RP', values: rp }] })
+    // Issue #142: raw RP doesn't say "I crossed into Platinum" -- mark every tier threshold
+    // the plotted range actually spans.
+    const known = rp.filter((v) => v !== null)
+    const tierLines = tierThresholdsInRange(Math.min(...known), Math.max(...known))
+    cards.push({
+      kind: 'line', title: 'RANK POINTS', x, series: [{ name: 'RP', values: rp }],
+      ...(tierLines.length ? { tierLines } : {}),
+    })
   }
   if (rows.length >= 2 && kd.some((v) => v !== null)) {
     cards.push({ kind: 'line', title: 'K/D RATIO', x, series: [{ name: 'K/D', values: kd }] })

@@ -138,6 +138,20 @@ function lineOption(card, palette) {
       symbolSize: 6,
       lineStyle: { color: colors[i % colors.length] },
       itemStyle: { color: colors[i % colors.length] },
+      // Rank-tier crossings (issue #142) -- only ever set on card.tierLines' own series
+      // (RANK POINTS), never K/D, which has no tier notion. symbol: 'none' drops the
+      // default arrowhead decoration; the label sits on the line itself, no legend entry.
+      ...(i === 0 && card.tierLines ? {
+        markLine: {
+          symbol: 'none',
+          lineStyle: { color: palette.textDim, type: 'dashed' },
+          label: { color: palette.textDim, fontFamily: palette.fontMono, fontSize: 10 },
+          data: card.tierLines.map((t) => ({
+            yAxis: t.value, name: t.label,
+            label: { formatter: t.label, position: 'insideEndTop' },
+          })),
+        },
+      } : {}),
     })),
   }
 }

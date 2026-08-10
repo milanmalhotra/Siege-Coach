@@ -12,6 +12,24 @@ export function tierAndDivision(rankPoints) {
   return { tier, sub }
 }
 
+// Every tier's floor RP -- Copper 5 at 1,000 through Champions at 4,500 (issue #142).
+// Ranked 2.0 and 3.0 agree on every threshold below Champions; the Ranked 3.0 change only
+// reshaped Champion's internal divisions, not where it starts (see rankIcons.js).
+const TIER_THRESHOLDS = [...TIERS.map((tier, i) => ({ label: tier, value: 1000 + i * 500 })),
+  { label: 'Champions', value: 4500 }]
+
+// The tier-threshold crossings a plotted RP range [min, max] actually spans, for the
+// season-trend line's markLines -- raw RP alone doesn't tell a player "I crossed into
+// Platinum." Inclusive of a threshold sitting exactly at either edge.
+export function tierThresholdsInRange(min, max) {
+  if (min == null || max == null || min === max) return []
+  const lo = Math.min(min, max)
+  const hi = Math.max(min, max)
+  return TIER_THRESHOLDS
+    .filter((t) => t.value >= lo && t.value <= hi)
+    .map((t) => ({ label: t.label.toUpperCase(), value: t.value }))
+}
+
 export function tierFromRankPoints(rankPoints) {
   // rank_points: 0 is real data's "no rank yet" signal, not a legitimately low rank -- the
   // ladder floor is 1,000 (issue #178).

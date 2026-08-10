@@ -144,4 +144,25 @@ describe('buildOption', () => {
     expect(opt.series.every((s) => s.yAxisIndex === undefined)).toBe(true)
     expect(opt.series.every((s) => s.type === 'line')).toBe(true)
   })
+
+  // Issue #142: tierLines marks RP tier-threshold crossings directly on the line.
+  it('line: renders tierLines as horizontal markLines on the first series only', () => {
+    const opt = buildOption({
+      kind: 'line', title: 'RANK POINTS',
+      x: ['S1', 'S2'], series: [{ name: 'RP', values: [1500, 3600] }],
+      tierLines: [{ label: 'PLATINUM', value: 3000 }],
+    }, palette)
+    expect(opt.series[0].markLine.data).toEqual([
+      { yAxis: 3000, name: 'PLATINUM', label: expect.objectContaining({ formatter: 'PLATINUM' }) },
+    ])
+    expect(opt.series[0].markLine.symbol).toBe('none')
+  })
+
+  it('line: omits markLine entirely when tierLines is absent', () => {
+    const opt = buildOption({
+      kind: 'line', title: 'K/D RATIO',
+      x: ['S1', 'S2'], series: [{ name: 'K/D', values: [1.0, 1.2] }],
+    }, palette)
+    expect(opt.series[0].markLine).toBeUndefined()
+  })
 })

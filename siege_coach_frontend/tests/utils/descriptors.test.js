@@ -265,6 +265,14 @@ describe('live:season_history', () => {
     expect(rp.series).toEqual([{ name: 'RP', values: [1500, 3600] }])
     expect(kd.x).toEqual(['Prep Phase', 'Daybreak'])
     expect(kd.series).toEqual([{ name: 'K/D', values: [1.02, DAYBREAK_KD] }])
+    // Issue #142: RP alone doesn't say "I crossed into Platinum" -- tierLines marks every
+    // tier threshold the plotted 1500-3600 range actually spans. K/D has no such notion.
+    expect(rp.tierLines).toEqual([
+      { label: 'BRONZE', value: 1500 }, { label: 'SILVER', value: 2000 },
+      { label: 'GOLD', value: 2500 }, { label: 'PLATINUM', value: 3000 },
+      { label: 'EMERALD', value: 3500 },
+    ])
+    expect(kd.tierLines).toBeUndefined()
     const table = cards.find((c) => c.kind === 'table')
     expect(table.columns).toEqual(['SEASON NAME', 'PLAYLIST', 'KD RATIO', 'RANK POINTS', 'MATCHES WON', 'MATCHES LOST'])
     // seasonHistoryCards() calls descriptorTable() without iconColumn/iconFor -- the table
@@ -282,6 +290,21 @@ describe('live:season_history', () => {
     // index 0 = Prep Phase (kd_ratio 1.02), index 1 = Daybreak (kd_ratio DAYBREAK_KD -> '1.21')
     expect(table.rows[1][2]).toBe('1.21')
     expect(table.rows[0][2]).toBe('1.02')
+  })
+
+  it('ignores a null rank_points season when computing tierLines range', () => {
+    const withGap = [
+      rows[0],
+      { season: 28, season_name: 'No Rank Data', playlist: 'ranked',
+        matches_played: 5, matches_won: 2, matches_lost: 3, kd_ratio: 1.0, rank_points: null },
+      rows[1],
+    ]
+    const cards = structuredCards('am I improving?', { ...result, rows: withGap })
+    const rp = cards.find((c) => c.kind === 'line' && c.title === 'RANK POINTS')
+    // Same 1500-3600 span as the null-free case -- the null season must not widen or
+    // collapse the range (e.g. by treating null as 0).
+    expect(rp.tierLines[0]).toEqual({ label: 'BRONZE', value: 1500 })
+    expect(rp.tierLines.at(-1)).toEqual({ label: 'EMERALD', value: 3500 })
   })
 })
 
