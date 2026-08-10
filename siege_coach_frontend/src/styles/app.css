@@ -699,6 +699,23 @@
   text-transform: uppercase;
 }
 
+/* Progress-to-next-tier meter (issue #216). Reuses the rate-bar track/fill palette so a
+   ladder-progress meter and a win-rate meter read as the same visual language. */
+.rank-progress {
+  margin-top: 8px;
+}
+
+.rank-progress-track {
+  height: 6px;
+  max-width: 180px;
+}
+
+.rank-progress-label {
+  margin: 4px 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--text-dim);
+}
+
 .rate-comparison {
   display: flex;
   flex-direction: column;

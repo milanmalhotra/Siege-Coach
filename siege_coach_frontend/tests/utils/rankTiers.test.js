@@ -1,6 +1,6 @@
 // src/rankTiers.test.js
 import { describe, it, expect } from 'vitest'
-import { tierFromRankPoints, tierAndDivision, tierThresholdsInRange } from '../../src/utils/rankTiers.js'
+import { tierFromRankPoints, tierAndDivision, tierThresholdsInRange, progressToNextTier } from '../../src/utils/rankTiers.js'
 
 describe('tierFromRankPoints', () => {
   it('maps observed live values like r6data does', () => {
@@ -64,5 +64,35 @@ describe('tierThresholdsInRange', () => {
     expect(tierThresholdsInRange(null, 3000)).toEqual([])
     expect(tierThresholdsInRange(3000, null)).toEqual([])
     expect(tierThresholdsInRange(3000, 3000)).toEqual([])
+  })
+})
+
+// Issue #216: "how far off is Diamond?" should be answerable from the rank card alone.
+describe('progressToNextTier', () => {
+  it('computes percent and RP remaining toward the next tier', () => {
+    expect(progressToNextTier(3041)).toEqual({ nextLabel: 'EMERALD', rpToNext: 459, progressPct: 8 })
+  })
+
+  it('rounds up to 100% just short of the next threshold without claiming arrival', () => {
+    expect(progressToNextTier(4499)).toEqual({ nextLabel: 'CHAMPIONS', rpToNext: 1, progressPct: 100 })
+  })
+
+  it('returns null at and above the Champions floor -- no next tier on this ladder', () => {
+    expect(progressToNextTier(4500)).toBeNull()
+    expect(progressToNextTier(9000)).toBeNull()
+  })
+
+  it('returns null for Unranked (0, null, undefined)', () => {
+    expect(progressToNextTier(0)).toBeNull()
+    expect(progressToNextTier(null)).toBeNull()
+    expect(progressToNextTier(undefined)).toBeNull()
+  })
+
+  it('clamps a below-floor value to 0% progress without a negative bar', () => {
+    expect(progressToNextTier(800)).toEqual({ nextLabel: 'BRONZE', rpToNext: 700, progressPct: 0 })
+  })
+
+  it('reads 0% exactly at a tier floor', () => {
+    expect(progressToNextTier(3000)).toEqual({ nextLabel: 'EMERALD', rpToNext: 500, progressPct: 0 })
   })
 })

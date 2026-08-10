@@ -33,6 +33,25 @@ describe('live:stats', () => {
     expect(ranks[0].iconUrl).toMatch(/ranked_icons_old\/platinum-5\.png/)
     expect(ranks[1].tier).toBe('Copper 3')
   })
+
+  // Issue #216: "how far off is Diamond?" was unanswerable from the card alone even though
+  // every threshold needed to compute it already ships to the browser.
+  it('carries progress-to-next-tier on the rank card', () => {
+    const cards = structuredCards('what is my rank?', live('stats', rows))
+    const ranks = cards.filter((c) => c.kind === 'rank')
+    expect(ranks[0].progress).toEqual({ nextLabel: 'EMERALD', rpToNext: 459, progressPct: 8 })
+    expect(ranks[1].progress).toEqual({ nextLabel: 'BRONZE', rpToNext: 300, progressPct: 40 })
+  })
+
+  it('omits progress for Champions (no next tier) and Unranked (no tier at all)', () => {
+    const edgeRows = [
+      { board: 'ranked', season_id: 42, rank_points: 4650, max_rank_points: 4650, kills: 1, deaths: 1, wins: 1, losses: 1 },
+      { board: 'casual', season_id: 42, rank_points: 0, max_rank_points: 0, kills: 1, deaths: 1, wins: 1, losses: 1 },
+    ]
+    const ranks = structuredCards('rank?', live('stats', edgeRows)).filter((c) => c.kind === 'rank')
+    expect(ranks[0].progress).toBeNull()
+    expect(ranks[1].progress).toBeNull()
+  })
   it('emits a tiles row per board with K/D and W/L tones', () => {
     const cards = structuredCards('rank?', live('stats', rows))
     const tiles = cards.filter((c) => c.kind === 'tiles')

@@ -30,6 +30,28 @@ export function tierThresholdsInRange(min, max) {
     .map((t) => ({ label: t.label.toUpperCase(), value: t.value }))
 }
 
+// Progress toward the next tier (issue #216): "how far off is Diamond?" is unanswerable from
+// a bare RP number even though every threshold needed to compute it already ships to the
+// browser. Returns null for Unranked (0/null/undefined) and for Champions, the ladder's
+// ceiling -- there is no "next tier" to progress toward at or above 4,500.
+export function progressToNextTier(rankPoints) {
+  if (rankPoints === null || rankPoints === undefined || rankPoints === 0) return null
+  if (rankPoints >= 4500) return null
+  let currentIdx = 0
+  for (let i = 0; i < TIER_THRESHOLDS.length; i++) {
+    if (rankPoints >= TIER_THRESHOLDS[i].value) currentIdx = i
+  }
+  const current = TIER_THRESHOLDS[currentIdx]
+  const next = TIER_THRESHOLDS[currentIdx + 1]
+  const span = next.value - current.value
+  const pct = Math.min(100, Math.max(0, Math.round(((rankPoints - current.value) / span) * 100)))
+  return {
+    nextLabel: next.label.toUpperCase(),
+    rpToNext: Math.max(0, next.value - rankPoints),
+    progressPct: pct,
+  }
+}
+
 export function tierFromRankPoints(rankPoints) {
   // rank_points: 0 is real data's "no rank yet" signal, not a legitimately low rank -- the
   // ladder floor is 1,000 (issue #178).

@@ -1,6 +1,6 @@
 // src/descriptors.js
 import { rankTierAndIcon, RANKED_3_0_SEASON_ID } from './rankIcons.js'
-import { tierThresholdsInRange } from './rankTiers.js'
+import { tierThresholdsInRange, progressToNextTier } from './rankTiers.js'
 import { operatorIconUrl } from './operatorIcons.js'
 import { weaponIconUrl } from './weaponIcons.js'
 import { fmtNumber, kdRatio, prettyLabel, fmtClock, fmtDaysAgo, fmtDuration } from './vizFormat.js'
@@ -106,6 +106,9 @@ function statsCards(question, result) {
       // "SEASON MAX", not "MAX" -- max_rank_points is this season's peak, not a lifetime best
       // (issue #153).
       sub: maxTierText ? `SEASON MAX: ${maxTierText} · ${fmtNumber(r.max_rank_points)} RP` : undefined,
+      // The card's own current RP, not season max -- progress is "where am I right now,"
+      // matching `tier`/`points` above (issue #216).
+      progress: progressToNextTier(r.rank_points),
     })
     cards.push(tilesCard(title, [
       r.kills != null && r.deaths != null ? tile('K/D', kdRatio(r.kills, r.deaths).toFixed(2)) : null,
