@@ -117,7 +117,10 @@ export default function RoundTabs({ card }) {
             type="button"
             role="tab"
             aria-selected={i === active}
-            className={`round-tab ${i === active ? 'round-tab-active' : ''}`}
+            aria-label={r.won === true ? `${r.label} — round won`
+              : r.won === false ? `${r.label} — round lost` : r.label}
+            className={`round-tab ${i === active ? 'round-tab-active' : ''} ${
+              r.won === true ? 'round-tab-won' : r.won === false ? 'round-tab-lost' : ''}`}
             onClick={() => setActive(i)}
           >
             {r.label}

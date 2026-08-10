@@ -370,6 +370,9 @@ function matchDetailCards(question, result) {
     columns: SCOREBOARD_COLUMNS,
     rounds: d.rounds.map((r) => ({
       label: `R${(r.round_number ?? 0) + 1}`,
+      // The asked player's own round result (issue #143) -- tones the round tab so the tab
+      // strip doubles as a win/loss strip. null = backend couldn't resolve it, no tone.
+      won: r.round_won ?? null,
       attack: (r.attack ?? []).map(scoreboardRow),
       defense: (r.defense ?? []).map(scoreboardRow),
       attackIcons: (r.attack ?? []).map((p) => operatorIconUrl(p.operator)),

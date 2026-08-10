@@ -405,6 +405,7 @@ const ROUND_TABS_RESULT = {
       },
       {
         round_number: 1,
+        round_won: false,
         attack: [
           { username: 'GreasyJam', operator: 'Ash', kills: 0, deaths: 1, headshot_pct: 0,
             shot_accuracy_pct: 12, shots_fired: 25, shots_hit: 3, primary_weapon: 'R4-C',
@@ -425,6 +426,9 @@ describe('matchDetailCards round-tabs', () => {
     expect(tabs).toBeDefined()
     expect(tabs.wide).toBe(true)
     expect(tabs.rounds.map((r) => r.label)).toEqual(['R1', 'R2'])
+    // Issue #143: each round tab carries the asked player's round result so the tab strip
+    // doubles as a win/loss strip. Round 0's fixture has no round_won -> null, never a guess.
+    expect(tabs.rounds.map((r) => r.won)).toEqual([null, false])
     expect(tabs.rounds[0].attack).toEqual([
       ['GreasyJam', 'Ace', '2/1', '50%', '28.4%', 'R4-C'],
       ['Teammate', 'Thermite', '4/0', '100%', '60%', '556XI'],

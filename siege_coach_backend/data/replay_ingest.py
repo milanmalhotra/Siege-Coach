@@ -345,6 +345,37 @@ def _player_won(match_json: dict, username: str) -> Optional[bool]:
     return my_score > other_score
 
 
+def _round_results(match_json: dict, username: str) -> dict:
+    """Per-round win/loss for `username`'s OWN team, keyed by round index (issue #143), or
+    None for any round it can't honestly resolve -- same never-guess convention as
+    _player_won. A round's winner is the team whose cumulative teams[].score increased vs
+    the previous round (round 0 baselines at 0-0); teams[].won is deliberately not used --
+    it is unreliable, with both teams reporting won=true on some rounds (see _final_score).
+    A real round increments the total score by exactly 1, so anything else (missing scores,
+    a double increment after an unresolvable round) resolves to None."""
+    results = {}
+    prev = [0, 0]
+    for idx, rnd in enumerate(match_json.get("rounds") or []):
+        teams = rnd.get("teams") or []
+        scores = [t.get("score") for t in teams]
+        result = None
+        if len(scores) == 2 and all(isinstance(s, int) for s in scores):
+            deltas = [scores[i] - prev[i] for i in range(2)]
+            winners = [i for i, d in enumerate(deltas) if d > 0]
+            if sum(deltas) == 1 and len(winners) == 1:
+                player = next(
+                    (p for p in (rnd.get("players") or [])
+                     if str(p.get("username") or "").lower() == username.lower()),
+                    None,
+                )
+                team_index = player.get("teamIndex") if player else None
+                if isinstance(team_index, int) and 0 <= team_index < 2:
+                    result = winners[0] == team_index
+            prev = scores
+        results[idx] = result
+    return results
+
+
 def _same_team_predicate(round_json: dict):
     """
     Returns is_teamkill(killer, victim) -> bool for one round (issue #165).
@@ -1628,7 +1659,9 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
             # round_number is the enumerate() index into raw_response["rounds"] (see the
             # ingestion loop above), so events join to rounds by plain list index.
             raw_rounds = (raw_response or {}).get("rounds") or []
+            round_results = _round_results(raw_response or {}, username)
             for round_number, entry in by_round.items():
+                entry["round_won"] = round_results.get(round_number)
                 if 0 <= round_number < len(raw_rounds):
                     entry["kill_feed"] = _build_kill_feed(raw_rounds[round_number])
 

@@ -285,6 +285,10 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
     "rounds": [                          // every captured player, grouped by side
       {
         "round_number": 0,
+        "round_won": true,               // "username"'s own team's result for THIS round
+                                          // (issue #143), derived from cumulative
+                                          // teams[].score deltas (teams[].won is unreliable).
+                                          // null when unresolvable. Tones the round tab strip.
         "attack": [ { "username": "GreasyJam", "operator": "Ace",
                       "kills": 2, "deaths": 1, "shots_fired": 74, "shots_hit": 21,
                       "shot_accuracy_pct": 28.4, "headshots": 1, "headshot_pct": 50.0,

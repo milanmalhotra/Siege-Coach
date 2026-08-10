@@ -848,6 +848,17 @@
   color: var(--accent-contrast);
 }
 
+/* Round result tones (issue #143): a colored underline so the tab strip doubles as a
+   win/loss strip. Inset box-shadow avoids layout shift and survives the active state's
+   accent fill; a result-less round (won: null) gets no underline, never a guess. */
+.round-tab-won {
+  box-shadow: inset 0 -3px 0 var(--good);
+}
+
+.round-tab-lost {
+  box-shadow: inset 0 -3px 0 var(--bad);
+}
+
 .round-side + .round-side {
   margin-top: 16px;
 }

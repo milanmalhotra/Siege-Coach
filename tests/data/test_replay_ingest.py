@@ -1787,6 +1787,45 @@ def _set_raw_response_last_round(conn, match_id, my_score, other_score, team_ind
     conn.commit()
 
 
+def _round(scores, username=None, team_index=0):
+    rnd = {"teams": [{"score": scores[0]}, {"score": scores[1]}]}
+    if username is not None:
+        rnd["players"] = [{"username": username, "teamIndex": team_index}]
+    return rnd
+
+
+def test_round_results_derives_per_round_win_loss_from_score_deltas():
+    # Issue #143: winner = the team whose cumulative score increased vs the previous round.
+    # teams[].won is deliberately not used -- unreliable (see _final_score).
+    match_json = {"rounds": [
+        _round([1, 0], "P1", team_index=0),   # P1's team wins round 0
+        _round([1, 1], "P1", team_index=0),   # P1's team loses round 1
+        _round([2, 1], "p1", team_index=0),   # case-insensitive username match
+    ]}
+    assert replay_ingest._round_results(match_json, "P1") == {0: True, 1: False, 2: True}
+
+
+def test_round_results_unresolvable_rounds_are_none_not_guessed():
+    match_json = {"rounds": [
+        _round([1, 0]),                        # player absent from players[]
+        _round([1, 1], "P1", team_index=5),    # teamIndex out of range
+        _round([None, 2], "P1"),               # missing score
+        _round([3, 3], "P1"),                  # double increment vs prev valid [1,1]: not one winner
+    ]}
+    assert replay_ingest._round_results(match_json, "P1") == {0: None, 1: None, 2: None, 3: None}
+
+
+def test_get_match_detail_rounds_carry_round_won(match_history_fixture):
+    raw = {"rounds": [_round([1, 0], MATCH_HISTORY_USERNAME, team_index=0)]}
+    cur = match_history_fixture.cursor()
+    cur.execute("UPDATE replay_matches SET raw_response = %s WHERE match_id = 'test-mh-3'",
+                (psycopg2.extras.Json(raw),))
+    match_history_fixture.commit()
+    detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME)
+    assert detail["match_id"] == "test-mh-3"
+    assert detail["rounds"][0]["round_won"] is True
+
+
 def test_get_match_history_derives_won_from_stored_raw_response(match_history_fixture):
     # Issue #140: each history row carries the player's own win/loss, derived from the stored
     # raw_response's last round exactly like get_match_detail does -- never from blue/orange
