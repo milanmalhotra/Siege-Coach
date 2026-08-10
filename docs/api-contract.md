@@ -228,12 +228,22 @@ renders one radar card per operator breakdown. Scoring itself is 100% determinis
               "kills": 9, "deaths": 5, "shot_accuracy_pct": 34.2 } ],
   "error": null, "retries": 0,
   "source": "replay_match_history",
-  "narration": "..."                   // or null
+  "narration": "...",                  // or null
+  "history_meta": {                    // success only; absent on error payloads
+    "requested_count": 3,              // the "last N" the question asked for, or null
+    "mode": "ranked",                  // resolved playlist filter, or null
+    "map": null,                       // resolved map filter, or null
+    "date_phrase": null,               // raw date phrase the query filtered on, or null
+    "total_matches": 3                 // rows returned after all filters
+  }
 }
 ```
 
-Viz: summary tiles (matches/kills/deaths/K/D) + a per-match table. 100% local Postgres —
-never touches the r6data API.
+Viz: summary tiles (matches/kills/deaths/K/D) + a per-match table. The tiles aggregate
+exactly the rows the table shows (the 8 most recent when truncated), and `history_meta`
+supplies the scope label ("LAST 8 OF 38 MATCHES · RANKED") so tiles, table, and narration
+can't silently describe three different sets (issue #210). 100% local Postgres — never
+touches the r6data API.
 
 `mode` here is the objective type (Bomb, SecureArea, Hostage), not the playlist. A "last 3
 ranked matches"-style question filters internally on `replay_matches.match_type` (Ranked,

@@ -258,6 +258,47 @@ describe('replay_match_history', () => {
     expect(table.columns).toEqual(['MAP', 'MODE', 'SCORE', 'KILLS', 'DEATHS', 'ACCURACY'])
     expect(table.rows[0]).toEqual(['Border', 'QuickMatchBomb', '3–0', '1', '1', '3.6%'])
   })
+
+  // Issue #210: tiles, table, and their labels must all describe the same set of matches.
+  it('labels an untruncated, unfiltered answer as covering all matches', () => {
+    const cards = structuredCards('how have my matches gone?', result)
+    expect(cards.find((c) => c.kind === 'tiles').title).toBe('ALL 2 MATCHES')
+    expect(cards.find((c) => c.kind === 'table').title).toBe('MATCHES')
+  })
+
+  it('labels tiles with the resolved filter from history_meta', () => {
+    const filtered = {
+      ...result,
+      history_meta: {
+        requested_count: 2, mode: 'ranked', map: null,
+        date_phrase: 'last week', total_matches: 2,
+      },
+    }
+    const tiles = structuredCards('last 2 ranked matches last week?', filtered)
+      .find((c) => c.kind === 'tiles')
+    expect(tiles.title).toBe('LAST 2 MATCHES · RANKED · LAST WEEK')
+  })
+
+  it('scopes tiles to the shown rows and marks truncation on both cards', () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({
+      match_id: `m${i}`, map: 'Border', mode: 'RankedBomb', blue_score: 3, orange_score: 1,
+      kills: 2, deaths: 1, shot_accuracy_pct: 25.0,
+    }))
+    const cards = structuredCards('how have my matches gone?', {
+      source: 'replay_match_history', rows: many, error: null,
+      history_meta: {
+        requested_count: null, mode: null, map: null,
+        date_phrase: null, total_matches: 10,
+      },
+    })
+    const tiles = cards.find((c) => c.kind === 'tiles')
+    expect(tiles.title).toBe('LAST 8 OF 10 MATCHES')
+    expect(tiles.tiles[0]).toEqual({ label: 'MATCHES', value: '8', tone: undefined })
+    expect(tiles.tiles[1]).toEqual({ label: 'KILLS', value: '16', tone: undefined })
+    const table = cards.find((c) => c.kind === 'table')
+    expect(table.title).toBe('MATCHES · SHOWING 8 OF 10')
+    expect(table.rows).toHaveLength(8)
+  })
 })
 
 const ROUND_TABS_RESULT = {

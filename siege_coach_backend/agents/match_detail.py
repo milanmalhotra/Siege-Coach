@@ -163,7 +163,9 @@ def answer_match_detail(question: str, username: str, mode: Optional[str] = None
 def answer_match_history(question: str, classification: dict, now: Optional[datetime] = None) -> dict:
     """
     Returns {"sql": None, "rows": [...], "error": str|None, "retries": 0,
-             "source": "replay_match_history"}.
+             "source": "replay_match_history"} plus, on success, a "history_meta" dict
+    ({"requested_count", "mode", "map", "date_phrase", "total_matches"}) describing the
+    resolved query scope for the frontend's tile labels (issue #210).
     Answers "last N matches" style questions from locally ingested replay data -- 100% local
     Postgres, never calls the external r6data API. Single-player only: if classification
     contains anything other than exactly one username, returns an error rather than guessing
@@ -206,5 +208,10 @@ def answer_match_history(question: str, classification: dict, now: Optional[date
                      f"{_filter_note(mode, map, date_phrase)}.",
         }
 
+    # history_meta tells the frontend which scope was actually queried so its summary
+    # tiles can be labeled honestly (issue #210) -- without it the UI can only guess the
+    # filter from the raw question text.
     return {"sql": None, "rows": rows, "error": None, "retries": 0,
-            "source": "replay_match_history"}
+            "source": "replay_match_history",
+            "history_meta": {"requested_count": n, "mode": mode, "map": map,
+                             "date_phrase": date_phrase, "total_matches": len(rows)}}

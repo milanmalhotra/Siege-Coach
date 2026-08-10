@@ -96,6 +96,29 @@ def test_answer_match_history_dispatches_to_detail_when_match_offset_is_named():
     mock_history.assert_not_called()
 
 
+def test_answer_match_history_attaches_history_meta_with_resolved_filters():
+    # Issue #210: the frontend labels the summary tiles with the scope that was actually
+    # queried; without this meta it can only guess from the raw question.
+    with patch.object(match_detail, "get_match_history", return_value=MATCH_ROWS):
+        result = match_detail.answer_match_history(
+            "How did GreasyJam do in his last 2 ranked matches?",
+            _classification(match_count=2, mode="ranked"))
+
+    assert result["history_meta"] == {
+        "requested_count": 2, "mode": "ranked", "map": None,
+        "date_phrase": None, "total_matches": 2}
+
+
+def test_answer_match_history_history_meta_defaults_when_unfiltered():
+    with patch.object(match_detail, "get_match_history", return_value=MATCH_ROWS):
+        result = match_detail.answer_match_history(
+            "How did GreasyJam do in his last matches?", _classification())
+
+    assert result["history_meta"] == {
+        "requested_count": None, "mode": None, "map": None,
+        "date_phrase": None, "total_matches": 2}
+
+
 def test_answer_match_history_rejects_multiple_usernames():
     with patch.object(match_detail, "get_match_history") as mock_fn:
         result = match_detail.answer_match_history(

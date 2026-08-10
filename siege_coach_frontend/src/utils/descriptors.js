@@ -182,22 +182,43 @@ function seasonHistoryCards(question, result) {
   return cards
 }
 
+const MAX_HISTORY_ROWS = 8
+
+// The scope label for the summary tiles: which matches the numbers actually cover, plus
+// the filters the backend resolved (history_meta, issue #210). Rows arrive most recent
+// first, so a truncated slice is honestly "the last N".
+function historyScopeTitle(meta, shownCount, totalCount) {
+  const parts = []
+  if (shownCount < totalCount) parts.push(`LAST ${shownCount} OF ${totalCount} MATCHES`)
+  else if (meta?.requested_count) parts.push(`LAST ${shownCount} MATCHES`)
+  else parts.push(`ALL ${shownCount} MATCHES`)
+  if (meta?.mode) parts.push(String(meta.mode).toUpperCase())
+  if (meta?.map) parts.push(String(meta.map).toUpperCase())
+  if (meta?.date_phrase) parts.push(String(meta.date_phrase).toUpperCase())
+  return parts.join(' · ')
+}
+
 function matchHistoryCards(question, result) {
   const rows = result.rows.filter((r) => r.map !== undefined)
   if (!rows.length) return [null]
-  const kills = rows.reduce((s, r) => s + (r.kills ?? 0), 0)
-  const deaths = rows.reduce((s, r) => s + (r.deaths ?? 0), 0)
-  const cards = [tilesCard(undefined, [
-    tile('MATCHES', fmtNumber(rows.length)),
+  // Tiles aggregate exactly the rows the table shows -- summing matches the table can't
+  // display gave the card three contradictory scopes at once (issue #210).
+  const shown = rows.slice(0, MAX_HISTORY_ROWS)
+  const kills = shown.reduce((s, r) => s + (r.kills ?? 0), 0)
+  const deaths = shown.reduce((s, r) => s + (r.deaths ?? 0), 0)
+  const cards = [tilesCard(historyScopeTitle(result.history_meta, shown.length, rows.length), [
+    tile('MATCHES', fmtNumber(shown.length)),
     tile('KILLS', fmtNumber(kills)),
     tile('DEATHS', fmtNumber(deaths)),
     tile('K/D', kdRatio(kills, deaths).toFixed(2)),
   ])]
   cards.push({
     kind: 'table',
-    title: 'MATCHES',
+    title: shown.length < rows.length
+      ? `MATCHES · SHOWING ${shown.length} OF ${rows.length}`
+      : 'MATCHES',
     columns: ['MAP', 'MODE', 'SCORE', 'KILLS', 'DEATHS', 'ACCURACY'],
-    rows: rows.slice(0, 8).map((r) => [
+    rows: shown.map((r) => [
       String(r.map ?? '—'),
       String(r.mode ?? '—'),
       `${r.blue_score ?? '—'}–${r.orange_score ?? '—'}`,
