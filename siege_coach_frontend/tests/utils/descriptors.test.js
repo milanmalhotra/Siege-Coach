@@ -784,6 +784,37 @@ describe('replay_coaching_signal', () => {
     })
   })
 
+  // Issue #219: a 15-fight bucket rendered visually identical to a 115-fight bucket, with
+  // the imbalance living only in small sub-labels -- both clear the backend's hard-floor
+  // MIN_ENGAGEMENTS gate (5), so the bug isn't "not enough data to answer," it's "not
+  // enough data to weigh this bucket as equally confident as the other."
+  it('positioning_approach: tags a bucket under 20 engagements as low-sample and softens the verdict', () => {
+    const cards = structuredCards('do I hold angles or swing?', replayCoaching([
+      { holding_win_rate: 53.0, holding_engagements: 15, swinging_win_rate: 51.0, swinging_engagements: 115 },
+    ]))
+    const card = cards[0]
+    expect(card.bars[0]).toMatchObject({ label: 'HELD', lowSample: true })
+    expect(card.bars[1].lowSample).toBeUndefined()
+    expect(card.verdict).toBe(
+      'Holding wins 2 pts more often, across 130 engagements. Small sample on one side -- treat as provisional.')
+  })
+
+  it('does not tag or caveat when both buckets clear the low-sample threshold', () => {
+    const cards = structuredCards('what is my gunfight win rate?', replayCoaching([
+      { shot_first_win_rate: 71.43, shot_first_engagements: 84, not_shot_first_win_rate: 38.2, not_shot_first_engagements: 66 },
+    ]))
+    expect(cards[0].bars.every((b) => b.lowSample === undefined)).toBe(true)
+    expect(cards[0].verdict).not.toContain('provisional')
+  })
+
+  it('caveats an even split too when one bucket is low-sample', () => {
+    const cards = structuredCards('what is my gunfight win rate?', replayCoaching([
+      { shot_first_win_rate: 50.0, shot_first_engagements: 10, not_shot_first_win_rate: 50.0, not_shot_first_engagements: 40 },
+    ]))
+    expect(cards[0].verdict).toBe(
+      'Even split, across 50 engagements. Small sample on one side -- treat as provisional.')
+  })
+
   // Issue #214: shot-accuracy trend already flowed into the evaluation LLM prompt but no
   // agent ever shaped it into rows a UI could render on its own.
   it('accuracy_trend: emits a tile per side with an arrow and good/bad tone by trend', () => {

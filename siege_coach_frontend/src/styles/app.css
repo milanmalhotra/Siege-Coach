@@ -735,6 +735,9 @@
 }
 
 .rate-bar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--font-size-sm);
   letter-spacing: 0.06em;
   color: var(--text-dim);
@@ -766,6 +769,13 @@
 
 .rate-bar-fill-b {
   background: var(--chart-2);
+}
+
+/* A bucket under the display-only low-sample threshold (issue #219) -- visually dimmed on
+   top of its own LOW SAMPLE badge, so a 15-fight bar doesn't read as equally solid as a
+   115-fight one. */
+.rate-bar-fill-low-sample {
+  opacity: 0.5;
 }
 
 .rate-bar-sub {

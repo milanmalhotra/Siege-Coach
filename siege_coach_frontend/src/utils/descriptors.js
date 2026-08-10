@@ -466,20 +466,33 @@ function matchDetailCards(question, result) {
   return cards
 }
 
+// The backend's own MIN_ENGAGEMENTS gate (5) is a hard floor for "any signal at all," not a
+// "confident enough to weigh equally" bar -- a 15-fight bucket clears it easily and still
+// renders visually identical to a 115-fight bucket (issue #219). This is a separate,
+// stricter, display-only threshold, matching the codebase's other "confident enough"
+// sample-size bar (Impact Score's MIN_ROUNDS_PLAYED = 20, issue #141).
+const LOW_SAMPLE_ENGAGEMENT_THRESHOLD = 20
+
 function rateComparisonCard(title, a, b) {
   const total = a.engagements + b.engagements
   const ra = Math.round(a.win_rate)
   const rb = Math.round(b.win_rate)
   const delta = Math.abs(ra - rb)
-  const verdict = delta === 0
+  const aLow = a.engagements < LOW_SAMPLE_ENGAGEMENT_THRESHOLD
+  const bLow = b.engagements < LOW_SAMPLE_ENGAGEMENT_THRESHOLD
+  const caveat = (aLow || bLow) ? ' Small sample on one side -- treat as provisional.' : ''
+  const verdict = (delta === 0
     ? `Even split, across ${total} engagements.`
     : `${a.win_rate >= b.win_rate ? a.verdictLabel : b.verdictLabel} wins ${delta} pt${delta === 1 ? '' : 's'} more often, across ${total} engagements.`
+  ) + caveat
   return {
     kind: 'rate-comparison',
     title,
     bars: [
-      { label: a.label, value: a.win_rate, display: `${ra}%`, sub: `${a.engagements} fights` },
-      { label: b.label, value: b.win_rate, display: `${rb}%`, sub: `${b.engagements} fights` },
+      { label: a.label, value: a.win_rate, display: `${ra}%`, sub: `${a.engagements} fights`,
+        ...(aLow ? { lowSample: true } : {}) },
+      { label: b.label, value: b.win_rate, display: `${rb}%`, sub: `${b.engagements} fights`,
+        ...(bLow ? { lowSample: true } : {}) },
     ],
     verdict,
   }

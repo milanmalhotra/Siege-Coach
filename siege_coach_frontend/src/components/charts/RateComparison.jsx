@@ -4,12 +4,15 @@ export default function RateComparison({ card }) {
       {card.bars.map((bar, i) => (
         <div className="rate-bar-row" key={i}>
           <div className="rate-bar-header">
-            <span className="rate-bar-label">{bar.label}</span>
+            <span className="rate-bar-label">
+              {bar.label}
+              {bar.lowSample && <span className="card-badge card-badge-warn">LOW SAMPLE</span>}
+            </span>
             <span className="rajdhani rate-bar-display">{bar.display}</span>
           </div>
           <div className="rate-bar-track">
             <div
-              className={`rate-bar-fill rate-bar-fill-${i === 0 ? 'a' : 'b'}`}
+              className={`rate-bar-fill rate-bar-fill-${i === 0 ? 'a' : 'b'} ${bar.lowSample ? 'rate-bar-fill-low-sample' : ''}`}
               style={{ width: `${bar.value}%` }}
             />
           </div>
