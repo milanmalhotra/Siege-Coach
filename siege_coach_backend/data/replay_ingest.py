@@ -1125,7 +1125,12 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                                 | None if either bucket has fewer than
                                 MIN_ENGAGEMENTS_FOR_WIN_RATE engagements,
      "weakest_map": {"map": str, "accuracy": float, "rounds": int} | None if no map has at
-                     least MIN_ROUNDS_PER_MAP rounds,
+                     least MIN_ROUNDS_PER_MAP rounds -- kept for narration/backward compat,
+                     always equal to map_accuracy[0] when non-empty,
+     "map_accuracy": [{"map": str, "accuracy": float, "rounds": int}, ...], every map with at
+                      least MIN_ROUNDS_PER_MAP rounds, ascending by accuracy (weakest first) --
+                      [] when none qualify. The frontend's ranked weakest-map bars chart
+                      (issue #206, superseding the unshipped part of #137/#138),
      "positioning_approach": {"holding": {"win_rate": float, "engagements": int},
                                "swinging": {"win_rate": float, "engagements": int}}
                               | None if either bucket has fewer than
@@ -1218,15 +1223,17 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                 GROUP BY rm.map
                 HAVING COUNT(*) >= %s
                 ORDER BY AVG(ror.shot_accuracy_pct) ASC
-                LIMIT 1
                 """,
                 (username, MIN_ROUNDS_PER_MAP),
             )
-            map_row = cur.fetchone()
-            weakest_map = (
-                {"map": map_row[0], "accuracy": round(float(map_row[1]), 2), "rounds": map_row[2]}
-                if map_row else None
-            )
+            # Issue #206: every qualifying map, not just the single worst one -- "Chalet, 10%
+            # accuracy" is unactionable without knowing how much weaker that is than the
+            # player's other maps.
+            map_accuracy = [
+                {"map": row[0], "accuracy": round(float(row[1]), 2), "rounds": row[2]}
+                for row in cur.fetchall()
+            ]
+            weakest_map = map_accuracy[0] if map_accuracy else None
 
             cur.execute(
                 """
@@ -1316,6 +1323,7 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                 "shot_accuracy": shot_accuracy,
                 "first_shooter_win_rate": first_shooter_win_rate,
                 "weakest_map": weakest_map,
+                "map_accuracy": map_accuracy,
                 "positioning_approach": positioning_approach,
             }
         finally:

@@ -672,20 +672,39 @@ describe('matchDetailCards round-tabs', () => {
 describe('replay_coaching_signal', () => {
   const replayCoaching = (rows) => ({ source: 'replay_coaching_signal', rows, error: null })
 
-  it('weakest_map: emits a tiles card', () => {
+  // Issue #206: #138's ranked-all-maps acceptance criterion never shipped -- a lone
+  // "Kafe, 21.4%" tile gave no sense of scale, so a ranked bars card replaces it.
+  it('weakest_map: emits a ranked bars card even for a single qualifying map', () => {
     const cards = structuredCards('what is my weakest map?', replayCoaching([
       { map: 'Kafe Dostoyevsky', accuracy: 21.4, rounds: 18 },
     ]))
     expect(cards).toHaveLength(1)
     expect(cards[0]).toMatchObject({
-      kind: 'tiles',
-      title: 'WEAKEST MAP',
-      tiles: [
-        { label: 'MAP', value: 'Kafe Dostoyevsky', tone: undefined },
-        { label: 'ACCURACY', value: '21.4%', tone: undefined },
-        { label: 'ROUNDS', value: '18', tone: undefined },
-      ],
+      kind: 'bars',
+      title: 'MAP ACCURACY',
+      rows: [{ label: 'Kafe Dostoyevsky', value: 21.4, display: '21.4% (18 rds)', tone: 'bad' }],
     })
+  })
+
+  it('weakest_map: ranks every qualifying map descending, weakest tagged bad', () => {
+    const cards = structuredCards('what is my weakest map?', replayCoaching([
+      { map: 'Kafe', accuracy: 10.0, rounds: 4 },
+      { map: 'Bank', accuracy: 25.0, rounds: 6 },
+      { map: 'Oregon', accuracy: 60.0, rounds: 4 },
+    ]))
+    expect(cards[0].rows).toEqual([
+      { label: 'Oregon', value: 60.0, display: '60% (4 rds)' },
+      { label: 'Bank', value: 25.0, display: '25% (6 rds)' },
+      { label: 'Kafe', value: 10.0, display: '10% (4 rds)', tone: 'bad' },
+    ])
+  })
+
+  it('weakest_map: tags every map tied for the minimum accuracy as bad', () => {
+    const cards = structuredCards('what is my weakest map?', replayCoaching([
+      { map: 'Kafe', accuracy: 10.0, rounds: 4 },
+      { map: 'Bank', accuracy: 10.0, rounds: 6 },
+    ]))
+    expect(cards[0].rows.every((r) => r.tone === 'bad')).toBe(true)
   })
 
   it('first_shooter_win_rate: emits a rate-comparison card with correct verdict', () => {

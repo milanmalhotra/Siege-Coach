@@ -410,12 +410,17 @@ guaranteed stable. `score` is each team's `startingScore` (entering this round),
 
 ### 2f. `source: "replay_coaching_signal"` — weakest map / gunfight / positioning
 
-One row, whose keys depend on `stat_type` (never itself present in the payload — the frontend
-descriptor keys on which fields are present instead):
+Row shape depends on `stat_type` (never itself present in the payload — the frontend
+descriptor keys on which fields are present instead). `weakest_map` returns one row per map
+that meets the minimum-rounds gate, ascending by accuracy (weakest first); the paired-rate
+`stat_type`s return exactly one row:
 
 ```jsonc
-// weakest_map
-{ "rows": [ { "map": "Kafe Dostoyevsky", "accuracy": 21.4, "rounds": 18 } ], ... }
+// weakest_map -- every qualifying map, not just the single worst one (issue #206)
+{ "rows": [
+  { "map": "Kafe Dostoyevsky", "accuracy": 21.4, "rounds": 18 },
+  { "map": "Bank", "accuracy": 55.0, "rounds": 12 }
+], ... }
 // first_shooter_win_rate
 { "rows": [ { "shot_first_win_rate": 71.43, "shot_first_engagements": 84,
               "not_shot_first_win_rate": 38.2, "not_shot_first_engagements": 66 } ], ... }
@@ -427,10 +432,13 @@ descriptor keys on which fields are present instead):
 Win rates are 0-100 scale, not 0-1 fractions.
 
 Envelope is otherwise identical to 2d (`sql: null`, `retries: 0`, plus `narration`).
-`weakest_map` renders as a `tiles` card (MAP / ACCURACY / ROUNDS). The two paired-rate shapes
-render as a `rate-comparison` card: two horizontal bars (percent + sample-size sub-label) plus a
-one-line verdict naming the higher-rate side and the delta. 100% local Postgres (added v3.36 —
-these questions previously misrouted to evaluation; dedicated viz added v3.59, issue #137).
+`weakest_map` renders as a ranked `bars` card (MAP ACCURACY, descending like every other bars
+card so charts stay visually consistent app-wide), with the map(s) tied for lowest accuracy
+tagged a `bad` tone rather than sorted to the top (issue #206, superseding the unshipped part
+of #137/#138). The two paired-rate shapes render as a `rate-comparison` card: two horizontal
+bars (percent + sample-size sub-label) plus a one-line verdict naming the higher-rate side and
+the delta. 100% local Postgres (added v3.36 — these questions previously misrouted to
+evaluation; dedicated viz added v3.59, issue #137).
 
 ### 2g. `source: "out_of_scope"`
 

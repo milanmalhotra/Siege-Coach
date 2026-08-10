@@ -96,7 +96,9 @@ function barsRowsOption(card, palette) {
     yAxis: { type: 'category', data: card.rows.map((r) => r.label), inverse: true, axisLabel },
     series: [{
       type: 'bar',
-      data: card.rows.map((r) => r.value),
+      // A toned row (e.g. the weakest map, issue #206) gets its own itemStyle override;
+      // every other row stays a plain number, matching every bars card without tones.
+      data: card.rows.map((r) => (r.tone ? { value: r.value, itemStyle: { color: palette[r.tone] } } : r.value)),
       itemStyle: { color: palette.accent },
       label: { show: true, position: 'right', color: palette.text,
         formatter: ({ dataIndex }) => card.rows[dataIndex].display },

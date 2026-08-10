@@ -8,6 +8,10 @@ SIGNALS = {
     "total_rounds": 40,
     "shot_accuracy": {},
     "weakest_map": {"map": "Kafe Dostoyevsky", "accuracy": 41.2, "rounds": 4},
+    "map_accuracy": [
+        {"map": "Kafe Dostoyevsky", "accuracy": 41.2, "rounds": 4},
+        {"map": "Bank", "accuracy": 55.0, "rounds": 6},
+    ],
     "first_shooter_win_rate": {
         "first_shooter": {"win_rate": 84.14, "engagements": 145},
         "not_first_shooter": {"win_rate": 20.16, "engagements": 124},
@@ -26,14 +30,31 @@ def _classification(stat_type, usernames=("GreasyJam",)):
 
 
 def test_answer_coaching_signal_weakest_map():
+    # Issue #206: rows carry every qualifying map (map_accuracy), not just the single
+    # worst one -- "Kafe, 41.2%" alone gave no sense of scale against the player's other maps.
     with patch.object(coaching_signal, "get_coaching_signals", return_value=SIGNALS) as mock_fn:
         result = coaching_signal.answer_coaching_signal(
             "Which map is GreasyJam weakest on?", _classification("weakest_map"))
 
     assert result["error"] is None
     assert result["source"] == "replay_coaching_signal"
-    assert result["rows"] == [{"map": "Kafe Dostoyevsky", "accuracy": 41.2, "rounds": 4}]
+    assert result["rows"] == [
+        {"map": "Kafe Dostoyevsky", "accuracy": 41.2, "rounds": 4},
+        {"map": "Bank", "accuracy": 55.0, "rounds": 6},
+    ]
     mock_fn.assert_called_once_with("GreasyJam")
+
+
+def test_answer_coaching_signal_weakest_map_no_data_when_map_accuracy_is_empty():
+    # map_accuracy can be [] (no map meets the per-map minimum) even when other signals are
+    # present -- must be treated as "no data", not an empty rows success.
+    signals_no_maps = {**SIGNALS, "weakest_map": None, "map_accuracy": []}
+    with patch.object(coaching_signal, "get_coaching_signals", return_value=signals_no_maps):
+        result = coaching_signal.answer_coaching_signal(
+            "Which map is GreasyJam weakest on?", _classification("weakest_map"))
+
+    assert result["rows"] == []
+    assert result["error"] is not None
 
 
 def test_answer_coaching_signal_first_shooter_win_rate_flattens_nested_shape():

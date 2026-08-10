@@ -476,11 +476,21 @@ function coachingSignalCards(question, result) {
   const r = result.rows[0]
   if (!r) return [null]
   if (r.map !== undefined) {
-    return [tilesCard('WEAKEST MAP', [
-      tile('MAP', r.map),
-      tile('ACCURACY', r.accuracy != null ? `${r.accuracy}%` : null),
-      tile('ROUNDS', r.rounds != null ? fmtNumber(r.rounds) : null),
-    ])]
+    // Every qualifying map, not just the single worst one (issue #206, superseding the
+    // unshipped part of #137/#138) -- "Kafe, 21.4%" alone gave no sense of scale. Descending
+    // by accuracy, matching every other bars card's convention (highest at top); the
+    // weakest map(s) are tagged 'bad' instead of sorted to the top, so charts stay visually
+    // consistent app-wide.
+    const worst = Math.min(...result.rows.map((m) => m.accuracy))
+    const rows = [...result.rows]
+      .sort((a, b) => b.accuracy - a.accuracy)
+      .map((m) => ({
+        label: m.map,
+        value: m.accuracy,
+        display: `${m.accuracy}% (${m.rounds} rds)`,
+        ...(m.accuracy === worst ? { tone: 'bad' } : {}),
+      }))
+    return [{ kind: 'bars', title: 'MAP ACCURACY', rows }]
   }
   if (r.shot_first_win_rate !== undefined) {
     return [rateComparisonCard(

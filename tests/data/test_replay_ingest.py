@@ -1442,6 +1442,15 @@ def test_get_coaching_signals_full_happy_path_all_signals_present(db_conn):
             "not_first_shooter": {"win_rate": 20.0, "engagements": 5},
         }
         assert result["weakest_map"] == {"map": "Bank", "accuracy": 10.0, "rounds": 3}
+        # Issue #206: #138's ranked-all-maps acceptance criterion never shipped -- weakest_map
+        # stayed the single worst map for narration/backward compat, but the frontend needs
+        # every qualifying map, ascending by accuracy (weakest first), to chart a ranked bars
+        # card instead of one unactionable data point.
+        assert result["map_accuracy"] == [
+            {"map": "Bank", "accuracy": 10.0, "rounds": 3},
+            {"map": "Clubhouse", "accuracy": 30.0, "rounds": 3},
+            {"map": "Oregon", "accuracy": 50.0, "rounds": 4},
+        ]
         # Regression guard: this test's engagements are on r6data-sourced matches (no
         # raw_response positions data) -- they must not contribute to positioning_approach.
         assert result["positioning_approach"] is None
@@ -1497,6 +1506,26 @@ def test_get_coaching_signals_weakest_map_none_when_no_map_meets_minimum_rounds(
         result = replay_ingest.get_coaching_signals("ScatteredUser")
 
         assert result["weakest_map"] is None
+        assert result["map_accuracy"] == []
+    finally:
+        _cleanup_coaching_test_rows(db_conn, match_ids)
+
+
+def test_get_coaching_signals_map_accuracy_ranks_every_qualifying_map(db_conn):
+    match_ids = [f"coach-ranked-maps-{i}" for i in range(10)]
+    # Three maps meeting MIN_ROUNDS_PER_MAP=3 (Kafe worst, Oregon best), and >= the
+    # MIN_COACHING_ROUNDS=10 total-rounds gate for get_coaching_signals() to return at all.
+    maps = ["Kafe", "Kafe", "Kafe", "Bank", "Bank", "Bank", "Oregon", "Oregon", "Oregon", "Oregon"]
+    accuracy = [10.0, 10.0, 10.0, 25.0, 25.0, 25.0, 60.0, 60.0, 60.0, 60.0]
+    try:
+        for i in range(10):
+            _insert_replay_match(db_conn, match_ids[i], f"2026-06-{i + 1:02d}", maps[i])
+            _insert_round_stat(db_conn, match_ids[i], "RankedMapsUser", "Attacker", accuracy[i])
+
+        result = replay_ingest.get_coaching_signals("RankedMapsUser")
+
+        assert [m["map"] for m in result["map_accuracy"]] == ["Kafe", "Bank", "Oregon"]
+        assert result["weakest_map"] == result["map_accuracy"][0]
     finally:
         _cleanup_coaching_test_rows(db_conn, match_ids)
 

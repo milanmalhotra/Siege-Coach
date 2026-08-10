@@ -24,9 +24,11 @@ _NO_DATA_MESSAGES = {
 }
 
 
-def _shape_rows(stat_type: str, signal: dict) -> List[dict]:
+def _shape_rows(stat_type: str, signal) -> List[dict]:
     if stat_type == "weakest_map":
-        return [signal]
+        # signal is already map_accuracy: every qualifying map, ascending by accuracy
+        # (weakest first) -- issue #206, superseding the unshipped part of #137/#138.
+        return signal
     if stat_type == "first_shooter_win_rate":
         return [{
             "shot_first_win_rate": signal["first_shooter"]["win_rate"],
@@ -50,6 +52,10 @@ def answer_coaching_signal(question: str, classification: dict) -> dict:
     single-player only, 100% local Postgres via get_coaching_signals(), never touches the
     external r6data API (mirrors answer_match_history()'s scoping in match_detail.py). Never
     raises -- matches every other live-data function's contract in this codebase.
+
+    "weakest_map"'s rows are get_coaching_signals()'s map_accuracy: every map with enough
+    rounds played, ascending by accuracy (weakest first), not just the single worst one
+    (issue #206) -- one row is unactionable without the player's other maps for scale.
     """
     usernames = classification.get("usernames") or []
     stat_type = classification.get("stat_type")
@@ -61,10 +67,13 @@ def answer_coaching_signal(question: str, classification: dict) -> dict:
         }
 
     username = usernames[0]
+    # weakest_map's user-facing rows come from map_accuracy (the full ranked list, issue
+    # #206) -- weakest_map itself stays a single dict, kept for narration/backward compat.
+    signal_key = "map_accuracy" if stat_type == "weakest_map" else stat_type
     signals = get_coaching_signals(username)
-    signal = signals.get(stat_type) if signals else None
+    signal = signals.get(signal_key) if signals else None
 
-    if signal is None:
+    if not signal:
         return {
             "sql": None, "rows": [], "retries": 0, "source": "replay_coaching_signal",
             "error": _NO_DATA_MESSAGES[stat_type].format(u=username),

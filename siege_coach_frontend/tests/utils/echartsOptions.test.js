@@ -85,6 +85,20 @@ describe('buildOption', () => {
     expect(opt.grid.right).toBe(40)
   })
 
+  // Issue #206: the weakest map(s) get a per-bar 'bad' tone instead of being sorted to the
+  // top -- every other bars card stays highest-value-first, so charts read consistently.
+  it('bars rows-variant: a toned row gets a per-point itemStyle override', () => {
+    const opt = buildOption({
+      kind: 'bars', title: 'MAP ACCURACY',
+      rows: [
+        { label: 'Oregon', value: 60, display: '60%' },
+        { label: 'Kafe', value: 10, display: '10%', tone: 'bad' },
+      ],
+    }, palette)
+    expect(opt.series[0].data[0]).toBe(60)
+    expect(opt.series[0].data[1]).toEqual({ value: 10, itemStyle: { color: palette.bad } })
+  })
+
   it('bars rows-variant: renders icon rich-labels on the y-axis when rows carry icons', () => {
     const opt = buildOption({
       kind: 'bars', title: 'K/D',
