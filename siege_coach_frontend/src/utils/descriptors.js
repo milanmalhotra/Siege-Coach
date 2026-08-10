@@ -225,7 +225,9 @@ function seasonHistoryCards(question, result) {
   const kd = rows.map((r) => r.kd_ratio ?? null)
   // Two single-series cards, not one dual-axis card -- independently auto-scaled axes on one
   // chart can visually fabricate correlation between series on very different scales (issue #136).
-  if (rows.length >= 2 && rp.some((v) => v !== null)) {
+  const hasRpChart = rows.length >= 2 && rp.some((v) => v !== null)
+  const hasKdChart = rows.length >= 2 && kd.some((v) => v !== null)
+  if (hasRpChart) {
     // Issue #142: raw RP doesn't say "I crossed into Platinum" -- mark every tier threshold
     // the plotted range actually spans.
     const known = rp.filter((v) => v !== null)
@@ -235,16 +237,22 @@ function seasonHistoryCards(question, result) {
       ...(tierLines.length ? { tierLines } : {}),
     })
   }
-  if (rows.length >= 2 && kd.some((v) => v !== null)) {
+  if (hasKdChart) {
     cards.push({ kind: 'line', title: 'K/D RATIO', x, series: [{ name: 'K/D', values: kd }] })
   }
   const tableRows = rows.map((r) => ({
     ...r,
     kd_ratio: r.kd_ratio != null ? Math.round(r.kd_ratio * 100) / 100 : r.kd_ratio,
   }))
-  cards.push(descriptorTable(tableRows, [
-    'season_name', 'playlist', 'kd_ratio', 'rank_points', 'matches_won', 'matches_lost',
-  ]))
+  // kd_ratio/rank_points are only dropped from the table when their own line chart actually
+  // rendered above it -- repeating what's already plotted pads the panel and buries the
+  // table's actually-new info (playlist, matches won/lost), but a single-season answer (no
+  // chart, gated on rows.length >= 2) has nowhere else to show those numbers (issue #221).
+  const tableColumns = ['season_name', 'playlist',
+    ...(hasKdChart ? [] : ['kd_ratio']),
+    ...(hasRpChart ? [] : ['rank_points']),
+    'matches_won', 'matches_lost']
+  cards.push(descriptorTable(tableRows, tableColumns))
   return cards
 }
 

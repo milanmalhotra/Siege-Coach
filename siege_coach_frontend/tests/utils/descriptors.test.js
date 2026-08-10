@@ -301,22 +301,22 @@ describe('live:season_history', () => {
       { label: 'EMERALD', value: 3500 },
     ])
     expect(kd.tierLines).toBeUndefined()
+    // Issue #221: kd_ratio/rank_points are dropped from the table when both line charts
+    // render above it -- repeating already-plotted numbers padded the panel.
     const table = cards.find((c) => c.kind === 'table')
-    expect(table.columns).toEqual(['SEASON NAME', 'PLAYLIST', 'KD RATIO', 'RANK POINTS', 'MATCHES WON', 'MATCHES LOST'])
+    expect(table.columns).toEqual(['SEASON NAME', 'PLAYLIST', 'MATCHES WON', 'MATCHES LOST'])
     // seasonHistoryCards() calls descriptorTable() without iconColumn/iconFor -- the table
     // must stay byte-identical to pre-icon behavior, no icon fields at all (issue #152).
     expect(table.iconColumn).toBeUndefined()
     expect(table.icons).toBeUndefined()
   })
 
-  it('rounds kd_ratio to 2 decimals in the table without touching the K/D line series', () => {
-    const cards = structuredCards('am I improving?', result)
-    const kd = cards.find((c) => c.kind === 'line' && c.title === 'K/D RATIO')
-    expect(kd.series[0].values).toEqual([1.02, DAYBREAK_KD])
+  it('keeps kd_ratio/rank_points in the table, rounded, when no chart renders for them (single season, issue #221)', () => {
+    const singleRow = [rows[1]] // Prep Phase only: kd_ratio 1.02, rank_points 1500
+    const cards = structuredCards('am I improving?', { ...result, rows: singleRow })
+    expect(cards.find((c) => c.kind === 'line')).toBeUndefined()
     const table = cards.find((c) => c.kind === 'table')
-    // rows are in the same (sorted-ascending-by-season) order as the line's x axis:
-    // index 0 = Prep Phase (kd_ratio 1.02), index 1 = Daybreak (kd_ratio DAYBREAK_KD -> '1.21')
-    expect(table.rows[1][2]).toBe('1.21')
+    expect(table.columns).toEqual(['SEASON NAME', 'PLAYLIST', 'KD RATIO', 'RANK POINTS', 'MATCHES WON', 'MATCHES LOST'])
     expect(table.rows[0][2]).toBe('1.02')
   })
 
