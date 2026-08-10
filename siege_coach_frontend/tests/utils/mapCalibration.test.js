@@ -11,7 +11,14 @@ describe('getMapCalibration', () => {
   })
 
   it('returns null for an uncalibrated map', () => {
-    expect(getMapCalibration('Chalet')).toBeNull()
+    expect(getMapCalibration('Consulate')).toBeNull()
+  })
+
+  it('returns Chalet\'s placeholder calibration pending live tuning', () => {
+    const calib = getMapCalibration('Chalet')
+    expect(calib).not.toBeNull()
+    expect(calib.floors.map((f) => f.id)).toEqual(['Basement', '1F', '2F'])
+    expect(calib.coneCalibration).toEqual({ mirror: true, offsetDeg: -7 })
   })
 
   it('resolves Border\'s confirmed 1F/2F z-boundary (z>=3.0 is 2F, z<=2.9 is 1F)', () => {

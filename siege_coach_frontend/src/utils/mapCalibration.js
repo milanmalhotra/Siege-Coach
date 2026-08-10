@@ -1,5 +1,8 @@
 import border1F from '../../resources/maps/border/r6-maps-border-blueprint-1.jpg'
 import border2F from '../../resources/maps/border/r6-maps-border-blueprint-2.jpg'
+import chaletBasement from '../../resources/maps/chalet/r6-maps-chalet-blueprint-1.jpg'
+import chalet1F from '../../resources/maps/chalet/r6-maps-chalet-blueprint-2.jpg'
+import chalet2F from '../../resources/maps/chalet/r6-maps-chalet-blueprint-3.jpg'
 
 // Rotation/scale/offset/mirror visually confirmed against real gameplay (2026-08-04) using
 // the in-app calibration panel (ReplayCalibrationPanel.jsx) -- superseding the original
@@ -33,7 +36,28 @@ const BORDER_CALIBRATION = {
   ],
 }
 
-const MAP_CALIBRATIONS = { Border: BORDER_CALIBRATION }
+// PLACEHOLDER pending a live calibration session via the restored ReplayCalibrationPanel
+// (see MatchReplayView.jsx) -- seeded from Border's confirmed transform as a reasonable
+// starting guess for live tuning, not because Chalet's real transform is expected to match
+// it. offsetX/offsetY start at 0 (map-origin dependent, no reason to inherit Border's).
+// Floor z-boundaries are also placeholders; the 4th blueprint image (roof) is a mostly-solid
+// exterior shot, not a real walkable floor plan, so it has no floor entry -- same call Border
+// made for its own unused roof image.
+const CHALET_CALIBRATION = {
+  rotationDeg: 180,
+  scale: 16,
+  offsetX: 0,
+  offsetY: 0,
+  mirror: true,
+  coneCalibration: { mirror: true, offsetDeg: -7 },
+  floors: [
+    { id: 'Basement', image: chaletBasement, minZ: -Infinity, maxZ: 0 },
+    { id: '1F', image: chalet1F, minZ: 0, maxZ: 3.0 },
+    { id: '2F', image: chalet2F, minZ: 3.0, maxZ: Infinity },
+  ],
+}
+
+const MAP_CALIBRATIONS = { Border: BORDER_CALIBRATION, Chalet: CHALET_CALIBRATION }
 
 export function getMapCalibration(mapName) {
   return MAP_CALIBRATIONS[mapName] ?? null
