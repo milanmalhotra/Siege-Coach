@@ -91,7 +91,29 @@ function orderedColumns(rows) {
     .slice(0, MAX_TABLE_COLS)
 }
 
+const MAX_SCALAR_NUMERIC = 3
+
+// A single-row answer IS the number(s): render big stat tiles, not a one-cell
+// "RESULT DATA" table heavier than the answer itself (issue #139). Wide rows
+// (more than 3 numeric fields) stay tabular.
+function scalarTiles(row) {
+  const keys = Object.keys(row).filter(
+    (k) => classifyColumn(k) !== 'denied' && row[k] !== null && row[k] !== undefined,
+  )
+  const numeric = keys.filter((k) => typeof row[k] === 'number')
+  if (!keys.length || numeric.length > MAX_SCALAR_NUMERIC) return null
+  return {
+    kind: 'tiles',
+    tiles: keys.map((k) => ({ label: prettyLabel(k), value: String(row[k]) })),
+  }
+}
+
 export function fallbackCards(rows, question = '') {
+  if (rows.length === 1) {
+    const tiles = scalarTiles(rows[0])
+    if (tiles) return [tiles]
+  }
+
   const cards = []
   const metric = pickBarMetric(rows, question)
 

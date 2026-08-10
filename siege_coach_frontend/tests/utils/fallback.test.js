@@ -66,6 +66,42 @@ describe('fallbackCards', () => {
   })
 })
 
+// Issue #139: a single-number answer was buried in a one-cell "RESULT DATA" table --
+// visually heavier than the answer itself.
+describe('single-row tiles (issue #139)', () => {
+  it('renders a lone scalar as a stat tile, not a table', () => {
+    const cards = fallbackCards([{ total_kills: 4231 }], 'how many kills do I have?')
+    expect(cards).toEqual([
+      { kind: 'tiles', tiles: [{ label: 'TOTAL KILLS', value: '4231' }] },
+    ])
+  })
+
+  it('includes label-ish string fields as tiles alongside the numbers', () => {
+    const cards = fallbackCards([{ map: 'Border', win_rate: 55.2 }], 'best map?')
+    expect(cards).toEqual([
+      { kind: 'tiles', tiles: [
+        { label: 'MAP', value: 'Border' },
+        { label: 'WIN RATE', value: '55.2' },
+      ] },
+    ])
+  })
+
+  it('excludes denied and null fields from the tiles', () => {
+    const cards = fallbackCards([{ match_id: 9, kills: 3, deaths: null }], 'kills?')
+    expect(cards[0].tiles).toEqual([{ label: 'KILLS', value: '3' }])
+  })
+
+  it('keeps the table for a wide single row (more than 3 numeric fields)', () => {
+    const cards = fallbackCards([{ kills: 9, deaths: 7, wins: 3, losses: 2 }], 'record?')
+    expect(cards.map((c) => c.kind)).toEqual(['table'])
+  })
+
+  it('keeps the table when nothing survives the deny/null filters', () => {
+    const cards = fallbackCards([{ season_id: 42, rank: 22 }], 'rank?')
+    expect(cards.map((c) => c.kind)).toEqual(['table'])
+  })
+})
+
 describe('question-aware metric picking (issue #209)', () => {
   const rows = [
     { operator: 'Ash', wins: 120, win_pct: 48 },
