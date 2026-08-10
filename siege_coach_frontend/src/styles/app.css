@@ -1397,3 +1397,11 @@
   padding: 8px;
   width: 100%;
 }
+
+.replay-token-z-label {
+  fill: var(--text);
+  font-size: 0.65rem;
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-width: 3px;
+}

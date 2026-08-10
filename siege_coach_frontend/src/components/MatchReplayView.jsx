@@ -155,6 +155,7 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
               hiddenPlayers={hiddenPlayers}
               elapsed={elapsed}
               focalUsername={focalUsername}
+              showZLabels={showCalibration}
             />
           </div>
           <ReplayControls
