@@ -24,7 +24,7 @@ from siege_coach_proxy.store import Store, next_utc_midnight
 
 logger = logging.getLogger(__name__)
 
-R6DATA_BASE_URL = "https://api.r6data.com/api/stats"
+R6DATA_BASE_URL = os.getenv("R6DATA_BASE_URL", "https://api.r6data.com/api/stats")
 ALLOWED_MODELS = {m.strip() for m in os.getenv("PROXY_ALLOWED_MODELS", "claude-sonnet-4-6").split(",") if m.strip()}
 MAX_TOKENS_CAP = int(os.getenv("PROXY_MAX_TOKENS_CAP", "4096"))
 MIN_APP_VERSION = os.getenv("PROXY_MIN_APP_VERSION", "")
@@ -151,8 +151,8 @@ def ask_model(req: AskModelRequest, entry: dict = Depends(require_code)) -> dict
         kwargs["system"] = req.system
     try:
         response = _get_anthropic().messages.create(**kwargs)
-    except anthropic.APIStatusError as e:
-        logger.warning("anthropic error %s for code %s", e.status_code, entry["label"])
+    except Exception:
+        logger.exception("anthropic call failed for code %s", entry["label"])
         raise _error(502, "upstream_error", "The language model is unavailable right now. Try again shortly.")
 
     usage = getattr(response, "usage", None)
