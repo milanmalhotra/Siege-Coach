@@ -508,6 +508,27 @@ never-raise contract is supposed to prevent. `renderAnswer()` handles it via the
 
 ---
 
+## 2i. The hosted proxy's contract (desktop builds only)
+
+Not part of the backend<->frontend surface: this is what `clients/proxy_client.py` speaks to
+`siege_coach_proxy/` when `PROXY_URL` is set (ADR-0018). Every request carries
+`X-Invite-Code` and `X-App-Version`.
+
+| Endpoint | Body / params | 200 response |
+|---|---|---|
+| `POST /v1/ask-model` | the `ask_model()` kwargs: `model`, `messages`, `max_tokens`, `temperature`, optional `system` (string or cache_control block list) | `{"text": str, "usage": {input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens}}` |
+| `POST /v1/embed` | `{"texts": [str], "input_type": "query"}` | `{"embeddings": [[float, ...]]}` |
+| `GET /v1/r6data` | r6data's query params, forwarded verbatim | `{"status": <r6data HTTP status>, "body": <r6data body text>}` -- the backend re-applies its own r6data status handling to these |
+| `GET /v1/whoami` | none | `{"label", "daily_token_cap", "daily_r6data_cap", "used_today": {tokens, llm_calls, r6data_calls}}` |
+| `GET /v1/health` | none, no code needed | `{"ok": true, "min_app_version": str|null}` |
+
+Rejections are `{"error": {"code", "message", ...}}` with `message` safe to show verbatim:
+`401 invalid_invite_code`, `426 upgrade_required` (+`min_version`), `429 quota_exceeded`
+(+`resets_at`, next UTC midnight) or `429 shared_r6data_budget` (+`resets_at`, next minute),
+`400 model_not_allowed`, `413` prompt or embed too large, `502 upstream_error`. The backend
+remembers 401/426/429 and refuses `answer()` up front with the same message until the reset
+passes (`source: "proxy"`, `error: message`).
+
 ## 3. Conversation state contract
 
 The server keeps **no** conversation state. Each `/api/ask` request carries the full

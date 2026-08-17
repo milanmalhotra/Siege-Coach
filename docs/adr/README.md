@@ -28,3 +28,4 @@ as the change they describe.
 | [0015](0015-match-replay-endpoint-outside-dispatch.md) | Match replay data bypasses the NL dispatch pipeline |
 | [0016](0016-kill-cause-over-loadout-primary.md) | The kill feed reports the parser's per-kill cause, not the loadout primary |
 | [0017](0017-in-process-schema-chunk-similarity.md) | Schema-chunk similarity computed in-process, not by pgvector (partially supersedes 0001) |
+| [0018](0018-hosted-proxy-with-invite-codes.md) | One hosted proxy holds the vendor keys, gated by invite codes |

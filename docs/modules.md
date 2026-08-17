@@ -168,7 +168,18 @@ CenteredPrompt, the chart primitives under `components/charts/`) do what their n
 | `WelcomeCard.jsx` | The setup flow: field validation display, ingest polling (via `pollState.js`), handoff to chat | proceeds to chat on ingest `done` *or* `error` |
 | `VizPanel.jsx` / `ChatColumn.jsx` | Render the viz spec / the message list + input | |
 
-## 4. Supporting directories
+## 4. The hosted proxy (`siege_coach_proxy/`)
+
+The one hosted component of the desktop distribution (ADR-0018). Separate deployable, shares
+no code with the backend beyond conventions.
+
+| Module | Responsibility | Key entry points |
+|---|---|---|
+| `app.py` | FastAPI service: `X-Invite-Code` auth, `X-App-Version` gate (426), per-code daily token and r6data caps (429 with `resets_at`), the shared r6data minute/hour/day budget, model whitelist, and the three passthroughs `POST /v1/ask-model`, `POST /v1/embed`, `GET /v1/r6data` plus `GET /v1/health` and `GET /v1/whoami` | route handlers |
+| `store.py` | SQLite: `invite_codes`, per-code per-day `usage`, `r6data_buckets` | `Store.create_code()`, `revoke_code()`, `usage_today()`, `add_usage()`, `try_reserve_r6data()` |
+| `admin.py` | CLI: `new-code`, `list`, `revoke`, `usage` | `python -m siege_coach_proxy.admin` |
+
+## 5. Supporting directories
 
 - **`db/`** — `schema.sql` (idempotent, re-runnable in full — the project's "migration
   framework", see ADR-0008) and `load.py` (CSV → Postgres loader for the encyclopedia +
