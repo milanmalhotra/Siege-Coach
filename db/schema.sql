@@ -226,7 +226,7 @@ CREATE TABLE IF NOT EXISTS live_stats_cache (
 );
 
 -- Tracks r6data API calls used against the free tier's three rate-limit tiers
--- (40/minute, 400/hour, 2500/day -- confirmed from the API's own X-RateLimit-* response
+-- (40/minute, 200/hour, 400/day -- confirmed from the API's own X-RateLimit-* response
 -- headers, not assumed). One row per (tier, time-bucket key), e.g.
 -- ('minute', '2026-07-02T01:16'), ('hour', '2026-07-02T01'), ('day', '2026-07-02').
 CREATE TABLE IF NOT EXISTS live_api_usage (

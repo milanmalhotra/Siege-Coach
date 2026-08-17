@@ -1,5 +1,40 @@
 # Changelog
 
+## v3.64 — r6data v1 Removed, Client Migrated to the arenyze v2 API
+**pytest full suite green (988 passed, 1 skipped). Live smoke 48/48 (100%) with `--live`
+canaries against the real v2 API. Issue #247.**
+
+Every call to `https://api.r6data.com/api/stats` started returning `410 Endpoint removed`
+("The v1 stats endpoint has been removed. Please migrate to the v2 endpoints"). Discovered on
+2026-08-17 during an unrelated end-to-end smoke test; until then the live path had been
+silently serving 24h-stale `live_stats_cache` rows with a "showing last cached result"
+warning, and `/api/setup` gamertag validation was failing for everyone.
+
+The 410 body itself maps each v1 `type` to a v2 path on `https://public-api.arenyze.com`.
+Verified with the existing key: `/r6/api/v2/profile` returns one response whose `stats`,
+`account`, `banned`, `seasons` and `history` sub-objects are byte-for-byte the same shapes as
+the old `stats`, `accountInfo`, `isBanned`, `seasonsStats` and `seasonalStats` bodies, and
+`/r6/api/v2/operators` carries the old `operatorStats` body under `operators`. So the
+migration is contained in `clients/r6data_client.py`: each fetch function calls the right
+path and returns its sub-object, and `live_stats.normalize_live_rows()`, the 24h cache, rank
+enrichment and every agent are untouched. The frozen v1 fixtures in `eval/live_fixtures/`
+remain valid raw payloads for the same reason and were not re-captured.
+
+Two behavioral differences on v2, both handled:
+- Not-found is a clean `404 PLAYER_NOT_FOUND` rather than a `500` with the marker buried in
+  the body. `_request` maps 404 to `PlayerNotFoundError` explicitly; the old body heuristic
+  is kept so a v1-era body would still degrade the same way.
+- Upstream congestion surfaces as `503 STATS_UPSTREAM_THROTTLED` with a `retryAfter` (seen
+  once at 18s during the first `--live` run, which is the one canary that failed before this
+  was added). `_request` retries exactly once after `min(retryAfter, 5s)`; a chat request
+  never hangs on it and the retry is a second real call against quota, which is why it is
+  not a loop.
+
+**The free tier is much smaller now.** v2's own `X-RateLimit-*-Limit` headers say
+40/minute, 200/hour, 400/day (v1 was 40/400/2500). `live_budget.py`'s defaults, `.env.example`
+and the docs are updated to match; the 24h cache and the rank-enrichment sweep cap
+(`RANK_ENRICHMENT_MAX_CALLS_PER_SWEEP=10`) matter more than they used to.
+
 ## v3.63 — Kill Feed Shows What Actually Caused Each Kill
 **pytest full suite green (976 passed, 1 skipped). vitest full suite green (299/299).
 `npm run lint` clean. Live smoke 46/46 (100%). Issue #228.**

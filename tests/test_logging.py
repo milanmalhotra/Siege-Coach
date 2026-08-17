@@ -212,7 +212,7 @@ def test_request_logs_exception_on_network_error(caplog, monkeypatch):
 
     with caplog.at_level(logging.ERROR):
         with pytest.raises(live_client.R6DataAPIError):
-            live_client._request({"type": "accountInfo"})
+            live_client._request(live_client.PROFILE_PATH, {"nameOnPlatform": "x", "platformType": "uplay"})
 
     assert any("_request" in r.message for r in caplog.records)
     assert any(r.levelno == logging.ERROR for r in caplog.records)
