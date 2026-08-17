@@ -26,3 +26,4 @@ as the change they describe.
 | [0013](0013-rebuild-and-swap-for-bulk-normalization.md) | Rebuild-and-swap for bulk normalization, behind a name-preserving view |
 | [0014](0014-rank-at-match-time-via-seasonal-history.md) | Rank-at-match-time via r6data's seasonalStats history, resolved post-ingestion |
 | [0015](0015-match-replay-endpoint-outside-dispatch.md) | Match replay data bypasses the NL dispatch pipeline |
+| [0016](0016-kill-cause-over-loadout-primary.md) | The kill feed reports the parser's per-kill cause, not the loadout primary |

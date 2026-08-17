@@ -1459,8 +1459,8 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str],
 
 # matchFeedback event type name -> the kill_feed "type" we expose. Anything not listed here is
 # skipped. Verified against every ingested match's raw_response: Kill (785 events),
-# DefuserPlantComplete (22), DefuserDisableComplete (2), Death (4). Gadget kills slot in here as
-# one more entry once r6-rec-parser dissects them (issue #60).
+# DefuserPlantComplete (22), DefuserDisableComplete (2), Death (4). A gadget kill is not a
+# separate event type -- it is a Kill whose cause names a gadget (see _resolve_kill_cause).
 KILL_FEED_EVENT_TYPES = {
     "Kill": "kill",
     "DefuserPlantComplete": "plant",
@@ -1489,20 +1489,25 @@ def _kill_feed_text(event_type: str, event: dict) -> Optional[str]:
     return None
 
 
-def _resolve_kill_weapon(event: dict, killer_loadout: dict) -> Optional[str]:
-    """The weapon to show for a kill-feed line. rec-parser's matchFeedback Kill events carry
-    no per-kill weapon field (verified against the real fixture) -- only each player's
-    round-long loadout is known, so this always resolves to the killer's primary weapon today.
-    Kept as its own function as the seam for a future r6-rec-parser enhancement that exposes
-    the actual weapon fired for a given kill (e.g. event.get("weapon")), which would be
-    checked here first, falling back to primaryWeapon when absent."""
-    return killer_loadout.get("primaryWeapon")
+def _resolve_kill_cause(event: dict, killer_loadout: dict) -> Tuple[Optional[str], bool]:
+    """What to show for a kill-feed line: (cause_name, confirmed).
+
+    recparser's per-kill `cause` names the weapon, gadget, ability or melee behind the kill, and
+    is independent of loadouts -- so a named cause also covers killers whose loadout never
+    decoded. Ids absent from recparser.cause_names resolve to None, and fall back to the primary
+    weapon: the modal cause, but a guess, which callers must not present as fact.
+    """
+    name = ((event.get("cause") or {}).get("name") or "").strip()
+    if name:
+        return name, True
+    return killer_loadout.get("primaryWeapon"), False
 
 
 def _build_kill_feed(round_data: dict) -> list:
     """One round's kill feed: [{"type", "text", "time_in_seconds", "actor_operator"}, ...],
-    plus, for "kill"-type entries only, {"killer", "target", "killer_operator",
-    "killer_weapon", "target_operator"} resolved from this round's loadouts[] by username.
+    plus, for "kill"-type entries only, {"killer", "target", "killer_operator", "kill_cause",
+    "kill_cause_confirmed", "target_operator"}. Operators resolve from this round's loadouts[]
+    by username; the cause comes from the Kill event itself (see _resolve_kill_cause).
     "actor_operator" is the acting player's operator (the killer for a kill, the planter/
     defuser for those events, the player who died for a death) on every entry, kill included
     -- a plain duplicate of killer_operator there, kept universal so the frontend has one
@@ -1540,7 +1545,8 @@ def _build_kill_feed(round_data: dict) -> list:
             entry["killer"] = killer
             entry["target"] = target
             entry["killer_operator"] = (killer_loadout.get("operator") or {}).get("name")
-            entry["killer_weapon"] = _resolve_kill_weapon(event, killer_loadout)
+            entry["kill_cause"], entry["kill_cause_confirmed"] = _resolve_kill_cause(
+                event, killer_loadout)
             entry["target_operator"] = (target_loadout.get("operator") or {}).get("name")
         feed.append(entry)
     feed.sort(key=lambda e: e["time_in_seconds"] or 0.0, reverse=True)

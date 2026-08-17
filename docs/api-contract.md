@@ -329,7 +329,8 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
           { "type": "kill",   "text": "GreasyJam killed Xquiset",   "time_in_seconds": 81.0,
             "actor_operator": "Ash",
             "killer": "GreasyJam", "target": "Xquiset",
-            "killer_operator": "Ash", "killer_weapon": "R4-C", "target_operator": "Rook" },
+            "killer_operator": "Ash", "kill_cause": "R4-C", "kill_cause_confirmed": true,
+            "target_operator": "Rook" },
           { "type": "plant",  "text": "GreasyJam planted the bomb", "time_in_seconds": 63.0,
             "actor_operator": "Ash" },
           { "type": "defuse", "text": "MeanBarrel defused the bomb","time_in_seconds": 20.0,
@@ -337,13 +338,22 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
           // every entry gets "actor_operator" -- the acting player's operator (the killer for
           // a kill, the planter/defuser for those events, the player who died for a death),
           // resolved from this round's loadouts[] by username. "kill"-type entries ALSO get
-          // killer/target/*_operator/killer_weapon (actor_operator duplicates killer_operator
-          // there -- kept universal so the frontend has one field name regardless of event
-          // type). killer_weapon is always the killer's PRIMARY weapon (loadout-level data
-          // only -- no per-kill weapon field exists in the parsed replay data yet). Any
-          // resolved field can be null when the username has no loadout entry (e.g. a bot, a
-          // round rec-parser didn't capture the player's loadout for, or a match ingested
-          // before this field existed).
+          // killer/target/*_operator and kill_cause/kill_cause_confirmed (actor_operator
+          // duplicates killer_operator there -- kept universal so the frontend has one field
+          // name regardless of event type). Any operator field can be null when the username
+          // has no loadout entry (e.g. a bot, or a round rec-parser didn't capture the
+          // player's loadout for).
+          //
+          // kill_cause is what caused the kill: a primary OR secondary weapon, a gadget, a
+          // unique ability, or "MELEE". It comes from r6-rec-parser's per-kill `cause` (v0.2.7+)
+          // and so is independent of loadouts.
+          //
+          // kill_cause_confirmed says whether that is a fact or an inference. The parser
+          // extracts a cause id for every kill but can only name about two thirds of them; for
+          // the rest kill_cause falls back to the killer's PRIMARY weapon and this flag is
+          // false. Consumers must not present an unconfirmed cause as fact -- the chat UI dims
+          // the icon and appends "(weapon not confirmed)" to its label. kill_cause is null only
+          // when neither a named cause nor a loadout primary exists, and the flag is then false.
         ]
       }
     ]

@@ -1,5 +1,64 @@
 # Changelog
 
+## v3.63 — Kill Feed Shows What Actually Caused Each Kill
+**pytest full suite green (976 passed, 1 skipped). vitest full suite green (299/299).
+`npm run lint` clean. Live smoke 46/46 (100%). Issue #228.**
+
+The match-detail kill feed showed the killer's loadout `primaryWeapon` on every line, because
+no per-kill weapon existed when the feed was built -- `_resolve_kill_weapon()` returned the
+primary and documented itself as the seam for a parser that knew better. r6-rec-parser v0.2.7
+added `cause: {name, id}` to every Kill event, so the seam is now closed.
+
+Measured over all 49 local replay folders (1069 kills) before the change: 529 lines (49.5%)
+were correct, 110 (10.3%) showed the wrong gun because the kill was a secondary-weapon kill,
+43 (4.0%) rendered no icon because the killer's loadout never decoded, and 22 (2.1%) showed a
+gun for a gadget, ability or melee kill. So 175 lines, 16.4% of the feed, were wrong or blank.
+After the change 94.8% of kills render a correct icon; the residual 5.2% is 56 kills with
+neither a named cause nor a loadout, which correctly render nothing.
+
+`killer_weapon` is replaced by `kill_cause` + `kill_cause_confirmed` in the match-detail
+payload. The rename is deliberate: the value is now `NITRO CELL` or `MELEE` often enough that
+the old name would be a lie.
+
+**The honest-degradation part.** recparser extracts a cause id for all 1069 kills but can only
+name 704 of them (65.9%) -- 59 distinct ids have no entry in its `cause_names.py` and resolve
+to `null` rather than a guess. Those fall back to the killer's primary weapon with
+`kill_cause_confirmed = false`, and the UI dims the icon and appends "(weapon not confirmed)"
+to its label. Showing nothing was considered and rejected: it would have stripped the icon
+from a third of the feed. The accepted cost is that a third of icons are now explicitly
+inferred, and they become correct only when the upstream name table grows. ADR-0016 records
+the reasoning.
+
+**Icons.** All 31 gun cause-names already resolved against the 113 vendored weapon SVGs, so no
+weapon art was needed. Gadgets had none. New `db/load_operator_gadgets.py` scrapes both the
+`Gadget` and `Unique Ability` categories from all ~80 ubisoft.com operator pages into one
+name-keyed `siege_coach_frontend/resources/gadgets/` (90 files, 403 KB), backed by a new
+`operator_gadgets` table. Both categories share one directory because the parser draws no
+gadget/ability distinction and 55 of its 95 gadget names are ability items. `MELEE` has no
+ubisoft.com source, so `resources/misc/melee.svg` is hand-authored to match the weapon SVGs'
+`viewBox`/`currentColor` conventions.
+
+Frontend resolution is a new `causeIcons.js`: weapons, then gadgets, then melee. The order is
+licensed by a test asserting the two sets are disjoint (113 and 90 basenames, zero overlap),
+not by assumption. Two verified aliases cover names recparser and ubisoft.com spell
+differently: `GU MINE` -> `gu` (Lesion) and `QUILL GRENADE` -> `razorbloomshell` (Thorn).
+
+Three bugs were caught and fixed during the work, all in the new loader:
+- `normalize_key` stripped accented letters instead of decomposing them, so `KÓNA STATION`
+  was saved as `knastation.png` while the frontend looks up `konastation` -- two icons that
+  could never resolve. It now mirrors `iconNames.js` exactly, pinned by a test that reads the
+  JS source.
+- An operator missing from the `operators` catalog (Noor) skipped its icon downloads entirely,
+  even though icons are keyed by item and not operator. Only the DB insert needs the id now.
+- ubisoft.com serves every icon on a fixed 290x100 canvas, so `mask-size: contain` in the
+  feed's 22x22 box fit the canvas rather than the artwork -- the Nitro Cell rendered about 2px
+  wide. `download_icon` now crops to the alpha bounding box plus a 4px margin.
+
+No backfill was needed: `plan_ingestion()` already re-ingests any folder whose stored
+`parser_version` differs from the current one. One match remains on 0.2.6 because its `.rec`
+has rotated out of the MatchReplay directory; it keeps null causes and falls back like any
+unnamed one.
+
 ## v3.62 — Chalet as a Second Supported Match-Replay Map
 **vitest full suite green (`npm run test`, 287/287), no regressions. `npm run lint` clean, no
 errors. Pure frontend change (calibration data + one launch-gate array entry); no backend or

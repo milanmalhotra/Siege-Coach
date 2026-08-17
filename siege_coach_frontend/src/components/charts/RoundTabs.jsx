@@ -46,7 +46,8 @@ function KillFeedEntry({ e }) {
       <KillLine
         killer={e.killer} target={e.target}
         killerOperatorIcon={e.killerOperatorIcon} killerOperatorLabel={e.killerOperatorLabel}
-        weaponIcon={e.weaponIcon} weaponLabel={e.weaponLabel} weaponIconColor="var(--accent)"
+        causeIcon={e.causeIcon} causeLabel={e.causeLabel} causeIconColor="var(--accent)"
+        causeConfirmed={e.causeConfirmed}
         targetOperatorIcon={e.targetOperatorIcon} targetOperatorLabel={e.targetOperatorLabel}
       />
     </li>

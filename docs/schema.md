@@ -21,12 +21,25 @@ with a published Unique Ability section. The three `Recruit` rows and Y9S2's `Se
 than carrying one signature ability. `icon_filename` names a file downloaded alongside it into
 `siege_coach_frontend/resources/abilities/`.
 
+`operator_gadgets` is scraped from the same pages by `db/load_operator_gadgets.py`, and covers
+both the `Gadget` and `Unique Ability` loadout categories — several rows per operator, so its
+key is `(operator_id, gadget_name)`. It overlaps `operator_abilities` deliberately rather than
+replacing it: `operator_abilities` answers "what is THIS operator's ability" and keys its icons
+by operator, while `operator_gadgets` backs the match-detail kill feed, which starts from an
+item name with no operator attached (r6-rec-parser's per-kill `cause`) and so needs icons keyed
+by item. Ability items are included for that reason — the parser draws no gadget/ability
+distinction. `icon_filename` is shared by every operator carrying the same item and lands in
+`siege_coach_frontend/resources/gadgets/` (90 files); it is the item name with non-alphanumerics
+stripped after NFD accent decomposition, matching `src/utils/iconNames.js` so the frontend
+resolves a cause name to a file with no lookup table.
+
 ```mermaid
 erDiagram
     operators ||--o{ operator_weapons : has
     weapons ||--o{ operator_weapons : has
     operators ||--o{ round_performance_data : "played as"
     operators ||--o| operator_abilities : has
+    operators ||--o{ operator_gadgets : carries
     maps ||--o{ round_performance_data : "played on"
     rank_tiers ||--o{ round_performance_data : "ranked at"
     rank_tiers ||--o{ ranks : "divided into"
@@ -73,6 +86,14 @@ erDiagram
         int operator_id PK "also FK to operators"
         text ability_name
         text icon_filename "basename under resources/abilities/"
+        text source_url "the ubisoft.com page scraped"
+        timestamptz scraped_at
+    }
+
+    operator_gadgets {
+        int operator_id PK "composite PK with gadget_name, also FK to operators"
+        text gadget_name PK "composite PK with operator_id"
+        text icon_filename "basename under resources/gadgets/, shared across operators"
         text source_url "the ubisoft.com page scraped"
         timestamptz scraped_at
     }

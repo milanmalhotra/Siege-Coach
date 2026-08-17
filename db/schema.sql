@@ -506,3 +506,27 @@ CREATE TABLE IF NOT EXISTS operator_abilities (
     source_url      TEXT,
     scraped_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Every Gadget and Unique Ability item each operator carries, scraped from the same public
+-- ubisoft.com pages by db/load_operator_gadgets.py. Several rows per operator, so the key is
+-- (operator_id, gadget_name) rather than operator_id alone.
+--
+-- This overlaps operator_abilities on purpose and does not replace it. operator_abilities
+-- answers "what is THIS operator's ability" and keys its icons by operator; this table backs
+-- the kill feed, which starts from an item name with no operator attached (r6-rec-parser's
+-- kill `cause`) and so needs icons keyed by item. Unique-ability items are included here for
+-- exactly that reason -- the parser makes no gadget/ability distinction, and 55 of its 95
+-- gadget names are ability items.
+--
+-- icon_filename is shared by every operator carrying the same item (Barbed Wire, Bulletproof
+-- Camera and friends recur across dozens), and is the item name with non-alphanumerics
+-- stripped, matching src/utils/iconNames.js so the frontend resolves a cause name to a file
+-- with no lookup table.
+CREATE TABLE IF NOT EXISTS operator_gadgets (
+    operator_id     INTEGER NOT NULL REFERENCES operators(id) ON DELETE CASCADE,
+    gadget_name     TEXT NOT NULL,
+    icon_filename   TEXT,
+    source_url      TEXT,
+    scraped_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (operator_id, gadget_name)
+);
