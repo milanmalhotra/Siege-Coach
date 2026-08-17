@@ -47,6 +47,7 @@ flowchart TD
     subgraph L5 ["External clients (single doors)"]
         ANTH["clients/anthropic_client.py"]
         R6D["clients/r6data_client.py"]
+        PRX["clients/proxy_client.py"]
         RECP["clients/rec_parser_client.py"]
     end
     subgraph L6 ["Pure logic / config"]
@@ -123,6 +124,7 @@ into `{"error": ...}` or empty rows (see ADR-0005).
 | Module | One job | Key functions | Called by |
 |---|---|---|---|
 | `anthropic_client.py` | The only module that talks to the Anthropic API; SDK retry/backoff config lives here | `ask_model()` | every LLM call site (see architecture.md §5) |
+| `proxy_client.py` | HTTP transport to the hosted Siege Coach proxy (holds the vendor keys behind invite codes). Active only when `PROXY_URL` is set; `anthropic_client`, `schema_context`'s query embed and `r6data_client` each branch to it. Maps 401/429/426 to user-facing `ProxyInviteError`/`ProxyQuotaError`/`ProxyUpgradeError` and remembers a hard rejection so `answer()` refuses up front | `enabled()`, `post()`, `get()`, `blocked_reason()` | the three vendor seams, `dispatch.answer()` |
 | `r6data_client.py` | Raw HTTP transport to r6data v2 (`public-api.arenyze.com`) — no caching, no budget knowledge; every call here spends real quota. One `/r6/api/v2/profile` call carries the `stats`/`account`/`banned`/`seasons`/`history` sub-objects (shape-identical to the old per-type v1 bodies, so each fetch function returns just its sub-object); `/r6/api/v2/operators` carries operator stats. One bounded retry on a `503 STATS_UPSTREAM_THROTTLED` | fetch functions per stat endpoint | `data/live_stats.py` only |
 | `rec_parser_client.py` | The only module that imports the sibling r6-rec-parser; lazily imported so the app runs without it installed | `parse_match_local()` | `data/replay_ingest.py` only |
 

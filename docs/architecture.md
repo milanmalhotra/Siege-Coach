@@ -205,6 +205,12 @@ validating the model's output before trusting it. Everything numeric is determin
 | `narrate_rows()` | `agents/narration.py` | 1–3 sentences of coach prose over already-fetched rows | Additive and best-effort: empty/overlong output, a number that doesn't trace back to the shown rows/question/row-counts within 0–2dp rounding (issue #121), or any exception → `None`, consumers fall back to raw rows |
 | `run_explanation_model()` | `agents/narration.py` | Richer prose for evaluation + match-detail answers | Never raises; output leaking excluded metric names (KOST etc.) is discarded |
 
+**Proxy mode.** When `PROXY_URL` is set (the desktop build), none of these call sites talk
+to Anthropic directly: `ask_model()`, the Voyage query embed in `schema_context.py`, and
+`r6data_client._request()` post to `clients/proxy_client.py`, which forwards to the hosted
+Siege Coach proxy with the user's invite code. Same kwargs, same return shapes, so nothing
+above this line changes. Dev and eval leave `PROXY_URL` unset.
+
 Deterministic by design (no LLM involvement, ever): Impact Score scoring
 (`domain/impact_score.py`), coaching signals and match history/detail retrieval
 (`data/replay_ingest.py`), the live-API cache and rate-limit budget

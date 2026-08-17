@@ -10,6 +10,7 @@ import os
 import voyageai
 from dotenv import load_dotenv
 
+from siege_coach_backend.clients import proxy_client
 from siege_coach_backend.data.connection import get_conn
 from siege_coach_backend.data.schema_chunks import CHUNKS
 
@@ -53,6 +54,14 @@ def _get_voyage():
 # this comment used to claim. Re-measure retrieval ranks when touching CHUNKS, don't assume.
 # Issue #17's retrieval eval (eval/retrieval_cases.json) now catches an eviction directly
 # instead of via mysterious downstream SQL failures.
+def _embed_query(question: str) -> list:
+    if proxy_client.enabled():
+        body = proxy_client.post("/v1/embed", {"texts": [question], "input_type": "query"})
+        return body["embeddings"][0]
+    result = _get_voyage().embed([question], model="voyage-3", input_type="query")
+    return result.embeddings[0]
+
+
 def _cosine(a: list, b: list) -> float:
     dot = sum(x * y for x, y in zip(a, b))
     na = math.sqrt(sum(x * x for x in a))
@@ -69,9 +78,7 @@ def _retrieve(question: str, top_k: int) -> list:
     so the DB needs no vector extension. No error handling -- callers decide whether a
     failure should raise (retrieve_chunk_ids, for eval use) or fall back
     (get_schema_context, for the production SQL-generation path)."""
-    client = _get_voyage()
-    result = client.embed([question], model="voyage-3", input_type="query")
-    q_vec = result.embeddings[0]
+    q_vec = _embed_query(question)
 
     conn = get_conn()
     try:

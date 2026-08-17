@@ -5,6 +5,7 @@ import logging
 from typing import Dict, List, Optional
 
 from siege_coach_backend.clients.anthropic_client import ask_model
+from siege_coach_backend.clients import proxy_client
 from siege_coach_backend.router import classify_intent
 from siege_coach_backend.data.schema_context import get_schema_context
 from siege_coach_backend.agents.sql import (
@@ -102,6 +103,13 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
     timing) right before returning.
     """
     start = time.monotonic()
+
+    # A remembered proxy rejection (bad invite code, cap reached, app too old) would only
+    # produce three more failing calls; refuse up front with the same message instead.
+    blocked = proxy_client.blocked_reason()
+    if blocked:
+        return {"sql": None, "rows": [], "retries": 0, "source": "proxy", "error": blocked}
+
     classification = classify_intent(question)
     classify_ms = round((time.monotonic() - start) * 1000)
 

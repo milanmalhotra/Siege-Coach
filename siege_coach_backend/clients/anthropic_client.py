@@ -20,6 +20,8 @@ from typing import Optional
 import anthropic
 from dotenv import load_dotenv
 
+from siege_coach_backend.clients import proxy_client
+
 load_dotenv()
 
 DEFAULT_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-6")
@@ -63,14 +65,17 @@ def reset_usage() -> None:
                        cache_creation_input_tokens=0, cache_read_input_tokens=0)
 
 
-def _record_usage(response) -> None:
-    usage = getattr(response, "usage", None)
+def _record_usage(usage) -> None:
+    """usage is the SDK's usage object, or the plain dict the proxy returns."""
+    def field(name):
+        if isinstance(usage, dict):
+            return usage.get(name, 0) or 0
+        return getattr(usage, name, 0) or 0
     with _usage_lock:
         _usage["calls"] += 1
-        _usage["input_tokens"] += getattr(usage, "input_tokens", 0) or 0
-        _usage["output_tokens"] += getattr(usage, "output_tokens", 0) or 0
-        _usage["cache_creation_input_tokens"] += getattr(usage, "cache_creation_input_tokens", 0) or 0
-        _usage["cache_read_input_tokens"] += getattr(usage, "cache_read_input_tokens", 0) or 0
+        for name in ("input_tokens", "output_tokens",
+                     "cache_creation_input_tokens", "cache_read_input_tokens"):
+            _usage[name] += field(name)
 
 
 def ask_model(prompt: str, system: Optional[str] = None, model: Optional[str] = None,
@@ -92,6 +97,10 @@ def ask_model(prompt: str, system: Optional[str] = None, model: Optional[str] = 
                                   "cache_control": {"type": "ephemeral"}}]
         else:
             kwargs["system"] = system
+    if proxy_client.enabled():
+        body = proxy_client.post("/v1/ask-model", kwargs)
+        _record_usage(body.get("usage") or {})
+        return body["text"]
     response = _get_client().messages.create(**kwargs)
-    _record_usage(response)
+    _record_usage(getattr(response, "usage", None))
     return response.content[0].text

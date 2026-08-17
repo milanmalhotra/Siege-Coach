@@ -2,6 +2,7 @@
 sub-objects, /operators carries the sixth. Each fetch function must hit the right path with
 the right params and return only its sub-object, so downstream parsers see v1-identical
 shapes."""
+import json
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -13,7 +14,7 @@ def _resp(status, body):
     r = MagicMock()
     r.status_code = status
     r.json.return_value = body
-    r.text = str(body)
+    r.text = json.dumps(body)
     return r
 
 
