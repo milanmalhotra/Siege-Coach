@@ -49,7 +49,7 @@ user question
   -> resolve_followup()   (rewrites conversational follow-ups into standalone questions)
   -> classify_intent()    -> one of three intents:
 
-     "historical"    -> RAG-retrieved schema chunks (pgvector) -> Claude generates SQL
+     "historical"    -> RAG-retrieved schema chunks (Voyage embeddings) -> Claude generates SQL
                          -> Postgres executes -> retry loop on failure
 
      "live_player"    -> stat_type dispatches to:
@@ -87,7 +87,7 @@ an empty result or an `{"error": ...}` dict.
 | Thing | Choice |
 |-------|--------|
 | Language | Python (backend), JS/React (frontend) |
-| Database | PostgreSQL (+ pgvector for schema-chunk retrieval) |
+| Database | PostgreSQL (schema-chunk embeddings stored as float arrays, ranked in-process) |
 | LLM | Claude via the Anthropic API |
 | Backend server | FastAPI (`siege_coach_backend/server.py`) |
 | Frontend | React + Vite chat UI (`siege_coach_frontend/`) |

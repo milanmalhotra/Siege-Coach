@@ -32,7 +32,7 @@ flowchart LR
     DISP["dispatch.answer()<br/>(the orchestrator)"]
     INGEST["replay_ingest<br/>(background thread)"]
 
-    PG[("Postgres<br/>(incl. pgvector)")]
+    PG[("Postgres<br/>(incl. schema_embeddings)")]
     ANTH["Anthropic API<br/>(via ask_model, the single door)"]
     R6D["r6data API<br/>(live player stats)"]
     REC["r6-rec-parser<br/>(local .rec replay files)"]
@@ -107,7 +107,7 @@ flowchart TD
 
     Q --> RF --> CI
 
-    CI -->|historical| SQLGEN["get_schema_context()<br/>RAG-retrieved schema chunks (pgvector)"]
+    CI -->|historical| SQLGEN["get_schema_context()<br/>RAG-retrieved schema chunks (in-process cosine)"]
     SQLGEN --> ASKSQL["ask_model() generates SQL  [LLM]"]
     ASKSQL --> RUNQ["run_query() against Postgres<br/>retry loop: on error, build_retry_prompt()<br/>and regenerate, up to max_retries"]
 
@@ -172,7 +172,7 @@ sequenceDiagram
     S->>D: answer(resolved_question, default_username=gamertag)
     D->>M: classify_intent(question)
     M-->>D: {"intent": "historical", ...}
-    D->>PG: get_schema_context(question) — pgvector similarity search
+    D->>PG: get_schema_context(question) — load schema_embeddings, cosine in-process
     PG-->>D: relevant schema chunks
     D->>M: schema chunks + question (SQL system prompt)
     M-->>D: generated SQL

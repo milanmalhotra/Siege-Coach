@@ -131,7 +131,7 @@ into `{"error": ...}` or empty rows (see ADR-0005).
 | Module | One job | Key functions | Called by |
 |---|---|---|---|
 | `connection.py` | Single source of truth for DB connections; `get_agent_conn()` is the locked-down one for LLM SQL (SELECT-only role, 15s timeout, read-only transaction) | `get_conn()`, `get_agent_conn()` | everything that touches Postgres |
-| `schema_context.py` | RAG retrieval of schema chunks for the SQL prompt (Voyage embeddings + pgvector); falls back to `STATIC_SCHEMA_FALLBACK` (derived from `schema_chunks.CHUNKS`) when retrieval fails or returns nothing | `get_schema_context()` | `dispatch.py` |
+| `schema_context.py` | RAG retrieval of schema chunks for the SQL prompt (Voyage embeddings, cosine ranked in-process, ADR-0017); falls back to `STATIC_SCHEMA_FALLBACK` (derived from `schema_chunks.CHUNKS`) when retrieval fails or returns nothing | `get_schema_context()` | `dispatch.py` |
 | `schema_chunks.py` | The schema-description chunk texts — one source of truth for both the embedded RAG chunks (`scripts/embed_schema.py`) and the static fallback, so the two can't drift (issue #124) | `CHUNKS` | `schema_context.py`, `scripts/embed_schema.py` |
 | `live_stats.py` | Orchestrates a live lookup: cache → budget → API call → cache update → normalize into flat rows. The only module that decides whether a real API call happens | `get_live_stats()` | `agents/live.py`, `agents/evaluation_flow.py`, `server.py` (gamertag validation), `data/rank_enrichment.py` |
 | `live_budget.py` | r6data rate-limit ledger (40/min, 200/hr, 400/day — confirmed from the v2 API's response headers); refuses calls near a cap | atomic reserve/release functions | `data/live_stats.py` |

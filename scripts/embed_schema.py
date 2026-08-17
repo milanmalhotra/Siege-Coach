@@ -38,7 +38,7 @@ def main():
             id SERIAL PRIMARY KEY,
             chunk_id TEXT UNIQUE NOT NULL,
             content TEXT NOT NULL,
-            embedding vector({dim})
+            embedding DOUBLE PRECISION[]
         )
     """)
 
@@ -56,7 +56,7 @@ def main():
                 embedding = EXCLUDED.embedding
         """,
         rows,
-        template="(%s, %s, %s::vector)",
+        template="(%s, %s, %s::double precision[])",
     )
 
     conn.commit()
