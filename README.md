@@ -78,6 +78,7 @@ an empty result or an `{"error": ...}` dict.
 - [`docs/api-contract.md`](docs/api-contract.md) — each endpoint and every answer-payload variant the frontend switches on
 - [`docs/modules.md`](docs/modules.md) — backend layering diagram and per-module responsibilities
 - [`docs/schema.md`](docs/schema.md) — database ER diagrams
+- [`docs/proxy-deploy.md`](docs/proxy-deploy.md) — runbook for the hosted proxy on Fly.io (deploy, invite codes, key rotation)
 - [`docs/adr/`](docs/adr/README.md) — architecture decision records for the ten decisions that shaped the codebase
 
 ---
