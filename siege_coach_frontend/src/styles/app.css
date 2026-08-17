@@ -956,17 +956,26 @@
 }
 
 .kill-line-op-icon,
-.kill-line-weapon-icon {
+.kill-line-cause-icon {
   width: 22px;
   height: 22px;
   flex-shrink: 0;
 }
 
+/* An unconfirmed cause is the killer's primary weapon shown in place of a cause recparser
+   could not name, so it must not read as equal to a known one. Dimming is the whole signal for
+   a sighted user at a glance; the "(weapon not confirmed)" suffix in the title/aria-label is
+   what carries it to everyone else, and is set in descriptors.js. */
+.kill-line-cause-icon-unconfirmed {
+  opacity: 0.45;
+}
+
 /* Vendored weapon SVGs use fill="currentColor", which only resolves through page CSS when
    the SVG is inlined -- loaded via <img src> it renders black regardless of theme. A mask
-   lets a caller tint the icon (KillLine's weaponIconColor prop) without needing a second,
-   pre-colored copy of every weapon file. */
-.kill-line-weapon-icon-tinted {
+   lets a caller tint the icon (KillLine's causeIconColor prop) without needing a second,
+   pre-colored copy of every file, and makes the PNG gadget icons tint identically to the SVG
+   weapon ones so a feed mixing both reads as one set. */
+.kill-line-cause-icon-tinted {
   -webkit-mask-size: contain;
   mask-size: contain;
   -webkit-mask-repeat: no-repeat;

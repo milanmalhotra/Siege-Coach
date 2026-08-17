@@ -2,7 +2,7 @@
 import { rankTierAndIcon, RANKED_3_0_SEASON_ID } from './rankIcons.js'
 import { tierThresholdsInRange, progressToNextTier } from './rankTiers.js'
 import { operatorIconUrl } from './operatorIcons.js'
-import { weaponIconUrl } from './weaponIcons.js'
+import { causeIconUrl } from './causeIcons.js'
 import { fmtNumber, kdRatio, prettyLabel, fmtClock, fmtDaysAgo, fmtDuration, fmtCell } from './vizFormat.js'
 
 // Helper: build a tile, or null when the row lacks the field (nulls are filtered out
@@ -518,8 +518,14 @@ function matchDetailCards(question, result) {
           target: e.target,
           killerOperatorIcon: operatorIconUrl(e.killer_operator),
           killerOperatorLabel: e.killer_operator,
-          weaponIcon: weaponIconUrl(e.killer_weapon),
-          weaponLabel: e.killer_weapon,
+          causeIcon: causeIconUrl(e.kill_cause),
+          // An unconfirmed cause is the killer's primary weapon standing in for a cause id
+          // recparser has no name for, so the label has to say so -- the icon alone would
+          // present a guess as fact. See _resolve_kill_cause in replay_ingest.py.
+          causeLabel: e.kill_cause == null
+            ? null
+            : (e.kill_cause_confirmed ? e.kill_cause : `${e.kill_cause} (weapon not confirmed)`),
+          causeConfirmed: e.kill_cause_confirmed !== false,
           targetOperatorIcon: operatorIconUrl(e.target_operator),
           targetOperatorLabel: e.target_operator,
         } : {}),

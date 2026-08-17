@@ -18,10 +18,13 @@ export function normalizeIconName(name) {
   return s.normalize('NFD').replace(COMBINING_MARKS, '').toLowerCase().replace(/[^a-z0-9]/g, '')
 }
 
+// Strips whatever extension the file has, not just .svg -- the gadget set scraped from
+// ubisoft.com is PNG while the weapon and operator sets are SVG, and both have to key on the
+// bare basename for normalizeIconName to match against.
 export function globToBasenameMap(glob) {
   const map = {}
   for (const [path, url] of Object.entries(glob)) {
-    map[path.split('/').pop().replace(/\.svg$/, '')] = url
+    map[path.split('/').pop().replace(/\.[^.]+$/, '')] = url
   }
   return map
 }

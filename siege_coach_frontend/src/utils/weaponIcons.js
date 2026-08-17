@@ -14,3 +14,7 @@ export function weaponIconUrl(weaponName) {
   if (!weaponName) return null
   return ICONS[normalizeIconName(weaponName)] ?? null
 }
+
+// Exported so causeIcons.js can assert its two icon sets are disjoint, which is what makes its
+// weapons-before-gadgets lookup order safe rather than arbitrary. Not for general use.
+export const __weaponIcons = ICONS

@@ -2370,7 +2370,8 @@ def test_get_match_detail_kill_feed_covers_all_four_event_types_in_clock_order(
         {"type": "kill", "text": "GreasyJam killed Xquiset", "time_in_seconds": 81.0,
          "actor_operator": None,
          "killer": "GreasyJam", "target": "Xquiset",
-         "killer_operator": None, "killer_weapon": None, "target_operator": None},
+         "killer_operator": None, "kill_cause": None,
+         "kill_cause_confirmed": False, "target_operator": None},
         {"type": "plant", "text": "GreasyJam planted the bomb", "time_in_seconds": 63.0, "actor_operator": None},
         {"type": "defuse", "text": "MeanBarrel defused the bomb", "time_in_seconds": 20.0, "actor_operator": None},
     ]
@@ -2408,7 +2409,8 @@ def test_get_match_detail_returns_full_shape(match_detail_fixture):
         {"type": "kill", "text": "DetailTestUser killed Bot1", "time_in_seconds": 10.0,
          "actor_operator": None,
          "killer": "DetailTestUser", "target": "Bot1",
-         "killer_operator": None, "killer_weapon": None, "target_operator": None},
+         "killer_operator": None, "kill_cause": None,
+         "kill_cause_confirmed": False, "target_operator": None},
     ]
 
 
@@ -2580,7 +2582,8 @@ def test_get_match_detail_skips_kill_events_missing_username_or_target(db_conn):
             {"type": "kill", "text": "GoodUser killed Bot1", "time_in_seconds": 5.0,
              "actor_operator": None,
              "killer": "GoodUser", "target": "Bot1",
-             "killer_operator": None, "killer_weapon": None, "target_operator": None},
+             "killer_operator": None, "kill_cause": None,
+             "kill_cause_confirmed": False, "target_operator": None},
         ]
     finally:
         cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
@@ -2642,11 +2645,13 @@ def test_get_match_detail_kill_feed_for_rec_parser_sourced_match(db_conn):
             {"type": "kill", "text": "BallCradler killed Xquiset", "time_in_seconds": 152.0,
              "actor_operator": None,
              "killer": "BallCradler", "target": "Xquiset",
-             "killer_operator": None, "killer_weapon": None, "target_operator": None},
+             "killer_operator": None, "kill_cause": None,
+             "kill_cause_confirmed": False, "target_operator": None},
             {"type": "kill", "text": "GreasyJam killed wiseIdea", "time_in_seconds": 134.0,
              "actor_operator": None,
              "killer": "GreasyJam", "target": "wiseIdea",
-             "killer_operator": None, "killer_weapon": None, "target_operator": None},
+             "killer_operator": None, "kill_cause": None,
+             "kill_cause_confirmed": False, "target_operator": None},
         ]
     finally:
         cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
@@ -2654,10 +2659,12 @@ def test_get_match_detail_kill_feed_for_rec_parser_sourced_match(db_conn):
         db_conn.commit()
 
 
-def test_get_match_detail_kill_feed_resolves_operator_and_weapon_from_loadouts(db_conn):
-    # Regression guard for the operator/weapon icon feature: killer_operator, killer_weapon,
-    # and target_operator must resolve from this round's loadouts[] by username, and fold to
+def test_get_match_detail_kill_feed_resolves_operator_and_cause(db_conn):
+    # Regression guard for the operator/weapon icon feature: killer_operator and
+    # target_operator must resolve from this round's loadouts[] by username, and fold to
     # None (not raise) when a username -- e.g. a bot -- has no loadout entry.
+    # The third kill carries a v0.2.7 `cause` naming a gadget, which must win over the
+    # loadout primary; the first two predate the field and fall back to it unconfirmed.
     match_id = "test-md-killicons"
     cur = db_conn.cursor()
     cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
@@ -2676,6 +2683,10 @@ def test_get_match_detail_kill_feed_resolves_operator_and_weapon_from_loadouts(d
                     {"type": {"name": "Kill", "id": 0}, "username": "BallCradler",
                      "target": "GhostBot", "headshot": False, "time": "1:00",
                      "timeInSeconds": 60.0},
+                    {"type": {"name": "Kill", "id": 0}, "username": "Xquiset",
+                     "target": "BallCradler", "headshot": False, "time": "0:30",
+                     "timeInSeconds": 30.0,
+                     "cause": {"name": "NITRO CELL", "id": 133651070294}},
                 ],
                 "loadouts": [
                     {"username": "BallCradler", "operator": {"name": "Ash", "id": 1},
@@ -2709,11 +2720,18 @@ def test_get_match_detail_kill_feed_resolves_operator_and_weapon_from_loadouts(d
             {"type": "kill", "text": "BallCradler killed Xquiset", "time_in_seconds": 152.0,
              "actor_operator": "Ash",
              "killer": "BallCradler", "target": "Xquiset",
-             "killer_operator": "Ash", "killer_weapon": "R4-C", "target_operator": "Rook"},
+             "killer_operator": "Ash", "kill_cause": "R4-C", "kill_cause_confirmed": False,
+             "target_operator": "Rook"},
             {"type": "kill", "text": "BallCradler killed GhostBot", "time_in_seconds": 60.0,
              "actor_operator": "Ash",
              "killer": "BallCradler", "target": "GhostBot",
-             "killer_operator": "Ash", "killer_weapon": "R4-C", "target_operator": None},
+             "killer_operator": "Ash", "kill_cause": "R4-C", "kill_cause_confirmed": False,
+             "target_operator": None},
+            {"type": "kill", "text": "Xquiset killed BallCradler", "time_in_seconds": 30.0,
+             "actor_operator": "Rook",
+             "killer": "Xquiset", "target": "BallCradler",
+             "killer_operator": "Rook", "kill_cause": "NITRO CELL",
+             "kill_cause_confirmed": True, "target_operator": "Ash"},
         ]
     finally:
         cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
@@ -3127,3 +3145,53 @@ def test_backfill_replay_map_is_rerunnable_noop(db_conn):
         assert second["unchanged"] == 1
     finally:
         _cleanup_rederive_rows(db_conn, [BACKFILL_MAP_CODE_ID])
+
+
+# ---------------------------------------------------------------------------
+# Kill cause resolution
+# ---------------------------------------------------------------------------
+# recparser names about two thirds of cause ids; the rest carry an id with no name and must
+# degrade to the loadout primary, flagged unconfirmed.
+
+def test_resolve_kill_cause_prefers_the_parser_cause_over_the_loadout_primary():
+    event = {"cause": {"name": "SMG-11", "id": 1366019400}}
+    loadout = {"primaryWeapon": "M590A1", "secondaryWeapon": "SMG-11"}
+    assert replay_ingest._resolve_kill_cause(event, loadout) == ("SMG-11", True)
+
+
+def test_resolve_kill_cause_returns_non_weapon_causes_verbatim():
+    # The whole point of the change: a gadget/ability/melee kill must not report a gun.
+    for name in ("NITRO CELL", "ENTRY DENIAL DEVICE", "QUILL GRENADE", "MELEE"):
+        event = {"cause": {"name": name, "id": 1}}
+        loadout = {"primaryWeapon": "R4-C", "secondaryWeapon": "M45 MEUSOC"}
+        assert replay_ingest._resolve_kill_cause(event, loadout) == (name, True)
+
+
+def test_resolve_kill_cause_falls_back_to_primary_when_the_id_has_no_name():
+    # 59 distinct cause ids have no entry in recparser's cause_names.py and resolve to None
+    # there. Falling back keeps the feed populated, but never claims to be confirmed.
+    event = {"cause": {"name": None, "id": 372271879863}}
+    loadout = {"primaryWeapon": "R4-C", "secondaryWeapon": "M45 MEUSOC"}
+    assert replay_ingest._resolve_kill_cause(event, loadout) == ("R4-C", False)
+
+
+def test_resolve_kill_cause_falls_back_when_the_event_predates_the_cause_field():
+    # Matches ingested under parser <= 0.2.6 have no "cause" key at all. Those stay readable
+    # rather than losing their icon -- all 38 already-ingested matches were in this state.
+    event = {"headshot": True}
+    loadout = {"primaryWeapon": "MP5", "secondaryWeapon": "P9"}
+    assert replay_ingest._resolve_kill_cause(event, loadout) == ("MP5", False)
+
+
+def test_resolve_kill_cause_survives_a_killer_with_no_loadout():
+    # 4.0% of local kills have a named cause but no loadout for the killer. Before this change
+    # those rendered no icon at all; the cause is independent of loadouts, so they now resolve.
+    assert replay_ingest._resolve_kill_cause({"cause": {"name": "AK-12", "id": 2}}, {}) \
+        == ("AK-12", True)
+    # Neither source available: unknown, never guessed.
+    assert replay_ingest._resolve_kill_cause({}, {}) == (None, False)
+
+
+def test_resolve_kill_cause_treats_a_blank_name_as_absent():
+    event = {"cause": {"name": "", "id": 3}}
+    assert replay_ingest._resolve_kill_cause(event, {"primaryWeapon": "F2"}) == ("F2", False)
