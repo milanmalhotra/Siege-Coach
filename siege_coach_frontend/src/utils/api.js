@@ -24,6 +24,11 @@ export async function postSetup(gamertag, replayDir) {
   return parseJsonResponse(res) // {ok, errors: {gamertag, replay_dir}}
 }
 
+export async function getSetupDefaults() {
+  const res = await fetch(`${BASE}/api/setup-defaults`)
+  return parseJsonResponse(res) // {replay_dir: string|null}
+}
+
 export async function getAppConfig() {
   const res = await fetch(`${BASE}/api/app-config`)
   return parseJsonResponse(res) // {proxy, invite_code_set, app_version}

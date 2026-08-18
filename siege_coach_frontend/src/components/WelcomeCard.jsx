@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { postSetup, getIngestStatus, getBootstrapStatus } from '../utils/api.js'
+import { postSetup, getIngestStatus, getBootstrapStatus, getSetupDefaults } from '../utils/api.js'
 import { isBootstrapping, bootstrapProgressPercent, bootstrapLabel } from '../utils/bootstrapStatus.js'
 import { makeExampleProfile, formDefaults } from '../utils/exampleProfile.js'
 import { nextPollState } from '../utils/pollState.js'
@@ -38,6 +38,20 @@ export default function WelcomeCard({ defaults, onStarted }) {
   // otherwise make the progress bar briefly jump backwards). The actual continue/finish/error
   // decision is nextPollState() (pollState.js) -- a pure function, unit tested independently of
   // this setTimeout/DOM orchestration.
+  // Prefill the replay folder from the machine's Steam/Ubisoft install when the user has not
+  // typed or stored one. Only fills an empty field, never overwrites.
+  useEffect(() => {
+    if (initial.replayDir) return
+    let cancelled = false
+    getSetupDefaults()
+      .then((d) => {
+        if (!cancelled && d && d.replay_dir) setReplayDir((cur) => cur || d.replay_dir)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   useEffect(() => {
     let cancelled = false
     let timeoutId

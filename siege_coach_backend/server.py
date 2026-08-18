@@ -23,6 +23,7 @@ from siege_coach_backend.dispatch import answer, resolve_followup
 from siege_coach_backend.data.replay_positions import get_match_replay
 import siege_coach_backend.data.live_stats as live_stats
 import siege_coach_backend.data.replay_ingest as replay_ingest
+import siege_coach_backend.data.replay_dir_detect as replay_dir_detect
 import siege_coach_backend.seed_restore as seed_restore
 import siege_coach_backend.app_config as app_config
 from siege_coach_backend.clients import proxy_client
@@ -113,6 +114,17 @@ def ingest_status() -> dict:
 
 class InviteCodeRequest(BaseModel):
     code: str
+
+
+@app.get("/api/setup-defaults")
+def setup_defaults() -> dict:
+    """The MatchReplay folder this machine most likely uses (Steam libraries, then Ubisoft
+    Connect), or null. The welcome form prefills it; the user can still edit it."""
+    try:
+        return {"replay_dir": replay_dir_detect.detect_replay_dir()}
+    except Exception:
+        logger.exception("/api/setup-defaults: detection failed")
+        return {"replay_dir": None}
 
 
 @app.get("/api/app-config")

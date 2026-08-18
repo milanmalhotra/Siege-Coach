@@ -75,6 +75,12 @@ ingestion (a second `/api/setup` while one is running does not start another) an
 UI transitions to polling `/api/ingest-status`. Known simplification: a transient
 r6data outage also renders as "not found" — the user just retries.
 
+### GET `/api/setup-defaults` — prefill the replay folder
+
+`{"replay_dir": string|null}`: the first existing `MatchReplay` folder under any Steam library
+(from `steamapps/libraryfolders.vdf`) or Ubisoft Connect's games dir (`data/replay_dir_detect.py`).
+`WelcomeCard` fills an empty replay-folder field with it; never overwrites a typed or stored value.
+
 ### GET `/api/app-config` and POST `/api/invite-code` — desktop first run
 
 `GET /api/app-config` -> `{"proxy": bool, "invite_code_set": bool, "app_version": str}`. When
