@@ -1,13 +1,21 @@
 """
-Raw HTTP transport to the r6data live stats API. This is the only place in the codebase
-that makes real network calls to r6data -- mirrors model.py's role as the single door to
-the Anthropic API. Has no knowledge of caching or budget tracking; every call made here is
-a real, quota-consuming request (confirmed: even error responses decrement the API's own
-rate-limit counters, so callers must account for failed attempts too, not just successes).
+Raw HTTP transport to the r6data live stats API (v2, served from public-api.arenyze.com
+since the v1 api.r6data.com endpoint was removed with HTTP 410 in August 2026). This is
+the only place in the codebase that makes real network calls to r6data -- mirrors
+anthropic_client's role as the single door to the Anthropic API. Has no knowledge of
+caching or budget tracking; every call made here is a real, quota-consuming request
+(confirmed: even error responses decrement the API's own rate-limit counters, so callers
+must account for failed attempts too, not just successes).
+
+v2 folds five of the old per-type calls into one /profile response whose sub-objects
+(stats, account, banned, seasons, history) are shape-identical to the v1 bodies, so each
+fetch function returns just its sub-object and everything downstream is unchanged.
 """
 
 import logging
 import os
+import time
+from typing import Optional
 import requests
 from dotenv import load_dotenv
 
@@ -15,7 +23,10 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-BASE_URL = "https://api.r6data.com/api/stats"
+BASE_URL = os.getenv("R6DATA_BASE_URL", "https://public-api.arenyze.com")
+PROFILE_PATH = "/r6/api/v2/profile"
+THROTTLE_RETRY_MAX_WAIT_SECS = float(os.getenv("R6DATA_THROTTLE_RETRY_MAX_WAIT_SECS", "5"))
+OPERATORS_PATH = "/r6/api/v2/operators"
 
 
 class PlayerNotFoundError(Exception):
@@ -44,28 +55,50 @@ def _get_api_key() -> str:
 
 
 def _is_not_found_body(body_text: str) -> bool:
-    """
-    r6data signals 'player not found' as an HTTP 500 whose JSON body embeds a
-    string-encoded nested error containing 'CollectorResultStatus::NotFound' /
-    'could not find the player' -- not a clean 404. Verified against a real call.
-    """
+    """v2 answers a clean 404 with code PLAYER_NOT_FOUND. v1 buried it in a 500 whose body
+    embedded 'CollectorResultStatus::NotFound' / 'could not find the player'; still matched
+    so a cached v1-era body or a regression upstream degrades the same way."""
     lowered = body_text.lower()
     return "notfound" in lowered.replace("::", "").replace("_", "") or "could not find the player" in lowered
 
 
-def _request(params: dict) -> dict:
-    headers = {"api-key": _get_api_key()}
+def _throttle_retry_after(r) -> Optional[float]:
+    """v2 answers upstream congestion with 503 STATS_UPSTREAM_THROTTLED and a retryAfter in
+    seconds. Returns that wait, or None when the response is anything else."""
+    if r.status_code != 503:
+        return None
     try:
-        r = requests.get(BASE_URL, headers=headers, params=params, timeout=15)
-    except requests.RequestException as e:
-        logger.exception("_request failed for params=%r", params)
-        raise R6DataAPIError(0, str(e))
+        body = r.json()
+    except ValueError:
+        return None
+    if not isinstance(body, dict) or body.get("code") != "STATS_UPSTREAM_THROTTLED":
+        return None
+    try:
+        return float(body.get("retryAfter", 0))
+    except (TypeError, ValueError):
+        return None
+
+
+def _request(path: str, params: dict) -> dict:
+    headers = {"api-key": _get_api_key()}
+    for attempt in range(2):
+        try:
+            r = requests.get(BASE_URL + path, headers=headers, params=params, timeout=15)
+        except requests.RequestException as e:
+            logger.exception("_request failed for path=%s params=%r", path, params)
+            raise R6DataAPIError(0, str(e))
+        wait = _throttle_retry_after(r)
+        if wait is None or attempt == 1:
+            break
+        # One retry only, capped so a chat request never hangs on upstream congestion. The
+        # retry is a second real call against quota, which is why it is not a loop.
+        time.sleep(min(wait, THROTTLE_RETRY_MAX_WAIT_SECS))
 
     if r.status_code == 401 or r.status_code == 403:
         raise R6DataAuthError(f"r6data auth failed (status {r.status_code}): {r.text[:300]}")
 
     if r.status_code >= 400:
-        if _is_not_found_body(r.text):
+        if r.status_code == 404 or _is_not_found_body(r.text):
             raise PlayerNotFoundError(
                 params.get("nameOnPlatform", "?"), params.get("platformType", "?")
             )
@@ -77,39 +110,50 @@ def _request(params: dict) -> dict:
         raise R6DataAPIError(r.status_code, f"non-JSON response body: {e}")
 
 
-def fetch_account_info(username: str, platform: str) -> dict:
-    return _request({"type": "accountInfo", "nameOnPlatform": username, "platformType": platform})
-
-
-def fetch_stats(username: str, platform: str, platform_family: str = "pc") -> dict:
-    return _request({
-        "type": "stats",
+def _fetch_profile(username: str, platform: str, platform_family: str = "pc") -> dict:
+    return _request(PROFILE_PATH, {
         "nameOnPlatform": username,
         "platformType": platform,
         "platform_families": platform_family,
     })
 
 
+def _sub_object(payload: dict, key: str, username: str, platform: str) -> dict:
+    value = payload.get(key)
+    if not isinstance(value, dict):
+        raise R6DataAPIError(200, f"profile response has no {key!r} object for {username}@{platform}")
+    return value
+
+
+def fetch_account_info(username: str, platform: str) -> dict:
+    return _sub_object(_fetch_profile(username, platform), "account", username, platform)
+
+
+def fetch_stats(username: str, platform: str, platform_family: str = "pc") -> dict:
+    return _sub_object(_fetch_profile(username, platform, platform_family), "stats", username, platform)
+
+
 def fetch_operator_stats(username: str, platform: str) -> dict:
-    return _request({"type": "operatorStats", "nameOnPlatform": username, "platformType": platform})
+    payload = _request(OPERATORS_PATH, {"nameOnPlatform": username, "platformType": platform})
+    return _sub_object(payload, "operators", username, platform)
 
 
 def fetch_seasons_stats(username: str, platform: str) -> dict:
-    return _request({"type": "seasonsStats", "nameOnPlatform": username, "platformType": platform})
+    return _sub_object(_fetch_profile(username, platform), "seasons", username, platform)
 
 
 def fetch_rank_points_history(username: str, platform: str) -> dict:
     """
-    Per-snapshot rank-points ledger (type=seasonalStats -- distinct from fetch_seasons_stats's
-    type=seasonsStats, a per-season aggregate). Response shape: data.history.data is an array of
-    [isoTimestamp, {value, metadata: {rank, color}, ...}] tuples. Confirmed against r6data's
-    public API docs, 2026-08-03; window depth is not a documented guarantee -- observed ~13-14
-    days for one test profile initially, later re-checked at ~30 days for a different, less
+    Per-snapshot rank-points ledger (v1's type=seasonalStats, now the profile's `history`
+    sub-object -- distinct from fetch_seasons_stats's `seasons`, a per-season aggregate).
+    Response shape: data.history.data is an array of [isoTimestamp, {value, metadata: {rank,
+    color}, ...}] tuples. Window depth is not a documented guarantee -- observed ~13-14 days
+    for one test profile initially, later re-checked at ~30 days for a different, less
     active account (siege_coach_backend/data/rank_enrichment.py's RANK_HISTORY_WINDOW_DAYS
     default reflects the corrected observation).
     """
-    return _request({"type": "seasonalStats", "nameOnPlatform": username, "platformType": platform})
+    return _sub_object(_fetch_profile(username, platform), "history", username, platform)
 
 
 def fetch_is_banned(username: str, platform: str) -> dict:
-    return _request({"type": "isBanned", "nameOnPlatform": username, "platformType": platform})
+    return _sub_object(_fetch_profile(username, platform), "banned", username, platform)

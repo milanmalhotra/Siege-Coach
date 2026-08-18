@@ -36,7 +36,7 @@ below.)
   (a new `"rank_history"` stat_type) rather than a new ad hoc call path. This is the first
   feature where r6data traffic originates from the ingestion pipeline instead of only from an
   on-demand live-query agent -- and it now competes for the same shared rate-limit budget
-  (`live_budget.py`: 40/min, 400/hr, 2500/day) as every live player-stat lookup. Routing through
+  (`live_budget.py`: 40/min, 200/hr, 400/day on the v2 free tier; the v1 caps were 400/hr and 2500/day) as every live player-stat lookup. Routing through
   `live_stats.get_live_stats()` means it inherits the 24h cache for free, which is also the
   mechanism that satisfies "fetch each unique player's history once per ingestion session"
   without any new caching code.

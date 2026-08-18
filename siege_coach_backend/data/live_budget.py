@@ -4,7 +4,7 @@ new calls once close to any of them. Pure DB logic -- has no knowledge of the r6
 itself, so it can be fully verified without spending any real quota.
 
 Caps confirmed from the API's own X-RateLimit-*-Limit response headers (not assumed):
-40/minute, 400/hour, 2500/day.
+40/minute, 200/hour, 400/day on the v2 free tier (v1 allowed 400/hour and 2500/day).
 """
 
 import logging
@@ -21,8 +21,8 @@ logger = logging.getLogger(__name__)
 
 CAPS = {
     "minute": int(os.getenv("LIVE_API_MINUTE_CAP", "40")),
-    "hour": int(os.getenv("LIVE_API_HOUR_CAP", "400")),
-    "day": int(os.getenv("LIVE_API_DAY_CAP", "2500")),
+    "hour": int(os.getenv("LIVE_API_HOUR_CAP", "200")),
+    "day": int(os.getenv("LIVE_API_DAY_CAP", "400")),
 }
 
 # Fraction of each cap we're willing to use before refusing further calls.

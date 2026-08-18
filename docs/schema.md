@@ -299,7 +299,7 @@ Rule 3 is guidance only; nothing in `cases.json` currently asserts it.
 ## 2. Live API integration (Phase 3.3)
 
 Caches r6data API responses and tracks call budget against the free tier's rate limits
-(40/minute, 400/hour, 2500/day). Both tables are independent — no FK relationship between them.
+(40/minute, 200/hour, 400/day on the v2 free tier). Both tables are independent — no FK relationship between them.
 
 ```mermaid
 erDiagram
