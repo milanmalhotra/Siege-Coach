@@ -24,6 +24,11 @@ export async function postSetup(gamertag, replayDir) {
   return parseJsonResponse(res) // {ok, errors: {gamertag, replay_dir}}
 }
 
+export async function getBootstrapStatus() {
+  const res = await fetch(`${BASE}/api/bootstrap-status`)
+  return parseJsonResponse(res) // {state, table, tables_done, tables_total, bytes_done, bytes_total, error}
+}
+
 export async function getIngestStatus() {
   const res = await fetch(`${BASE}/api/ingest-status`)
   return parseJsonResponse(res) // {state, matches_done, matches_total, rounds_ingested}

@@ -19,7 +19,7 @@ from typing import Optional
 
 import uvicorn
 
-from siege_coach_backend import embedded_pg, winjob
+from siege_coach_backend import embedded_pg, seed_restore, winjob
 import siege_coach_backend.config.logging_config as logging_config
 
 logger = logging.getLogger(__name__)
@@ -60,6 +60,13 @@ def start_embedded_postgres(base: Path) -> Optional[embedded_pg.EmbeddedPostgres
     pg = embedded_pg.EmbeddedPostgres(bin_dir, base / "pgdata", pick_free_port(), log_dir=base / "logs")
     pg.bring_up()
     logger.info("desktop: embedded Postgres on port %d (fresh=%s)", pg.port, pg.freshly_initialized)
+    seed = seed_restore.default_seed_path()
+    if seed is not None and seed_restore.database_is_empty(pg.admin_url):
+        # Runs while the API is already up; the welcome screen polls /api/bootstrap-status.
+        logger.info("desktop: empty database, restoring seed %s in the background", seed)
+        seed_restore.start_in_background(seed, pg.admin_url)
+    elif seed is None:
+        logger.warning("desktop: no seed file found; the database starts empty")
     return pg
 
 

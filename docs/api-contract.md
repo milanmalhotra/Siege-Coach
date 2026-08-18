@@ -75,6 +75,18 @@ ingestion (a second `/api/setup` while one is running does not start another) an
 UI transitions to polling `/api/ingest-status`. Known simplification: a transient
 r6data outage also renders as "not found" — the user just retries.
 
+### GET `/api/bootstrap-status` — first-run seed restore progress (desktop build)
+
+```jsonc
+{ "state": "idle" | "restoring" | "done" | "error",
+  "table": "round_performance_data" | null, "tables_done": 13, "tables_total": 28,
+  "bytes_done": 21922808, "bytes_total": 74674976, "error": null | "..." }
+```
+
+`idle` means nothing to restore (always the case in dev). `WelcomeCard` polls this on mount and
+holds the form with a progress bar only while `restoring`; the whole 74.7 MB seed (4M ranked
+rows, GreasyJam's replays, reference tables, schema embeddings) takes about a minute.
+
 ### GET `/api/ingest-status` — poll ingestion progress
 
 Response (the server's single piece of cross-request state, a lock-guarded in-memory dict):

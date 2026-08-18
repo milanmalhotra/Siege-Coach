@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { postSetup, getIngestStatus } from '../utils/api.js'
+import { postSetup, getIngestStatus, getBootstrapStatus } from '../utils/api.js'
+import { isBootstrapping, bootstrapProgressPercent, bootstrapLabel } from '../utils/bootstrapStatus.js'
 import { nextPollState } from '../utils/pollState.js'
 import { scanStatusLabel, scanProgressPercent } from '../utils/scanStatus.js'
 
 const POLL_MS = 750
+const BOOTSTRAP_POLL_MS = 1000
 
 export default function WelcomeCard({ defaults, onStarted }) {
   const [gamertag, setGamertag] = useState(defaults?.gamertag ?? '')
@@ -12,6 +14,10 @@ export default function WelcomeCard({ defaults, onStarted }) {
   const [phase, setPhase] = useState('idle') // 'idle' | 'submitting' | 'scanning' | 'scan_error'
   const [scan, setScan] = useState(null)
   const [startedProfile, setStartedProfile] = useState(null)
+  // First-run seed restore (desktop build). null until the first poll answers; a backend that
+  // has no restore running answers 'idle' or 'done' and the form is usable immediately. An
+  // unreachable backend also releases the form: the submit path reports that error itself.
+  const [bootstrap, setBootstrap] = useState(null)
 
   // Always call the latest onStarted without making it an effect dependency -- App.jsx doesn't
   // memoize the callback it passes down, so including it directly in the deps array below would
@@ -30,6 +36,27 @@ export default function WelcomeCard({ defaults, onStarted }) {
   // otherwise make the progress bar briefly jump backwards). The actual continue/finish/error
   // decision is nextPollState() (pollState.js) -- a pure function, unit tested independently of
   // this setTimeout/DOM orchestration.
+  useEffect(() => {
+    let cancelled = false
+    let timeoutId
+    async function poll() {
+      let status = null
+      try {
+        status = await getBootstrapStatus()
+      } catch {
+        status = { state: 'idle' }
+      }
+      if (cancelled) return
+      setBootstrap(status)
+      if (isBootstrapping(status)) timeoutId = setTimeout(poll, BOOTSTRAP_POLL_MS)
+    }
+    poll()
+    return () => {
+      cancelled = true
+      clearTimeout(timeoutId)
+    }
+  }, [])
+
   useEffect(() => {
     if (phase !== 'scanning' || !startedProfile) return
 
@@ -97,6 +124,8 @@ export default function WelcomeCard({ defaults, onStarted }) {
   }
 
   const pct = scanProgressPercent(scan)
+  const bootstrapping = isBootstrapping(bootstrap)
+  const bootstrapPct = bootstrapProgressPercent(bootstrap)
 
   return (
     <div className="welcome-screen">
@@ -121,6 +150,23 @@ export default function WelcomeCard({ defaults, onStarted }) {
           </div>
         ) : phase !== 'scanning' ? (
           <>
+            {bootstrapping && (
+              <div className="scanning" data-testid="bootstrap">
+                <span className="rajdhani scanning-label" role="status">{bootstrapLabel(bootstrap)}</span>
+                <div
+                  className="progress-track"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={bootstrapPct === null ? undefined : bootstrapPct}
+                >
+                  <div
+                    className={bootstrapPct === null ? 'progress-fill indeterminate' : 'progress-fill'}
+                    style={bootstrapPct === null ? undefined : { width: `${bootstrapPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
             <label className="input-group">
               <span className="rajdhani field-label">Gamertag</span>
               <input
@@ -141,7 +187,7 @@ export default function WelcomeCard({ defaults, onStarted }) {
               />
               {errors.replay_dir && <span className="error-text">{errors.replay_dir}</span>}
             </label>
-            <button className="rajdhani btn-start" type="submit" disabled={phase !== 'idle'}>
+            <button className="rajdhani btn-start" type="submit" disabled={phase !== 'idle' || bootstrapping}>
               Start coaching
             </button>
           </>
