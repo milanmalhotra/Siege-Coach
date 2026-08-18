@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { postSetup, getIngestStatus, getBootstrapStatus } from '../utils/api.js'
 import { isBootstrapping, bootstrapProgressPercent, bootstrapLabel } from '../utils/bootstrapStatus.js'
+import { makeExampleProfile, formDefaults } from '../utils/exampleProfile.js'
 import { nextPollState } from '../utils/pollState.js'
 import { scanStatusLabel, scanProgressPercent } from '../utils/scanStatus.js'
 
@@ -8,8 +9,9 @@ const POLL_MS = 750
 const BOOTSTRAP_POLL_MS = 1000
 
 export default function WelcomeCard({ defaults, onStarted }) {
-  const [gamertag, setGamertag] = useState(defaults?.gamertag ?? '')
-  const [replayDir, setReplayDir] = useState(defaults?.replayDir ?? '')
+  const initial = formDefaults(defaults)
+  const [gamertag, setGamertag] = useState(initial.gamertag)
+  const [replayDir, setReplayDir] = useState(initial.replayDir)
   const [errors, setErrors] = useState({ gamertag: null, replay_dir: null })
   const [phase, setPhase] = useState('idle') // 'idle' | 'submitting' | 'scanning' | 'scan_error'
   const [scan, setScan] = useState(null)
@@ -118,6 +120,13 @@ export default function WelcomeCard({ defaults, onStarted }) {
     }
   }
 
+  // Example Data: no /api/setup call, no scan. GreasyJam's matches ship in the seed, so the
+  // app is usable the moment the profile is stored.
+  function handleExample() {
+    if (phase !== 'idle') return
+    onStartedRef.current(makeExampleProfile())
+  }
+
   function handleCancelScan() {
     setScan(null)
     setPhase('idle')
@@ -189,6 +198,15 @@ export default function WelcomeCard({ defaults, onStarted }) {
             </label>
             <button className="rajdhani btn-start" type="submit" disabled={phase !== 'idle' || bootstrapping}>
               Start coaching
+            </button>
+            <button
+              type="button"
+              className="rajdhani btn-secondary btn-example"
+              onClick={handleExample}
+              disabled={phase !== 'idle' || bootstrapping}
+              title="Explore Siege Coach as GreasyJam, using bundled match data"
+            >
+              Try it with example data
             </button>
           </>
         ) : (

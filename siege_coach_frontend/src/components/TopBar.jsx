@@ -1,10 +1,15 @@
-export default function TopBar({ theme, onToggleTheme, onBrandClick }) {
+export default function TopBar({ theme, onToggleTheme, onBrandClick, example = false }) {
   return (
     <header className="topbar">
       <button className="brand" onClick={onBrandClick} title="Back to setup" aria-label="Siege Coach — back to setup">
         <span className="brand-tick" />
         <span className="rajdhani brand-text">Siege Coach</span>
       </button>
+      {example && (
+        <span className="rajdhani example-chip" title="You are browsing bundled example data as GreasyJam">
+          Example data
+        </span>
+      )}
       <div className="theme-toggle">
         {['dark', 'light'].map((t) => (
           <button

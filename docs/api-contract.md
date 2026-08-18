@@ -567,6 +567,11 @@ rows, follow-up resolution can only carry forward facts that made it into a chat
 
 ## 4. The welcome / ingestion polling flow
 
+**Example Data mode** bypasses this flow entirely: the welcome card's secondary button stores
+`{gamertag: 'GreasyJam', replayDir: null, example: true}` and goes straight to chat; every
+`/api/ask` then carries `gamertag: 'GreasyJam'`, whose replay rows come from the first-run
+seed. `TopBar` shows an "Example data" chip while that profile is active.
+
 ```mermaid
 sequenceDiagram
     participant W as WelcomeCard

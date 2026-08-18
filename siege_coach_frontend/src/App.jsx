@@ -8,6 +8,7 @@ import CenteredPrompt from './components/CenteredPrompt.jsx'
 import ChatColumn from './components/ChatColumn.jsx'
 import VizPanel from './components/VizPanel.jsx'
 import { findLatestVizSpec } from './utils/vizspec.js'
+import { isExampleProfile } from './utils/exampleProfile.js'
 import './styles/app.css'
 
 function loadProfile() {
@@ -81,7 +82,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <TopBar theme={theme} onToggleTheme={toggleTheme} onBrandClick={handleBrandClick} />
+      <TopBar theme={theme} onToggleTheme={toggleTheme} onBrandClick={handleBrandClick} example={isExampleProfile(profile)} />
       <main className="app-main">
         {messages.length === 0 ? (
           <CenteredPrompt gamertag={profile.gamertag} onSubmit={submitQuestion} />
