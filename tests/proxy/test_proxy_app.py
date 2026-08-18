@@ -119,23 +119,32 @@ def test_r6data_relays_status_and_body_and_counts(client, store):
     code = store.create_code("t", daily_r6data_cap=2)
     resp = MagicMock(status_code=500, text="CollectorResultStatus::NotFound")
     with patch.object(proxy_app.requests, "get", return_value=resp) as mock_get:
-        r = client.get("/v1/r6data", params={"type": "stats", "nameOnPlatform": "x"}, headers=_headers(code))
+        r = client.get("/v1/r6data", params={"path": "/r6/api/v2/profile", "nameOnPlatform": "x",
+                                             "platformType": "uplay"}, headers=_headers(code))
     assert r.json() == {"status": 500, "body": "CollectorResultStatus::NotFound"}
-    assert mock_get.call_args.kwargs["params"] == {"type": "stats", "nameOnPlatform": "x"}
+    assert mock_get.call_args.args[0] == "https://public-api.arenyze.com/r6/api/v2/profile"
+    assert mock_get.call_args.kwargs["params"] == {"nameOnPlatform": "x", "platformType": "uplay"}
     assert store.usage_today(code)["r6data_calls"] == 1
+
+
+def test_r6data_rejects_unlisted_path(client, store):
+    code = store.create_code("t")
+    r = client.get("/v1/r6data", params={"path": "/r6/api/v2/leaderboard"}, headers=_headers(code))
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "path_not_allowed"
 
 
 def test_r6data_per_code_cap(client, store):
     code = store.create_code("t", daily_r6data_cap=1)
     store.add_usage(code, r6data_calls=1)
-    r = client.get("/v1/r6data", params={"type": "stats"}, headers=_headers(code))
+    r = client.get("/v1/r6data", params={"path": "/r6/api/v2/profile"}, headers=_headers(code))
     assert r.status_code == 429
 
 
 def test_r6data_shared_budget(client, store):
     code = store.create_code("t")
     with patch.object(store, "try_reserve_r6data", return_value=False):
-        r = client.get("/v1/r6data", params={"type": "stats"}, headers=_headers(code))
+        r = client.get("/v1/r6data", params={"path": "/r6/api/v2/profile"}, headers=_headers(code))
     assert r.status_code == 429
     assert r.json()["error"]["code"] == "shared_r6data_budget"
 

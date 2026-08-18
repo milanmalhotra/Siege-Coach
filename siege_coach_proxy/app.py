@@ -24,7 +24,8 @@ from siege_coach_proxy.store import Store, next_utc_midnight
 
 logger = logging.getLogger(__name__)
 
-R6DATA_BASE_URL = os.getenv("R6DATA_BASE_URL", "https://api.r6data.com/api/stats")
+R6DATA_BASE_URL = os.getenv("R6DATA_BASE_URL", "https://public-api.arenyze.com")
+R6DATA_ALLOWED_PATHS = {"/r6/api/v2/profile", "/r6/api/v2/operators"}
 ALLOWED_MODELS = {m.strip() for m in os.getenv("PROXY_ALLOWED_MODELS", "claude-sonnet-4-6").split(",") if m.strip()}
 MAX_TOKENS_CAP = int(os.getenv("PROXY_MAX_TOKENS_CAP", "4096"))
 MIN_APP_VERSION = os.getenv("PROXY_MIN_APP_VERSION", "")
@@ -179,8 +180,9 @@ def embed(req: EmbedRequest, entry: dict = Depends(require_code)) -> dict:
 
 @app.get("/v1/r6data")
 def r6data(request: Request, entry: dict = Depends(require_code)) -> dict:
-    """Forwards the query string to r6data verbatim and relays r6data's own status and body,
-    so the backend's status handling stays shared between direct and proxied transports."""
+    """Forwards the query string to the r6data v2 path named by the `path` param (whitelisted)
+    and relays r6data's own status and body, so the backend's status handling stays shared
+    between direct and proxied transports."""
     store = get_store()
     if store.usage_today(entry["code"])["r6data_calls"] >= entry["daily_r6data_cap"]:
         raise _quota_error("player-lookup")
@@ -190,8 +192,11 @@ def r6data(request: Request, entry: dict = Depends(require_code)) -> dict:
                      resets_at=(datetime.now(timezone.utc).replace(second=0, microsecond=0)
                                 + timedelta(minutes=1)).isoformat())
     params = dict(request.query_params)
+    path = params.pop("path", "")
+    if path not in R6DATA_ALLOWED_PATHS:
+        raise _error(400, "path_not_allowed", f"r6data path {path!r} is not allowed.")
     try:
-        r = requests.get(R6DATA_BASE_URL, headers={"api-key": os.getenv("R6DATA_API_KEY", "")},
+        r = requests.get(R6DATA_BASE_URL + path, headers={"api-key": os.getenv("R6DATA_API_KEY", "")},
                          params=params, timeout=15)
     except requests.RequestException as e:
         raise _error(502, "upstream_error", f"r6data unreachable: {e}")

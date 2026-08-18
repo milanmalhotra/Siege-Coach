@@ -518,7 +518,7 @@ Not part of the backend<->frontend surface: this is what `clients/proxy_client.p
 |---|---|---|
 | `POST /v1/ask-model` | the `ask_model()` kwargs: `model`, `messages`, `max_tokens`, `temperature`, optional `system` (string or cache_control block list) | `{"text": str, "usage": {input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens}}` |
 | `POST /v1/embed` | `{"texts": [str], "input_type": "query"}` | `{"embeddings": [[float, ...]]}` |
-| `GET /v1/r6data` | r6data's query params, forwarded verbatim | `{"status": <r6data HTTP status>, "body": <r6data body text>}` -- the backend re-applies its own r6data status handling to these |
+| `GET /v1/r6data` | `path` (one of `/r6/api/v2/profile`, `/r6/api/v2/operators`) plus r6data's query params, forwarded verbatim | `{"status": <r6data HTTP status>, "body": <r6data body text>}` -- the backend re-applies its own r6data status handling to these |
 | `GET /v1/whoami` | none | `{"label", "daily_token_cap", "daily_r6data_cap", "used_today": {tokens, llm_calls, r6data_calls}}` |
 | `GET /v1/health` | none, no code needed | `{"ok": true, "min_app_version": str|null}` |
 
