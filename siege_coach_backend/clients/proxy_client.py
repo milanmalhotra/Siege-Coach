@@ -56,9 +56,9 @@ def _base_url() -> str:
     return os.getenv("PROXY_URL", "").rstrip("/")
 
 
-def _headers() -> dict:
+def _headers(code: Optional[str] = None) -> dict:
     return {
-        "X-Invite-Code": os.getenv("PROXY_INVITE_CODE", ""),
+        "X-Invite-Code": code if code is not None else os.getenv("PROXY_INVITE_CODE", ""),
         "X-App-Version": APP_VERSION,
     }
 
@@ -128,6 +128,16 @@ def post(path: str, payload: dict) -> dict:
     subclass on rejection, requests.RequestException on transport failure."""
     r = requests.post(_base_url() + path, json=payload, headers=_headers(), timeout=TIMEOUT_SECS)
     _raise_for_status(r)
+    return r.json()
+
+
+def whoami(code: str) -> dict:
+    """Verifies an invite code without spending anything. Raises the same ProxyError
+    subclasses as any other call; a success clears a remembered block, since the user has
+    just supplied a working code."""
+    r = requests.get(_base_url() + "/v1/whoami", headers=_headers(code), timeout=TIMEOUT_SECS)
+    _raise_for_status(r)
+    clear_block()
     return r.json()
 
 

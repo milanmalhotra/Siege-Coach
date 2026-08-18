@@ -75,6 +75,16 @@ ingestion (a second `/api/setup` while one is running does not start another) an
 UI transitions to polling `/api/ingest-status`. Known simplification: a transient
 r6data outage also renders as "not found" — the user just retries.
 
+### GET `/api/app-config` and POST `/api/invite-code` — desktop first run
+
+`GET /api/app-config` -> `{"proxy": bool, "invite_code_set": bool, "app_version": str}`. When
+`proxy` is true and no code is set, `App.jsx` shows `InviteCodeCard` before anything else.
+`POST /api/invite-code` `{"code"}` -> `{"ok": bool, "label": str|null, "error": str|null}`;
+the backend verifies the code against the proxy's `/v1/whoami`, then stores it in
+`%LOCALAPPDATA%\SiegeCoach\config.json` and the process environment. Never raises; a proxy
+rejection's own message comes back as `error`. In dev (`PROXY_URL` unset) `proxy` is false and
+the gate never shows.
+
 ### GET `/api/bootstrap-status` — first-run seed restore progress (desktop build)
 
 ```jsonc

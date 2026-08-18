@@ -19,18 +19,14 @@ from typing import Optional
 
 import uvicorn
 
-from siege_coach_backend import embedded_pg, seed_restore, winjob
+from siege_coach_backend import app_config, embedded_pg, seed_restore, winjob
 import siege_coach_backend.config.logging_config as logging_config
 
 logger = logging.getLogger(__name__)
 
 
 def data_dir() -> Path:
-    configured = os.getenv("SIEGE_COACH_DATA_DIR")
-    if configured:
-        return Path(configured)
-    base = os.getenv("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-    return Path(base) / "SiegeCoach"
+    return app_config.data_dir()
 
 
 def pick_free_port() -> int:
@@ -74,6 +70,7 @@ def main() -> None:
     logging_config.configure_logging()
     winjob.assign_self_to_kill_on_close_job()
     base = data_dir()
+    app_config.apply_to_env()
     pg = start_embedded_postgres(base)
     try:
         # Imported after the DB env is set: server.py's import chain reads DATABASE_URL lazily,

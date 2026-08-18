@@ -1,14 +1,15 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { applyTheme, getInitialTheme } from './utils/theme.js'
-import { postAsk } from './utils/api.js'
+import { postAsk, getAppConfig } from './utils/api.js'
 import { renderAnswer, buildHistory } from './utils/chatLogic.js'
 import WelcomeCard from './components/WelcomeCard.jsx'
+import InviteCodeCard from './components/InviteCodeCard.jsx'
 import TopBar from './components/TopBar.jsx'
 import CenteredPrompt from './components/CenteredPrompt.jsx'
 import ChatColumn from './components/ChatColumn.jsx'
 import VizPanel from './components/VizPanel.jsx'
 import { findLatestVizSpec } from './utils/vizspec.js'
-import { isExampleProfile } from './utils/exampleProfile.js'
+import { isExampleProfile, needsInviteCode } from './utils/exampleProfile.js'
 import './styles/app.css'
 
 function loadProfile() {
@@ -29,6 +30,16 @@ export default function App() {
     () => document.documentElement.dataset.theme || getInitialTheme(localStorage.getItem('sc-theme'))
   )
   const [messages, setMessages] = useState([])
+  // Desktop builds gate everything behind an invite code until one is stored. appConfig stays
+  // null (no gate) in dev or when the backend can't be reached; showInvite is the explicit
+  // "change code" path from the top bar.
+  const [appConfig, setAppConfig] = useState(null)
+  const [showInvite, setShowInvite] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    getAppConfig().then((c) => { if (!cancelled) setAppConfig(c) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [])
   const [loading, setLoading] = useState(false)
   const nextMessageId = useRef(0)
   // findLatestVizSpec builds a fresh object every call -- memoized on messages so its identity
@@ -76,13 +87,25 @@ export default function App() {
     setMessages([])
   }
 
+  if (needsInviteCode(appConfig)) {
+    return <InviteCodeCard onDone={() => setAppConfig({ ...appConfig, invite_code_set: true })} />
+  }
+  if (showInvite) {
+    return <InviteCodeCard onDone={() => setShowInvite(false)} onCancel={() => setShowInvite(false)} />
+  }
   if (!profile) {
     return <WelcomeCard defaults={loadProfile()} onStarted={handleStarted} />
   }
 
   return (
     <div className="app-shell">
-      <TopBar theme={theme} onToggleTheme={toggleTheme} onBrandClick={handleBrandClick} example={isExampleProfile(profile)} />
+      <TopBar
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onBrandClick={handleBrandClick}
+        example={isExampleProfile(profile)}
+        onChangeInviteCode={appConfig?.proxy ? () => setShowInvite(true) : null}
+      />
       <main className="app-main">
         {messages.length === 0 ? (
           <CenteredPrompt gamertag={profile.gamertag} onSubmit={submitQuestion} />

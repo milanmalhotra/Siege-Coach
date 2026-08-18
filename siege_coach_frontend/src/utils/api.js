@@ -24,6 +24,20 @@ export async function postSetup(gamertag, replayDir) {
   return parseJsonResponse(res) // {ok, errors: {gamertag, replay_dir}}
 }
 
+export async function getAppConfig() {
+  const res = await fetch(`${BASE}/api/app-config`)
+  return parseJsonResponse(res) // {proxy, invite_code_set, app_version}
+}
+
+export async function postInviteCode(code) {
+  const res = await fetch(`${BASE}/api/invite-code`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+  })
+  return parseJsonResponse(res) // {ok, label, error}
+}
+
 export async function getBootstrapStatus() {
   const res = await fetch(`${BASE}/api/bootstrap-status`)
   return parseJsonResponse(res) // {state, table, tables_done, tables_total, bytes_done, bytes_total, error}

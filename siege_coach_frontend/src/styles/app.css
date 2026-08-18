@@ -124,6 +124,22 @@
   width: 100%;
 }
 
+.invite-link {
+  margin-left: auto;
+  margin-right: 0.75rem;
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.invite-link:hover {
+  color: var(--accent);
+}
+
 .example-chip {
   margin-left: 0.75rem;
   padding: 0.15rem 0.55rem;

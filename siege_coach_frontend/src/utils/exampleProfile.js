@@ -1,3 +1,9 @@
+// Whether the invite-code screen must come first: only desktop builds (proxy on) that have no
+// stored code. null config (backend unreachable, or dev) never blocks the welcome card.
+export function needsInviteCode(appConfig) {
+  return Boolean(appConfig && appConfig.proxy && !appConfig.invite_code_set)
+}
+
 // Example Data mode: the welcome screen can start the app as GreasyJam without a gamertag or a
 // replay folder. GreasyJam's matches ship in the first-run seed, so /api/setup (validation +
 // ingestion) is skipped entirely and the rest of the app behaves exactly as if signed in.
