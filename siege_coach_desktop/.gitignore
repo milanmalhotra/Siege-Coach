@@ -1,2 +1,4 @@
 resources/postgres/
 resources/seed/
+build/
+dist/
