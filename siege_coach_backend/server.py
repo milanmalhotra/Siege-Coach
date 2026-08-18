@@ -9,12 +9,14 @@ Run from the repo root: uvicorn siege_coach_backend.server:app --reload --port 8
 """
 
 import logging
+import os
 import threading
 from pathlib import Path
 from typing import List, Optional
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from siege_coach_backend.dispatch import answer, resolve_followup
@@ -150,3 +152,25 @@ def setup(request: SetupRequest) -> dict:
                              daemon=True).start()
 
     return {"ok": not any(errors.values()), "errors": errors}
+
+
+def static_dir() -> Optional[Path]:
+    """The built frontend to serve at "/", or None. SIEGE_COACH_STATIC_DIR wins (the desktop
+    bundle sets it); otherwise siege_coach_frontend/dist is used when it exists, so a plain
+    `npm run build` + uvicorn serves the app from one origin. The Vite dev server on :5173
+    is unaffected either way."""
+    configured = os.getenv("SIEGE_COACH_STATIC_DIR")
+    candidate = Path(configured) if configured else Path(__file__).resolve().parents[1] / "siege_coach_frontend" / "dist"
+    return candidate if (candidate / "index.html").is_file() else None
+
+
+def mount_static(application: FastAPI, directory: Optional[Path]) -> bool:
+    """Mounts the SPA build at "/" after every API route so /api/* keeps winning. html=True
+    serves index.html for the root; deep links are not needed (the app has one route)."""
+    if directory is None:
+        return False
+    application.mount("/", StaticFiles(directory=str(directory), html=True), name="frontend")
+    return True
+
+
+mount_static(app, static_dir())

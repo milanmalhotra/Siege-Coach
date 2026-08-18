@@ -101,7 +101,8 @@ flowchart TD
 |---|---|---|---|
 | `dispatch.py` | The orchestrator: classify, pick an agent, time it, log one summary line | `answer()`, `resolve_followup()` | `server.py`, `cli.py`, eval runners |
 | `router.py` | The three-intent classifier (one LLM call → intent + 11 extracted fields), with deterministic playlist/mode/season_named backfill | `classify_intent()` | `dispatch.py` |
-| `server.py` | FastAPI delivery: wraps `answer()` behind `/api/ask`, runs the welcome-flow validation + background ingest thread, and exposes the standalone `/api/replay` fetch (outside `answer()`, ADR-0015) | route handlers `ask()`, `setup()`, `ingest_status()`, `replay()` | uvicorn (the React UI's backend) |
+| `server.py` | FastAPI delivery: wraps `answer()` behind `/api/ask`, runs the welcome-flow validation + background ingest thread, exposes the standalone `/api/replay` fetch (outside `answer()`, ADR-0015), and mounts the built frontend at `/` when a build exists (`SIEGE_COACH_STATIC_DIR` or `siege_coach_frontend/dist`) | route handlers `ask()`, `setup()`, `ingest_status()`, `replay()`; `static_dir()`, `mount_static()` | uvicorn (the React UI's backend), `desktop.py` |
+| `desktop.py` | Tauri sidecar entry point: picks a free loopback port, writes it to `%LOCALAPPDATA%\SiegeCoach\port` (`SIEGE_COACH_DATA_DIR` overrides), serves `server.app` on `127.0.0.1` | `main()`, `pick_free_port()`, `write_port_file()`, `data_dir()` | the Tauri shell |
 | `cli.py` | Terminal delivery: one question per invocation, prints per-variant output, verbose mode shows SQL/retries | `main()` | `python -m siege_coach_backend.cli` |
 
 ### `agents/` — one module per answer type

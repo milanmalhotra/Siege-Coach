@@ -6,9 +6,12 @@ agents' docstrings (payload shapes), `siege_coach_frontend/src/api.js` + `chatLo
 documentation, not generated — if you change an endpoint or an answer field, update this
 file in the same commit.
 
-The server is personal/local only: no auth, CORS locked to the Vite dev origins
-(`http://localhost:5173`, `http://127.0.0.1:5173`), base URL `http://localhost:8000`
-(overridable via `VITE_API_BASE`).
+The server is single-user and loopback-only: no auth, CORS allowed only for the Vite dev
+origins (`http://localhost:5173`, `http://127.0.0.1:5173`). In dev the frontend talks to
+`http://localhost:8000` (`VITE_API_BASE`, default). In the desktop build the backend also
+serves the built frontend at `/` (`server.static_dir()`), the bundle is built with
+`VITE_API_BASE=` (empty, same origin), and `python -m siege_coach_backend.desktop` binds a
+free `127.0.0.1` port and writes it to `%LOCALAPPDATA%\SiegeCoach\port` for the Tauri shell.
 
 **Error convention, project-wide:** domain failures travel *inside* a `200` body as
 `{"error": "..."}` — the never-raise contract. A non-2xx status only happens when

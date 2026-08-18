@@ -1,4 +1,6 @@
-const BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000'
+// An explicitly empty VITE_API_BASE means same-origin (the desktop build, where the backend
+// serves this bundle); unset means the Vite dev server talking to uvicorn on :8000.
+const BASE = import.meta.env.VITE_API_BASE ?? 'http://localhost:8000'
 
 export class ApiError extends Error {
   constructor(status) {
