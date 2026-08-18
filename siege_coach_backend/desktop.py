@@ -1,21 +1,26 @@
 """
-Desktop entry point: the Tauri shell runs this as its sidecar. Binds the API and the built
-frontend to a free loopback port, publishes the port where the shell reads it, and serves
-until the process is terminated.
+Desktop entry point: the Tauri shell runs this as its sidecar. Brings up the embedded
+Postgres (when bundled binaries are present), binds the API and the built frontend to a free
+loopback port, publishes the port where the shell reads it, and serves until terminated.
 
     python -m siege_coach_backend.desktop
 
-Env: SIEGE_COACH_DATA_DIR (default %LOCALAPPDATA%\SiegeCoach) holds the port file and,
-later, the embedded Postgres data directory; SIEGE_COACH_STATIC_DIR points at the frontend
-build (server.static_dir() falls back to siege_coach_frontend/dist).
+Env: SIEGE_COACH_DATA_DIR (default %LOCALAPPDATA%/SiegeCoach) holds the port file, pgdata
+and logs; SIEGE_COACH_PG_BIN points at the Postgres binaries (embedded_pg.default_bin_dir()
+falls back to the checkout's fetched copy, and to no embedded server at all, in which case
+DATABASE_URL is used as in dev); SIEGE_COACH_STATIC_DIR points at the frontend build.
 """
 
 import logging
 import os
 import socket
 from pathlib import Path
+from typing import Optional
 
 import uvicorn
+
+from siege_coach_backend import embedded_pg, winjob
+import siege_coach_backend.config.logging_config as logging_config
 
 logger = logging.getLogger(__name__)
 
@@ -45,15 +50,38 @@ def write_port_file(port: int, directory: Path) -> Path:
     return path
 
 
-def main() -> None:
-    from siege_coach_backend.server import app, static_dir  # noqa: WPS433 (import after env is set)
+def start_embedded_postgres(base: Path) -> Optional[embedded_pg.EmbeddedPostgres]:
+    """Brings up the bundled Postgres under base/pgdata and points DATABASE_URL at it.
+    Returns None when no binaries are available (dev: keep using the system Postgres)."""
+    bin_dir = embedded_pg.default_bin_dir()
+    if bin_dir is None:
+        logger.info("desktop: no embedded Postgres binaries; using DATABASE_URL as configured")
+        return None
+    pg = embedded_pg.EmbeddedPostgres(bin_dir, base / "pgdata", pick_free_port(), log_dir=base / "logs")
+    pg.bring_up()
+    logger.info("desktop: embedded Postgres on port %d (fresh=%s)", pg.port, pg.freshly_initialized)
+    return pg
 
-    if static_dir() is None:
-        logger.warning("desktop: no frontend build found; only the API will be served")
-    port = pick_free_port()
-    port_file = write_port_file(port, data_dir())
-    logger.info("desktop: serving on http://127.0.0.1:%d (port file %s)", port, port_file)
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="info")
+
+def main() -> None:
+    logging_config.configure_logging()
+    winjob.assign_self_to_kill_on_close_job()
+    base = data_dir()
+    pg = start_embedded_postgres(base)
+    try:
+        # Imported after the DB env is set: server.py's import chain reads DATABASE_URL lazily,
+        # but the static mount and logging config run at import time.
+        from siege_coach_backend.server import app, static_dir
+
+        if static_dir() is None:
+            logger.warning("desktop: no frontend build found; only the API will be served")
+        port = pick_free_port()
+        port_file = write_port_file(port, base)
+        logger.info("desktop: serving on http://127.0.0.1:%d (port file %s)", port, port_file)
+        uvicorn.run(app, host="127.0.0.1", port=port, log_level="info")
+    finally:
+        if pg is not None:
+            pg.stop()
 
 
 if __name__ == "__main__":
