@@ -24,14 +24,14 @@ replicated; take a copy before risky operations (`fly ssh sftp get /data/proxy.s
 fly auth login
 
 # from the repo root
-fly launch --config siege_coach_proxy/fly.toml --dockerfile siege_coach_proxy/Dockerfile \
+fly launch --config siege_coach_proxy/fly.toml \
     --no-deploy --copy-config --name siege-coach-proxy --region ord
 fly volumes create proxy_data --region ord --size 1 --app siege-coach-proxy
 
 fly secrets set --app siege-coach-proxy \
     ANTHROPIC_API_KEY=... VOYAGE_API_KEY=... R6DATA_API_KEY=...
 
-fly deploy --config siege_coach_proxy/fly.toml --dockerfile siege_coach_proxy/Dockerfile
+fly deploy --config siege_coach_proxy/fly.toml
 fly status --app siege-coach-proxy
 curl https://siege-coach-proxy.fly.dev/v1/health
 ```

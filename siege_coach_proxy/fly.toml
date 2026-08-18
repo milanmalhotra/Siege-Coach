@@ -1,10 +1,10 @@
 # Siege Coach proxy on Fly.io. Deploy from the repo root:
-#   fly deploy --config siege_coach_proxy/fly.toml --dockerfile siege_coach_proxy/Dockerfile
+#   fly deploy --config siege_coach_proxy/fly.toml
 app = "siege-coach-proxy"
 primary_region = "ord"
 
 [build]
-  dockerfile = "siege_coach_proxy/Dockerfile"
+  dockerfile = "Dockerfile"
 
 [env]
   PROXY_DB_PATH = "/data/proxy.sqlite"
