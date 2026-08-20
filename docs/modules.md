@@ -47,6 +47,7 @@ flowchart TD
     subgraph L5 ["External clients (single doors)"]
         ANTH["clients/anthropic_client.py"]
         R6D["clients/r6data_client.py"]
+        PRX["clients/proxy_client.py"]
         RECP["clients/rec_parser_client.py"]
     end
     subgraph L6 ["Pure logic / config"]
@@ -100,7 +101,12 @@ flowchart TD
 |---|---|---|---|
 | `dispatch.py` | The orchestrator: classify, pick an agent, time it, log one summary line | `answer()`, `resolve_followup()` | `server.py`, `cli.py`, eval runners |
 | `router.py` | The three-intent classifier (one LLM call → intent + 11 extracted fields), with deterministic playlist/mode/season_named backfill | `classify_intent()` | `dispatch.py` |
-| `server.py` | FastAPI delivery: wraps `answer()` behind `/api/ask`, runs the welcome-flow validation + background ingest thread, and exposes the standalone `/api/replay` fetch (outside `answer()`, ADR-0015) | route handlers `ask()`, `setup()`, `ingest_status()`, `replay()` | uvicorn (the React UI's backend) |
+| `server.py` | FastAPI delivery: wraps `answer()` behind `/api/ask`, runs the welcome-flow validation + background ingest thread, exposes the standalone `/api/replay` fetch (outside `answer()`, ADR-0015), and mounts the built frontend at `/` when a build exists (`SIEGE_COACH_STATIC_DIR` or `siege_coach_frontend/dist`) | route handlers `ask()`, `setup()`, `ingest_status()`, `replay()`; `static_dir()`, `mount_static()` | uvicorn (the React UI's backend), `desktop.py` |
+| `desktop.py` | Tauri sidecar entry point: joins a kill-on-close job, brings up the embedded Postgres when binaries are present, picks a free loopback port, writes it to `%LOCALAPPDATA%\SiegeCoach\port` (`SIEGE_COACH_DATA_DIR` overrides), serves `server.app` on `127.0.0.1`, stops Postgres on exit | `main()`, `start_embedded_postgres()`, `pick_free_port()`, `write_port_file()`, `data_dir()` | the Tauri shell |
+| `embedded_pg.py` | Bundled Postgres as a child process: `initdb` on first run (trust auth, loopback only), `pg_ctl start/stop`, orphan takeover, create `siege_coach`, apply `db/schema.sql`, provision the read-only role by running `db/setup_agent_role.py` in-process, export `DATABASE_URL`/`AGENT_DATABASE_URL`. Binaries from `scripts/fetch_postgres_binaries.py` (zonky's trimmed EDB build: postgres, initdb, pg_ctl only) | `EmbeddedPostgres.bring_up()`, `stop()`, `default_bin_dir()` | `desktop.py` |
+| `seed_restore.py` | First-run seed for the desktop build: reads `db/build_seed_dump.py`'s tar (per-table zstd COPY streams + manifest), TRUNCATEs the set, loads with FK checks suspended, advances serial sequences, publishes progress for `/api/bootstrap-status`. Runs in a background thread started by `desktop.py` when the database is empty and a seed file exists (`SIEGE_COACH_SEED` or `siege_coach_desktop/resources/seed/siege-coach-seed.tar`) | `restore()`, `start_in_background()`, `status()`, `database_is_empty()` | `desktop.py`, `server.py` |
+| `app_config.py` | `%LOCALAPPDATA%\SiegeCoach\config.json` (`SIEGE_COACH_DATA_DIR` overrides): the stored invite code, applied to `PROXY_INVITE_CODE` at sidecar start unless the environment already has one | `load()`, `save()`, `get_invite_code()`, `set_invite_code()`, `apply_to_env()`, `data_dir()` | `desktop.py`, `server.py` |
+| `winjob.py` | Windows job object with kill-on-close so `postgres.exe` dies with the sidecar however the sidecar exits; no-op elsewhere | `assign_self_to_kill_on_close_job()` | `desktop.py` |
 | `cli.py` | Terminal delivery: one question per invocation, prints per-variant output, verbose mode shows SQL/retries | `main()` | `python -m siege_coach_backend.cli` |
 
 ### `agents/` — one module per answer type
@@ -123,6 +129,7 @@ into `{"error": ...}` or empty rows (see ADR-0005).
 | Module | One job | Key functions | Called by |
 |---|---|---|---|
 | `anthropic_client.py` | The only module that talks to the Anthropic API; SDK retry/backoff config lives here | `ask_model()` | every LLM call site (see architecture.md §5) |
+| `proxy_client.py` | HTTP transport to the hosted Siege Coach proxy (holds the vendor keys behind invite codes). Active only when `PROXY_URL` is set; `anthropic_client`, `schema_context`'s query embed and `r6data_client` each branch to it. Maps 401/429/426 to user-facing `ProxyInviteError`/`ProxyQuotaError`/`ProxyUpgradeError` and remembers a hard rejection so `answer()` refuses up front | `enabled()`, `post()`, `get()`, `blocked_reason()` | the three vendor seams, `dispatch.answer()` |
 | `r6data_client.py` | Raw HTTP transport to r6data v2 (`public-api.arenyze.com`) — no caching, no budget knowledge; every call here spends real quota. One `/r6/api/v2/profile` call carries the `stats`/`account`/`banned`/`seasons`/`history` sub-objects (shape-identical to the old per-type v1 bodies, so each fetch function returns just its sub-object); `/r6/api/v2/operators` carries operator stats. One bounded retry on a `503 STATS_UPSTREAM_THROTTLED` | fetch functions per stat endpoint | `data/live_stats.py` only |
 | `rec_parser_client.py` | The only module that imports the sibling r6-rec-parser; lazily imported so the app runs without it installed | `parse_match_local()` | `data/replay_ingest.py` only |
 
@@ -131,9 +138,10 @@ into `{"error": ...}` or empty rows (see ADR-0005).
 | Module | One job | Key functions | Called by |
 |---|---|---|---|
 | `connection.py` | Single source of truth for DB connections; `get_agent_conn()` is the locked-down one for LLM SQL (SELECT-only role, 15s timeout, read-only transaction) | `get_conn()`, `get_agent_conn()` | everything that touches Postgres |
-| `schema_context.py` | RAG retrieval of schema chunks for the SQL prompt (Voyage embeddings + pgvector); falls back to `STATIC_SCHEMA_FALLBACK` (derived from `schema_chunks.CHUNKS`) when retrieval fails or returns nothing | `get_schema_context()` | `dispatch.py` |
+| `schema_context.py` | RAG retrieval of schema chunks for the SQL prompt (Voyage embeddings, cosine ranked in-process, ADR-0017); falls back to `STATIC_SCHEMA_FALLBACK` (derived from `schema_chunks.CHUNKS`) when retrieval fails or returns nothing | `get_schema_context()` | `dispatch.py` |
 | `schema_chunks.py` | The schema-description chunk texts — one source of truth for both the embedded RAG chunks (`scripts/embed_schema.py`) and the static fallback, so the two can't drift (issue #124) | `CHUNKS` | `schema_context.py`, `scripts/embed_schema.py` |
 | `live_stats.py` | Orchestrates a live lookup: cache → budget → API call → cache update → normalize into flat rows. The only module that decides whether a real API call happens | `get_live_stats()` | `agents/live.py`, `agents/evaluation_flow.py`, `server.py` (gamertag validation), `data/rank_enrichment.py` |
+| `replay_dir_detect.py` | Guesses the MatchReplay folder from Steam's `libraryfolders.vdf` and Ubisoft Connect's games dir; first existing folder wins, else None | `detect_replay_dir()` | `server.py` (`/api/setup-defaults`) |
 | `live_budget.py` | r6data rate-limit ledger (40/min, 200/hr, 400/day — confirmed from the v2 API's response headers); refuses calls near a cap | atomic reserve/release functions | `data/live_stats.py` |
 | `replay_ingest.py` | Everything replay: folder scanning, ingestion (via rec_parser_client), and the deterministic read APIs over ingested data | `sync_replays()`, `sync_replays_with_progress()`, `get_match_history()`, `get_match_detail()`, `get_coaching_signals()` | `server.py`, `cli.py`, the three replay-reading agents |
 | `rank_enrichment.py` | Resolves each match participant's rank at match time from r6data's rank-points history, via `live_stats.py`'s cache/budget pipeline | `enrich_ranks()`, `resolve_rank_at_match()`, `find_unresolved_candidates()` | `data/replay_ingest.py`, `scripts/backfill_replay_ranks.py` |
@@ -163,10 +171,23 @@ CenteredPrompt, the chart primitives under `components/charts/`) do what their n
 | `descriptors.js` | Per-answer-type card builders, keyed `live:{stat_type}` or `source` | the backend→frontend mapping table lives here |
 | `fallback.js` | Generic cards for rows no descriptor claims (e.g. SQL results, replay match-history sub-shapes) | |
 | `vizFormat.js`, `rankTiers.js`, `rankIcons.js`, `operatorIcons.js`, `weaponIcons.js`, `causeIcons.js`, `iconNames.js`, `echartsOptions.js` | Formatting helpers, rank-points → tier name (`rankTiers.js`) and → season-aware tier+badge-icon (`rankIcons.js`, what `descriptors.js` actually calls), operator name → vendored icon URL (`operatorIcons.js`), weapon name → vendored icon URL (`weaponIcons.js`, mirrors `operatorIcons.js`), kill cause (weapon, gadget, unique ability or melee) → icon URL, searching weapons then the scraped gadget set then a hand-authored melee icon (`causeIcons.js`), shared name-normalization logic used by all the icon lookups (`iconNames.js`), card spec → ECharts options | all pure, all unit-tested |
-| `WelcomeCard.jsx` | The setup flow: field validation display, ingest polling (via `pollState.js`), handoff to chat | proceeds to chat on ingest `done` *or* `error` |
+| `InviteCodeCard.jsx` | First-run (and change-code) screen for the desktop build: one field, verified and stored through `/api/invite-code`; `App.jsx` gates on `needsInviteCode(appConfig)` and `TopBar` offers "Invite code" to change it later | |
+| `WelcomeCard.jsx` | The setup flow: field validation display, ingest polling (via `pollState.js`), handoff to chat; holds the form behind a progress bar while the desktop build's first-run seed restores (`bootstrapStatus.js`); the "Try it with example data" button starts the app as GreasyJam with no `/api/setup` call (`exampleProfile.js`) | proceeds to chat on ingest `done` *or* `error` |
+| `exampleProfile.js`, `bootstrapStatus.js` | Pure helpers: the example profile (`{gamertag: 'GreasyJam', replayDir: null, example: true}`), form prefill that never leaks the example identity, and the first-run restore progress/label logic | unit-tested |
 | `VizPanel.jsx` / `ChatColumn.jsx` | Render the viz spec / the message list + input | |
 
-## 4. Supporting directories
+## 4. The hosted proxy (`siege_coach_proxy/`)
+
+The one hosted component of the desktop distribution (ADR-0018). Separate deployable, shares
+no code with the backend beyond conventions.
+
+| Module | Responsibility | Key entry points |
+|---|---|---|
+| `app.py` | FastAPI service: `X-Invite-Code` auth, `X-App-Version` gate (426), per-code daily token and r6data caps (429 with `resets_at`), the shared r6data minute/hour/day budget, model whitelist, and the three passthroughs `POST /v1/ask-model`, `POST /v1/embed`, `GET /v1/r6data` plus `GET /v1/health` and `GET /v1/whoami` | route handlers |
+| `store.py` | SQLite: `invite_codes`, per-code per-day `usage`, `r6data_buckets` | `Store.create_code()`, `revoke_code()`, `usage_today()`, `add_usage()`, `try_reserve_r6data()` |
+| `admin.py` | CLI: `new-code`, `list`, `revoke`, `usage` | `python -m siege_coach_proxy.admin` |
+
+## 5. Supporting directories
 
 - **`db/`** — `schema.sql` (idempotent, re-runnable in full — the project's "migration
   framework", see ADR-0008) and `load.py` (CSV → Postgres loader for the encyclopedia +

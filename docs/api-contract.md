@@ -6,9 +6,12 @@ agents' docstrings (payload shapes), `siege_coach_frontend/src/api.js` + `chatLo
 documentation, not generated — if you change an endpoint or an answer field, update this
 file in the same commit.
 
-The server is personal/local only: no auth, CORS locked to the Vite dev origins
-(`http://localhost:5173`, `http://127.0.0.1:5173`), base URL `http://localhost:8000`
-(overridable via `VITE_API_BASE`).
+The server is single-user and loopback-only: no auth, CORS allowed only for the Vite dev
+origins (`http://localhost:5173`, `http://127.0.0.1:5173`). In dev the frontend talks to
+`http://localhost:8000` (`VITE_API_BASE`, default). In the desktop build the backend also
+serves the built frontend at `/` (`server.static_dir()`), the bundle is built with
+`VITE_API_BASE=` (empty, same origin), and `python -m siege_coach_backend.desktop` binds a
+free `127.0.0.1` port and writes it to `%LOCALAPPDATA%\SiegeCoach\port` for the Tauri shell.
 
 **Error convention, project-wide:** domain failures travel *inside* a `200` body as
 `{"error": "..."}` — the never-raise contract. A non-2xx status only happens when
@@ -71,6 +74,43 @@ On `ok: true` the server starts **one** background daemon thread running replay
 ingestion (a second `/api/setup` while one is running does not start another) and the
 UI transitions to polling `/api/ingest-status`. Known simplification: a transient
 r6data outage also renders as "not found" — the user just retries.
+
+### GET `/api/setup-defaults` — prefill the replay folder
+
+`{"replay_dir": string|null}`: the first existing `MatchReplay` folder under any Steam library
+(from `steamapps/libraryfolders.vdf`) or Ubisoft Connect's games dir (`data/replay_dir_detect.py`).
+`WelcomeCard` fills an empty replay-folder field with it; never overwrites a typed or stored value.
+
+### GET `/api/app-config` and POST `/api/invite-code` — desktop first run
+
+`GET /api/app-config` -> `{"proxy": bool, "invite_code_set": bool, "app_version": str}`. When
+`proxy` is true and no code is set, `App.jsx` shows `InviteCodeCard` before anything else.
+`POST /api/invite-code` `{"code"}` -> `{"ok": bool, "label": str|null, "error": str|null}`;
+the backend verifies the code against the proxy's `/v1/whoami`, then stores it in
+`%LOCALAPPDATA%\SiegeCoach\config.json` and the process environment. Never raises; a proxy
+rejection's own message comes back as `error`. In dev (`PROXY_URL` unset) `proxy` is false and
+the gate never shows.
+
+### GET `/api/bootstrap-status` — first-run seed restore progress (desktop build)
+
+```jsonc
+{ "state": "idle" | "restoring" | "done" | "error",
+  "table": "round_performance_data" | null, "tables_done": 13, "tables_total": 28,
+  "bytes_done": 21922808, "bytes_total": 74674976, "error": null | "..." }
+```
+
+`idle` means nothing to restore (always the case in dev). `App.jsx` polls this on mount and
+renders `FirstRunGate` -- a splash while the status is unknown, a progress bar while
+`restoring`, and an explicit failure view (showing `error`) on `error` -- before any other
+view, so neither a stored profile nor the welcome form can reach a database mid-restore. The
+continue/settle/give-up decision is `nextBootstrapPoll()` in `bootstrapStatus.js` (pure,
+tested); after 5 consecutive fetch failures the gate opens rather than dead-ending, and the
+ask/setup paths report unreachability themselves. The whole 74.7 MB seed (4M ranked rows,
+GreasyJam's replays, reference tables, schema embeddings) takes about a minute.
+
+The hosted-proxy client remembers rejections per scope: 401/426 block everything, an LLM-quota
+429 blocks everything (every path classifies first), but an r6data-quota 429 only makes live
+lookups degrade to the cache/error -- historical and local replay questions keep working.
 
 ### GET `/api/ingest-status` — poll ingestion progress
 
@@ -508,6 +548,27 @@ never-raise contract is supposed to prevent. `renderAnswer()` handles it via the
 
 ---
 
+## 2i. The hosted proxy's contract (desktop builds only)
+
+Not part of the backend<->frontend surface: this is what `clients/proxy_client.py` speaks to
+`siege_coach_proxy/` when `PROXY_URL` is set (ADR-0018). Every request carries
+`X-Invite-Code` and `X-App-Version`.
+
+| Endpoint | Body / params | 200 response |
+|---|---|---|
+| `POST /v1/ask-model` | the `ask_model()` kwargs: `model`, `messages`, `max_tokens`, `temperature`, optional `system` (string or cache_control block list) | `{"text": str, "usage": {input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens}}` |
+| `POST /v1/embed` | `{"texts": [str], "input_type": "query"}` | `{"embeddings": [[float, ...]]}` |
+| `GET /v1/r6data` | `path` (one of `/r6/api/v2/profile`, `/r6/api/v2/operators`) plus r6data's query params, forwarded verbatim | `{"status": <r6data HTTP status>, "body": <r6data body text>}` -- the backend re-applies its own r6data status handling to these |
+| `GET /v1/whoami` | none | `{"label", "daily_token_cap", "daily_r6data_cap", "used_today": {tokens, llm_calls, r6data_calls}}` |
+| `GET /v1/health` | none, no code needed | `{"ok": true, "min_app_version": str|null}` |
+
+Rejections are `{"error": {"code", "message", ...}}` with `message` safe to show verbatim:
+`401 invalid_invite_code`, `426 upgrade_required` (+`min_version`), `429 quota_exceeded`
+(+`resets_at`, next UTC midnight) or `429 shared_r6data_budget` (+`resets_at`, next minute),
+`400 model_not_allowed`, `413` prompt or embed too large, `502 upstream_error`. The backend
+remembers 401/426/429 and refuses `answer()` up front with the same message until the reset
+passes (`source: "proxy"`, `error: message`).
+
 ## 3. Conversation state contract
 
 The server keeps **no** conversation state. Each `/api/ask` request carries the full
@@ -530,6 +591,11 @@ Implication worth knowing: since history contains the *prose* answers rather tha
 rows, follow-up resolution can only carry forward facts that made it into a chat bubble.
 
 ## 4. The welcome / ingestion polling flow
+
+**Example Data mode** bypasses this flow entirely: the welcome card's secondary button stores
+`{gamertag: 'GreasyJam', replayDir: null, example: true}` and goes straight to chat; every
+`/api/ask` then carries `gamertag: 'GreasyJam'`, whose replay rows come from the first-run
+seed. `TopBar` shows an "Example data" chip while that profile is active.
 
 ```mermaid
 sequenceDiagram

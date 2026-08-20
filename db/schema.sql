@@ -2,10 +2,6 @@
 -- run once before loading data:
 --   psql siege_coach < db/schema.sql
 
--- Required by schema_embeddings' vector column below (Phase 2 RAG). Must exist before that
--- CREATE TABLE runs, so it's declared here rather than left to scripts/embed_schema.py.
-CREATE EXTENSION IF NOT EXISTS vector;
-
 CREATE TABLE IF NOT EXISTS operators (
     id                  SERIAL PRIMARY KEY,
     name                TEXT NOT NULL,
@@ -397,17 +393,28 @@ ALTER TABLE replay_matches ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT
 -- deltas -- the two sources' time_in_seconds values are not directly comparable.
 ALTER TABLE replay_engagements ADD COLUMN IF NOT EXISTS time_in_seconds NUMERIC;
 
--- Phase 2 RAG: pgvector embeddings of the hand-written schema chunks (scripts/embed_schema.py's
--- CHUNKS list) that schema_context.py retrieves against for the historical text-to-SQL path.
--- 1024 dims matches Voyage AI's voyage-3 model, used both here and for query-time embedding in
--- schema_context.py. scripts/embed_schema.py is the one-time populate/refresh script; nothing
--- else writes to this table.
+-- Phase 2 RAG: Voyage embeddings of the hand-written schema chunks (schema_chunks.CHUNKS) that
+-- schema_context.py retrieves against for the historical text-to-SQL path. Stored as a plain
+-- float array: similarity is computed in-process over the dozen rows, so no vector extension
+-- is required (ADR-0017). scripts/embed_schema.py is the one-time populate/refresh script;
+-- nothing else writes to this table.
 CREATE TABLE IF NOT EXISTS schema_embeddings (
     id          SERIAL PRIMARY KEY,
     chunk_id    TEXT UNIQUE NOT NULL,
     content     TEXT NOT NULL,
-    embedding   vector(1024)
+    embedding   DOUBLE PRECISION[]
 );
+-- Databases created before ADR-0017 hold a pgvector vector(1024) column; convert in place.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'schema_embeddings' AND column_name = 'embedding' AND udt_name = 'vector'
+    ) THEN
+        ALTER TABLE schema_embeddings
+            ALTER COLUMN embedding TYPE DOUBLE PRECISION[] USING embedding::real[]::double precision[];
+    END IF;
+END $$;
 ALTER TABLE replay_engagements ADD COLUMN IF NOT EXISTS kill_sequence INTEGER;
 
 -- Every replay query filters on LOWER(username)/LOWER(player_a)/LOWER(player_b) (see

@@ -1,5 +1,45 @@
 # Changelog
 
+## v3.65 — Desktop Distribution: Tauri Installer, Hosted Proxy, Example Data
+**pytest full suite green (1053 passed, 1 skipped). vitest 311/311, lint clean. Retrieval eval
+13/13 (identical rankings across the pgvector removal). Live smoke 46/46 (fixtures; 48/48 with
+`--live` at v3.64). API eval 11/11 (back to green after two weeks red on master). Epic #229.**
+
+Siege Coach now ships to testers as a Windows installer (`Siege Coach_0.1.0_x64-setup.exe`,
+151 MB): a Tauri 2 shell around the backend frozen by PyInstaller, running its own embedded
+PostgreSQL 17.10 (zonky binaries, no system install, no pgvector -- ADR-0017 moved schema-chunk
+similarity to in-process cosine over the 12 embeddings, scored identical before/after). First
+run restores a 74.7 MB seed (the 4M-row ranked sample, reference tables, schema embeddings, and
+GreasyJam's 39 replay matches -- ADR-0020, deliberately not anonymized) in about a minute behind
+a progress screen; warm starts take ~8 s. Process lifecycle is delegated to Windows job objects
+at both levels (shell and sidecar), verified by hard-killing each and watching Postgres die.
+
+The one hosted piece is `siege_coach_proxy/` on Fly.io (ADR-0018): it holds the Anthropic,
+Voyage and r6data keys behind per-tester invite codes with daily token and lookup caps, plus
+the shared r6data v2 budget (40/min, 200/hr, 400/day). The backend's three vendor seams
+(`ask_model()`, the Voyage query embed, the r6data transport) branch to it when `PROXY_URL` is
+set; dev and eval never set it and are byte-identical to before. The desktop app asks for an
+invite code once (stored in `%LOCALAPPDATA%\SiegeCoach\config.json`) and shows an "Example
+data" mode that starts the app as GreasyJam with no gamertag or replay folder.
+
+**The whole-branch review (Project Reviews/2026-08-19) found and this version fixes:** the
+never-raise contract breaking on proxy rejections (`get_live_stats` now folds every
+`ProxyError` into `{error/warning}` with the stale-cache fallback); proxy blocks now scoped so
+an exhausted player-lookup cap no longer refuses historical or local replay questions; the
+proxy reserving the shared r6data budget before validating the request (a reproducible free
+denial of service, now checked in the right order with tests asserting nothing is spent on
+refusals); the proxy's cap table having silently drifted to the old v1 tiers (now pinned equal
+to `live_budget`'s by a test); first-run gating hoisted to `App.jsx` so an unknown status holds
+the app, a failed restore shows its reason, and a returning profile can no longer reach chat
+mid-restore (`nextBootstrapPoll()`, pure and tested); and the desktop bundle's `VITE_API_BASE`
+pinned by `npm run build:desktop` + the Tauri `beforeBuildCommand` instead of by memory.
+
+Also in this span: v3.64's r6data v2 migration happened mid-epic after the v1 API was removed
+outright, and the MatchReplay folder is now auto-detected from Steam's `libraryfolders.vdf` or
+Ubisoft Connect and prefilled. Review items not blocking merge were filed as issues (embedded
+Postgres trust auth, single-instance guard, seed column-list pinning, a11y batch, checksum
+pinning for the Postgres download, and the rest).
+
 ## v3.64 — r6data v1 Removed, Client Migrated to the arenyze v2 API
 **pytest full suite green (988 passed, 1 skipped). Live smoke 48/48 (100%) with `--live`
 canaries against the real v2 API. Issue #247.**

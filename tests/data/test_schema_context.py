@@ -28,21 +28,43 @@ def _fake_conn(rows):
     return conn
 
 
-def test_get_schema_context_returns_joined_chunks_on_success():
+def test_get_schema_context_returns_joined_chunks_ranked_by_similarity():
+    # Ranking happens in-process (ADR-0017), so rows come back in table order and the nearest
+    # chunk must be sorted to the front: the query vector points along the second axis, so
+    # table_maps (aligned with it) beats table_operators (orthogonal).
     fake_voyage = MagicMock()
-    fake_voyage.embed.return_value = MagicMock(embeddings=[[0.1, 0.2]])
-    conn = _fake_conn([("table_operators", "chunk one"), ("table_maps", "chunk two")])
+    fake_voyage.embed.return_value = MagicMock(embeddings=[[0.0, 1.0]])
+    conn = _fake_conn([
+        ("table_operators", "chunk one", [1.0, 0.0]),
+        ("table_maps", "chunk two", [0.0, 1.0]),
+    ])
 
     with patch.object(schema_context, "_get_voyage", return_value=fake_voyage), \
          patch.object(schema_context, "get_conn", return_value=conn):
-        result = schema_context.get_schema_context("How many operators are attackers?")
+        result = schema_context.get_schema_context("How many maps are there?")
 
-    assert result == "chunk one\n\nchunk two"
+    assert result == "chunk two\n\nchunk one"
+
+
+def test_get_schema_context_truncates_to_top_k():
+    fake_voyage = MagicMock()
+    fake_voyage.embed.return_value = MagicMock(embeddings=[[1.0, 0.0]])
+    conn = _fake_conn([
+        ("a", "far", [0.0, 1.0]),
+        ("b", "near", [1.0, 0.0]),
+        ("c", "middling", [1.0, 1.0]),
+    ])
+
+    with patch.object(schema_context, "_get_voyage", return_value=fake_voyage), \
+         patch.object(schema_context, "get_conn", return_value=conn):
+        result = schema_context.get_schema_context("q", top_k=2)
+
+    assert result == "near\n\nmiddling"
 
 
 def test_get_schema_context_falls_back_to_static_schema_on_empty_retrieval():
     # Issue #118: schema_embeddings existing but EMPTY (schema.sql run, embed_schema.py
-    # skipped or failed midway) is not an exception -- the pgvector query succeeds with zero
+    # skipped or failed midway) is not an exception -- the SELECT succeeds with zero
     # rows. Returning "" here means the SQL model generates against no schema at all, and the
     # retry loop feeds it Postgres errors that never mention the real cause. Empty retrieval
     # must degrade to the static fallback exactly like a failed retrieval.
@@ -82,7 +104,10 @@ def test_retrieve_chunk_ids_returns_ranked_ids_not_content():
     # a paragraph came from or where it ranked.
     fake_voyage = MagicMock()
     fake_voyage.embed.return_value = MagicMock(embeddings=[[0.1, 0.2]])
-    conn = _fake_conn([("table_round_performance", "content a"), ("game_notes", "content b")])
+    conn = _fake_conn([
+        ("game_notes", "content b", [0.2, 0.1]),
+        ("table_round_performance", "content a", [0.1, 0.2]),
+    ])
 
     with patch.object(schema_context, "_get_voyage", return_value=fake_voyage), \
          patch.object(schema_context, "get_conn", return_value=conn):

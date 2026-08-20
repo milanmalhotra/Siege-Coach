@@ -32,7 +32,7 @@ flowchart LR
     DISP["dispatch.answer()<br/>(the orchestrator)"]
     INGEST["replay_ingest<br/>(background thread)"]
 
-    PG[("Postgres<br/>(incl. pgvector)")]
+    PG[("Postgres<br/>(incl. schema_embeddings)")]
     ANTH["Anthropic API<br/>(via ask_model, the single door)"]
     R6D["r6data API<br/>(live player stats)"]
     REC["r6-rec-parser<br/>(local .rec replay files)"]
@@ -73,6 +73,22 @@ Key properties visible at this level:
   replay viewer's "View Match Replay" button, not a natural-language question, so it never
   touches `dispatch.answer()`'s classify → agent → narrate pipeline (ADR-0015).
 
+### 1a. The desktop distribution
+
+The same system ships to testers as a Windows app (epic #229, ADR-0019). Nothing in the
+request flow changes; only who runs each box:
+
+- A Tauri shell spawns the frozen backend (`siege_coach_backend.desktop` via PyInstaller),
+  which starts an embedded Postgres (`embedded_pg.py`, ADR-0017 made it extension-free),
+  restores the first-run seed (`seed_restore.py`, ADR-0020), and serves the API plus the
+  built React bundle from one loopback origin. The shell's webview is the "React chat UI"
+  box above.
+- The Anthropic, Voyage and r6data arrows go through the hosted proxy
+  (`siege_coach_proxy/`, ADR-0018) when `PROXY_URL` is set, gated by a per-tester invite
+  code. Dev and eval leave it unset and call vendors directly.
+- `docs/proxy-deploy.md` is the proxy runbook; `docs/api-contract.md` section 2i is its wire
+  contract.
+
 ## 2. The four data planes
 
 The system is easiest to reason about as four planes with different trust models:
@@ -107,7 +123,7 @@ flowchart TD
 
     Q --> RF --> CI
 
-    CI -->|historical| SQLGEN["get_schema_context()<br/>RAG-retrieved schema chunks (pgvector)"]
+    CI -->|historical| SQLGEN["get_schema_context()<br/>RAG-retrieved schema chunks (in-process cosine)"]
     SQLGEN --> ASKSQL["ask_model() generates SQL  [LLM]"]
     ASKSQL --> RUNQ["run_query() against Postgres<br/>retry loop: on error, build_retry_prompt()<br/>and regenerate, up to max_retries"]
 
@@ -172,7 +188,7 @@ sequenceDiagram
     S->>D: answer(resolved_question, default_username=gamertag)
     D->>M: classify_intent(question)
     M-->>D: {"intent": "historical", ...}
-    D->>PG: get_schema_context(question) — pgvector similarity search
+    D->>PG: get_schema_context(question) — load schema_embeddings, cosine in-process
     PG-->>D: relevant schema chunks
     D->>M: schema chunks + question (SQL system prompt)
     M-->>D: generated SQL
@@ -204,6 +220,12 @@ validating the model's output before trusting it. Everything numeric is determin
 | `shape_live_rows()` | `agents/live.py` | Select which already-fetched live rows answer the question (including a `current_season` vs `career` scope pick for no-season `stats` questions, issue #154) | Every returned row is checked against the original set; an invented or altered row discards the whole selection |
 | `narrate_rows()` | `agents/narration.py` | 1–3 sentences of coach prose over already-fetched rows | Additive and best-effort: empty/overlong output, a number that doesn't trace back to the shown rows/question/row-counts within 0–2dp rounding (issue #121), or any exception → `None`, consumers fall back to raw rows |
 | `run_explanation_model()` | `agents/narration.py` | Richer prose for evaluation + match-detail answers | Never raises; output leaking excluded metric names (KOST etc.) is discarded |
+
+**Proxy mode.** When `PROXY_URL` is set (the desktop build), none of these call sites talk
+to Anthropic directly: `ask_model()`, the Voyage query embed in `schema_context.py`, and
+`r6data_client._request()` post to `clients/proxy_client.py`, which forwards to the hosted
+Siege Coach proxy with the user's invite code. Same kwargs, same return shapes, so nothing
+above this line changes. Dev and eval leave `PROXY_URL` unset.
 
 Deterministic by design (no LLM involvement, ever): Impact Score scoring
 (`domain/impact_score.py`), coaching signals and match history/detail retrieval

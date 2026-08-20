@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { postSetup, getIngestStatus } from '../utils/api.js'
+import { postSetup, getIngestStatus, getSetupDefaults } from '../utils/api.js'
+import { makeExampleProfile, formDefaults } from '../utils/exampleProfile.js'
 import { nextPollState } from '../utils/pollState.js'
 import { scanStatusLabel, scanProgressPercent } from '../utils/scanStatus.js'
 
 const POLL_MS = 750
 
 export default function WelcomeCard({ defaults, onStarted }) {
-  const [gamertag, setGamertag] = useState(defaults?.gamertag ?? '')
-  const [replayDir, setReplayDir] = useState(defaults?.replayDir ?? '')
+  const initial = formDefaults(defaults)
+  const [gamertag, setGamertag] = useState(initial.gamertag)
+  const [replayDir, setReplayDir] = useState(initial.replayDir)
   const [errors, setErrors] = useState({ gamertag: null, replay_dir: null })
   const [phase, setPhase] = useState('idle') // 'idle' | 'submitting' | 'scanning' | 'scan_error'
   const [scan, setScan] = useState(null)
@@ -20,6 +22,20 @@ export default function WelcomeCard({ defaults, onStarted }) {
   useEffect(() => {
     onStartedRef.current = onStarted
   })
+
+  // Prefill the replay folder from the machine's Steam/Ubisoft install when the user has not
+  // typed or stored one. Only fills an empty field, never overwrites.
+  useEffect(() => {
+    if (initial.replayDir) return
+    let cancelled = false
+    getSetupDefaults()
+      .then((d) => {
+        if (!cancelled && d && d.replay_dir) setReplayDir((cur) => cur || d.replay_dir)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   // Polling lives entirely in this effect, keyed on phase -- React owns the lifecycle via its
   // own cleanup, so there's no persistent ref surviving across StrictMode's dev-only
@@ -91,6 +107,14 @@ export default function WelcomeCard({ defaults, onStarted }) {
     }
   }
 
+  // Example Data: no /api/setup call, no scan. GreasyJam's matches ship in the seed, so the
+  // app is usable the moment the profile is stored. FirstRunGate in App.jsx guarantees the
+  // seed restore has finished before this card can render at all.
+  function handleExample() {
+    if (phase !== 'idle') return
+    onStartedRef.current(makeExampleProfile())
+  }
+
   function handleCancelScan() {
     setScan(null)
     setPhase('idle')
@@ -143,6 +167,15 @@ export default function WelcomeCard({ defaults, onStarted }) {
             </label>
             <button className="rajdhani btn-start" type="submit" disabled={phase !== 'idle'}>
               Start coaching
+            </button>
+            <button
+              type="button"
+              className="rajdhani btn-secondary btn-example"
+              onClick={handleExample}
+              disabled={phase !== 'idle'}
+              title="Explore Siege Coach as GreasyJam, using bundled match data"
+            >
+              Try it with example data
             </button>
           </>
         ) : (

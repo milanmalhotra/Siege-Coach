@@ -1,0 +1,5 @@
+# The only image built from this repo is the proxy; keep the build context to that package.
+*
+!siege_coach_proxy/
+siege_coach_proxy/__pycache__/
+siege_coach_proxy/*.sqlite*

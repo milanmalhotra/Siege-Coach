@@ -14,7 +14,7 @@ is large, mostly irrelevant to any single question, and grows with every table a
 
 Phase 2 replaced prompt-stuffing with retrieval: the schema description is split into
 purpose-written chunks (`data/schema_context.py`), embedded once via Voyage AI
-(`scripts/embed_schema.py`) into a pgvector table, and each question retrieves only its
+(`scripts/embed_schema.py`) into the `schema_embeddings` table (originally pgvector, plain float arrays since ADR-0017), and each question retrieves only its
 top-k relevant chunks for the SQL prompt. The naive baseline's score stayed in the
 CHANGELOG as the comparison point.
 

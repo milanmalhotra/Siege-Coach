@@ -34,6 +34,8 @@ Usage: venv/Scripts/python eval/run_api_eval.py
 import json
 import sys
 import threading
+import os
+import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
@@ -184,7 +186,73 @@ def run_replay_endpoint(case: dict):
     return True, ""
 
 
+def run_setup_defaults(case: dict):
+    """GET /api/setup-defaults must answer {replay_dir: str|null} for both detector
+    outcomes, and fold a detector crash into null rather than a 500 (never-raise)."""
+    with patch.object(server.replay_dir_detect, "detect_replay_dir", lambda: "C:/detected/MatchReplay"):
+        found = client.get("/api/setup-defaults").json()
+    if found != {"replay_dir": "C:/detected/MatchReplay"}:
+        return False, f"detected shape wrong: {found}"
+    with patch.object(server.replay_dir_detect, "detect_replay_dir", lambda: None):
+        missing = client.get("/api/setup-defaults").json()
+    if missing != {"replay_dir": None}:
+        return False, f"not-detected shape wrong: {missing}"
+    def boom():
+        raise RuntimeError("registry exploded")
+    with patch.object(server.replay_dir_detect, "detect_replay_dir", boom):
+        resp = client.get("/api/setup-defaults")
+    if resp.status_code != 200 or resp.json() != {"replay_dir": None}:
+        return False, f"detector crash leaked: {resp.status_code} {resp.text[:120]}"
+    return True, ""
+
+
+def run_app_config(case: dict):
+    with patch.dict(os.environ, {}, clear=False):
+        os.environ.pop("PROXY_URL", None)
+        os.environ.pop("PROXY_INVITE_CODE", None)
+        dev = client.get("/api/app-config").json()
+    if dev["proxy"] is not False or dev["invite_code_set"] is not False or "app_version" not in dev:
+        return False, f"dev shape wrong: {dev}"
+    with patch.dict(os.environ, {"PROXY_URL": "https://proxy.example", "PROXY_INVITE_CODE": "x"}):
+        desktop = client.get("/api/app-config").json()
+    if desktop["proxy"] is not True or desktop["invite_code_set"] is not True:
+        return False, f"desktop shape wrong: {desktop}"
+    return True, ""
+
+
+def run_invite_code(case: dict):
+    with tempfile.TemporaryDirectory() as tmp, \
+         patch.dict(os.environ, {"SIEGE_COACH_DATA_DIR": tmp}):
+        os.environ.pop("PROXY_URL", None)
+        no_proxy = client.post("/api/invite-code", json={"code": "abc"}).json()
+        if no_proxy["ok"] is not False or not no_proxy["error"]:
+            return False, f"no-proxy build accepted a code: {no_proxy}"
+        with patch.dict(os.environ, {"PROXY_URL": "https://proxy.example"}):
+            blank = client.post("/api/invite-code", json={"code": "  "}).json()
+            if blank["ok"] is not False:
+                return False, f"blank code accepted: {blank}"
+            def reject(code):
+                raise server.proxy_client.ProxyInviteError("Your invite code was not recognized.")
+            with patch.object(server.proxy_client, "whoami", reject):
+                bad = client.post("/api/invite-code", json={"code": "bad"}).json()
+            if bad != {"ok": False, "error": "Your invite code was not recognized."}:
+                return False, f"rejection shape wrong: {bad}"
+            if server.app_config.get_invite_code() is not None:
+                return False, "a rejected code was stored"
+            with patch.object(server.proxy_client, "whoami", lambda code: {"label": "friend"}):
+                good = client.post("/api/invite-code", json={"code": "good-1"}).json()
+            if good != {"ok": True, "label": "friend", "error": None}:
+                return False, f"success shape wrong: {good}"
+            if server.app_config.get_invite_code() != "good-1":
+                return False, "accepted code was not stored"
+    os.environ.pop("PROXY_INVITE_CODE", None)  # set by app_config on success; keep cases isolated
+    return True, ""
+
+
 SCENARIOS = {
+    "setup_defaults": run_setup_defaults,
+    "app_config": run_app_config,
+    "invite_code": run_invite_code,
     "setup_validation": run_setup_validation,
     "setup_flow": run_setup_flow,
     "setup_error": run_setup_error,

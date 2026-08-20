@@ -5,10 +5,12 @@ v2: embeds the question via Voyage AI and retrieves the top-k relevant schema ch
 """
 
 import logging
+import math
 import os
 import voyageai
 from dotenv import load_dotenv
 
+from siege_coach_backend.clients import proxy_client
 from siege_coach_backend.data.connection import get_conn
 from siege_coach_backend.data.schema_chunks import CHUNKS
 
@@ -19,7 +21,7 @@ logger = logging.getLogger(__name__)
 _voyage_client = None
 
 # v1's prompt-stuffing baseline, kept as a fallback for when the RAG retrieval path fails
-# (missing VOYAGE_API_KEY, Voyage outage, pgvector query failure) or retrieves nothing
+# (missing VOYAGE_API_KEY, Voyage outage, schema_embeddings query failure) or retrieves nothing
 # (issue #118). Derived from the SAME chunk list embed_schema.py embeds (issue #124) -- it
 # was previously a hand-maintained parallel copy whose "keep both in sync" comment was the
 # only enforcement, and it drifted: a Voyage outage silently dropped the weapon-type format
@@ -52,30 +54,45 @@ def _get_voyage():
 # this comment used to claim. Re-measure retrieval ranks when touching CHUNKS, don't assume.
 # Issue #17's retrieval eval (eval/retrieval_cases.json) now catches an eviction directly
 # instead of via mysterious downstream SQL failures.
+def _embed_query(question: str) -> list:
+    if proxy_client.enabled():
+        body = proxy_client.post("/v1/embed", {"texts": [question], "input_type": "query"})
+        return body["embeddings"][0]
+    result = _get_voyage().embed([question], model="voyage-3", input_type="query")
+    return result.embeddings[0]
+
+
+def _cosine(a: list, b: list) -> float:
+    dot = sum(x * y for x, y in zip(a, b))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(x * x for x in b))
+    if na == 0.0 or nb == 0.0:
+        return 0.0
+    return dot / (na * nb)
+
+
 def _retrieve(question: str, top_k: int) -> list:
     """Embed the question and return the top-k (chunk_id, content) pairs from
-    schema_embeddings, ranked nearest-first. No error handling -- callers decide whether a
+    schema_embeddings, ranked nearest-first by cosine similarity. Similarity is computed
+    in-process over every stored row (a dozen 1024-dim vectors, well under a millisecond),
+    so the DB needs no vector extension. No error handling -- callers decide whether a
     failure should raise (retrieve_chunk_ids, for eval use) or fall back
     (get_schema_context, for the production SQL-generation path)."""
-    client = _get_voyage()
-    result = client.embed([question], model="voyage-3", input_type="query")
-    q_vec = result.embeddings[0]
+    q_vec = _embed_query(question)
 
     conn = get_conn()
     try:
         cur = conn.cursor()
-        cur.execute(
-            """
-            SELECT chunk_id, content
-            FROM schema_embeddings
-            ORDER BY embedding <=> %s::vector
-            LIMIT %s
-            """,
-            (q_vec, top_k),
-        )
-        return cur.fetchall()
+        cur.execute("SELECT chunk_id, content, embedding FROM schema_embeddings")
+        rows = cur.fetchall()
     finally:
         conn.close()
+
+    scored = sorted(
+        ((_cosine(q_vec, emb), chunk_id, content) for chunk_id, content, emb in rows),
+        key=lambda t: t[0], reverse=True,
+    )
+    return [(chunk_id, content) for _, chunk_id, content in scored[:top_k]]
 
 
 def retrieve_chunk_ids(question: str, top_k: int = 5) -> list:
@@ -91,7 +108,7 @@ def retrieve_chunk_ids(question: str, top_k: int = 5) -> list:
 def get_schema_context(question: str, top_k: int = 5) -> str:
     """Embed the question and retrieve the top-k most relevant schema chunks. Falls back to
     STATIC_SCHEMA_FALLBACK (full prompt-stuffing, no retrieval) if the Voyage embed call or the
-    pgvector query fails, OR if the query succeeds but returns zero chunks (issue #118:
+    schema_embeddings query fails, OR if the query succeeds but returns zero chunks (issue #118:
     schema_embeddings created but never populated) -- so a Voyage outage or an unseeded table
     degrades the historical path rather than crashing or blanking it."""
     try:

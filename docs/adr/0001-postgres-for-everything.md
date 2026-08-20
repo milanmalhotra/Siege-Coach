@@ -1,6 +1,6 @@
 # ADR-0001: Postgres for everything — pgvector in the app database, no separate vector store
 
-**Status:** Accepted (retroactive — decided at project start / Phase 2, documented 2026-07-24)
+**Status:** Accepted (retroactive — decided at project start / Phase 2, documented 2026-07-24). The pgvector clause is superseded by [ADR-0017](0017-in-process-schema-chunk-similarity.md) (2026-08-17); "one Postgres, no separate vector store" still holds.
 
 ## Context
 

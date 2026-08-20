@@ -49,7 +49,7 @@ user question
   -> resolve_followup()   (rewrites conversational follow-ups into standalone questions)
   -> classify_intent()    -> one of three intents:
 
-     "historical"    -> RAG-retrieved schema chunks (pgvector) -> Claude generates SQL
+     "historical"    -> RAG-retrieved schema chunks (Voyage embeddings) -> Claude generates SQL
                          -> Postgres executes -> retry loop on failure
 
      "live_player"    -> stat_type dispatches to:
@@ -78,6 +78,7 @@ an empty result or an `{"error": ...}` dict.
 - [`docs/api-contract.md`](docs/api-contract.md) — each endpoint and every answer-payload variant the frontend switches on
 - [`docs/modules.md`](docs/modules.md) — backend layering diagram and per-module responsibilities
 - [`docs/schema.md`](docs/schema.md) — database ER diagrams
+- [`docs/proxy-deploy.md`](docs/proxy-deploy.md) — runbook for the hosted proxy on Fly.io (deploy, invite codes, key rotation)
 - [`docs/adr/`](docs/adr/README.md) — architecture decision records for the ten decisions that shaped the codebase
 
 ---
@@ -87,7 +88,7 @@ an empty result or an `{"error": ...}` dict.
 | Thing | Choice |
 |-------|--------|
 | Language | Python (backend), JS/React (frontend) |
-| Database | PostgreSQL (+ pgvector for schema-chunk retrieval) |
+| Database | PostgreSQL (schema-chunk embeddings stored as float arrays, ranked in-process) |
 | LLM | Claude via the Anthropic API |
 | Backend server | FastAPI (`siege_coach_backend/server.py`) |
 | Frontend | React + Vite chat UI (`siege_coach_frontend/`) |
@@ -95,6 +96,15 @@ an empty result or an `{"error": ...}` dict.
 | Tests | pytest (backend), vitest (frontend pure-logic modules) |
 
 ---
+
+## Install (testers)
+
+Siege Coach ships as a Windows installer: a Tauri window around the full backend, with its own
+embedded PostgreSQL, a bundled example dataset, and the hosted API proxy doing the vendor
+calls (you need an invite code, not API keys). Download the latest `Siege Coach_*_x64-setup.exe`
+from the GitHub Releases page, run it, and paste your invite code when asked. First launch
+takes about a minute while the local database is prepared; after that it starts in seconds.
+"Try it with example data" explores the app as GreasyJam without a gamertag or replay folder.
 
 ## Setup
 

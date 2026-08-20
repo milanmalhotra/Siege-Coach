@@ -27,3 +27,7 @@ as the change they describe.
 | [0014](0014-rank-at-match-time-via-seasonal-history.md) | Rank-at-match-time via r6data's seasonalStats history, resolved post-ingestion |
 | [0015](0015-match-replay-endpoint-outside-dispatch.md) | Match replay data bypasses the NL dispatch pipeline |
 | [0016](0016-kill-cause-over-loadout-primary.md) | The kill feed reports the parser's per-kill cause, not the loadout primary |
+| [0017](0017-in-process-schema-chunk-similarity.md) | Schema-chunk similarity computed in-process, not by pgvector (partially supersedes 0001) |
+| [0018](0018-hosted-proxy-with-invite-codes.md) | One hosted proxy holds the vendor keys, gated by invite codes |
+| [0019](0019-tauri-desktop-packaging.md) | Desktop packaging — Tauri shell, PyInstaller sidecar, embedded Postgres |
+| [0020](0020-first-run-seed-with-example-data.md) | First-run seed ships real GreasyJam data as the Example Data identity |
