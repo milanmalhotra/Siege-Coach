@@ -20,6 +20,13 @@ from compression import zstd
 
 logger = logging.getLogger(__name__)
 
+# Bumped to 2 when the manifest gained per-table column lists. Format 1 seeds carry no column
+# list and can only be loaded positionally, which silently shifts data whenever the building
+# database's column order differs from the restoring one's -- exactly what shipped in v3.65.
+# They are refused rather than guessed at. build_seed_dump.py imports this constant so the
+# writer and the reader can never disagree about it.
+SEED_FORMAT = 2
+
 _LOCK = threading.Lock()
 _STATE = {"state": "idle", "table": None, "tables_done": 0, "tables_total": 0,
           "bytes_done": 0, "bytes_total": 0, "error": None}
@@ -90,6 +97,11 @@ def restore(seed_path: Path, admin_url: str) -> dict:
     try:
         with tarfile.open(seed_path, "r") as tar:
             manifest = json.loads(tar.extractfile("manifest.json").read().decode("utf-8"))
+            if manifest.get("format") != SEED_FORMAT:
+                raise ValueError(
+                    f"seed format {manifest.get('format')!r} is not {SEED_FORMAT}; rebuild it "
+                    "with db/build_seed_dump.py"
+                )
             tables = manifest["tables"]
             _set(state="restoring", table=None, tables_done=0, tables_total=len(tables),
                  bytes_done=0, bytes_total=sum(t["compressed_bytes"] for t in tables), error=None)
@@ -111,7 +123,12 @@ def restore(seed_path: Path, admin_url: str) -> dict:
                     name = t["name"]
                     _set(table=name)
                     member = tar.extractfile(f"{name}.copy.zst")
-                    cur.copy_expert(f'COPY "{name}" FROM STDIN', _ZstdReader(member, on_bytes))
+                    # Named columns, never positional: the building database's column order is
+                    # its own ALTER TABLE history and need not match this freshly-created
+                    # schema's.
+                    columns = ", ".join(f'"{c}"' for c in t["columns"])
+                    cur.copy_expert(f'COPY "{name}" ({columns}) FROM STDIN',
+                                    _ZstdReader(member, on_bytes))
                     _set(tables_done=i + 1)
                 _reset_sequences(cur)
                 conn.commit()

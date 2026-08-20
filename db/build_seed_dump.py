@@ -24,11 +24,12 @@ import psycopg2
 from compression import zstd
 from dotenv import load_dotenv
 
+from siege_coach_backend.seed_restore import SEED_FORMAT
+
 load_dotenv()
 
 DEFAULT_OUT = Path(__file__).resolve().parents[1] / "siege_coach_desktop" / "resources" / "seed" / "siege-coach-seed.tar"
 EXCLUDED_TABLES = {"live_stats_cache", "live_api_usage", "rank_lookup_failures"}
-SEED_FORMAT = 1
 
 
 class _ZstdSink(io.RawIOBase):
@@ -65,6 +66,15 @@ def seed_tables(cur) -> list:
     return [r[0] for r in cur.fetchall() if r[0] not in EXCLUDED_TABLES]
 
 
+def table_columns(cur, name: str) -> list:
+    cur.execute("""
+        SELECT column_name FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = %s
+        ORDER BY ordinal_position
+    """, (name,))
+    return [r[0] for r in cur.fetchall()]
+
+
 def build(out: Path, database_url: str) -> dict:
     conn = psycopg2.connect(database_url)
     cur = conn.cursor()
@@ -76,15 +86,20 @@ def build(out: Path, database_url: str) -> dict:
         for name in tables:
             cur.execute(f'SELECT count(*) FROM "{name}"')
             rows = cur.fetchone()[0]
+            # The column list travels with the data so the restore can name its columns
+            # instead of trusting that this database's order matches the restoring one's.
+            columns = table_columns(cur, name)
+            column_list = ", ".join(f'"{c}"' for c in columns)
             buf = io.BytesIO()
             sink = _ZstdSink(buf)
-            cur.copy_expert(f'COPY "{name}" TO STDOUT', sink)
+            cur.copy_expert(f'COPY "{name}" ({column_list}) TO STDOUT', sink)
             sink.finish()
             info = tarfile.TarInfo(f"{name}.copy.zst")
             info.size = buf.tell()
             buf.seek(0)
             tar.addfile(info, buf)
-            manifest["tables"].append({"name": name, "rows": rows, "raw_bytes": sink.raw,
+            manifest["tables"].append({"name": name, "rows": rows, "columns": columns,
+                                       "raw_bytes": sink.raw,
                                        "compressed_bytes": sink.compressed})
             print(f"  {name:<32} {rows:>9,} rows  {sink.raw / 1e6:8.1f} MB -> {sink.compressed / 1e6:6.1f} MB")
         payload = json.dumps(manifest, indent=1).encode("utf-8")
