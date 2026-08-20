@@ -7,6 +7,29 @@ export function isBootstrapping(status) {
   return Boolean(status && status.state === 'restoring')
 }
 
+export function isBootstrapError(status) {
+  return Boolean(status && status.state === 'error')
+}
+
+export const MAX_BOOTSTRAP_POLL_FAILURES = 5
+
+// Pure decision step for App's first-run poll, mirroring pollState.js's nextPollState:
+// keep polling while restoring, settle on idle/done/error (the caller renders error itself),
+// and only give up on the backend after MAX consecutive fetch failures ('unreachable', which
+// the caller treats as "no restore to wait for" -- the ask/setup paths report unreachability
+// with their own messages).
+export function nextBootstrapPoll(prevFailureCount, outcome) {
+  if (outcome.type === 'success') {
+    if (outcome.status.state === 'restoring') return { action: 'continue', failureCount: 0 }
+    return { action: 'settled', failureCount: 0 }
+  }
+  const failureCount = prevFailureCount + 1
+  if (failureCount >= MAX_BOOTSTRAP_POLL_FAILURES) {
+    return { action: 'unreachable', failureCount }
+  }
+  return { action: 'continue', failureCount }
+}
+
 export function bootstrapProgressPercent(status) {
   if (!status || !status.bytes_total) return null
   const pct = (100 * (status.bytes_done || 0)) / status.bytes_total

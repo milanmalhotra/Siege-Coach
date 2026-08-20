@@ -1,66 +1,119 @@
 [
-  {
-    "id": "api_setup_bad_gamertag",
-    "scenario": "setup_validation",
-    "gamertag": "nosuchplayer12345", "gamertag_valid": false,
-    "replay_dir": "C:/fake/replays", "folder_valid": true,
-    "expected_response": {"ok": false, "errors": {"gamertag": "Gamertag not found on Ubisoft servers", "replay_dir": null}},
-    "notes": "Field-level error with the mockups' exact copy; the valid folder must NOT be flagged."
+ {
+  "id": "api_setup_bad_gamertag",
+  "scenario": "setup_validation",
+  "gamertag": "nosuchplayer12345",
+  "gamertag_valid": false,
+  "replay_dir": "C:/fake/replays",
+  "folder_valid": true,
+  "expected_response": {
+   "ok": false,
+   "errors": {
+    "gamertag": "Gamertag not found on Ubisoft servers",
+    "replay_dir": null
+   }
   },
-  {
-    "id": "api_setup_bad_folder",
-    "scenario": "setup_validation",
-    "gamertag": "GreasyJam", "gamertag_valid": true,
-    "replay_dir": "C:/does/not/exist", "folder_valid": false,
-    "expected_response": {"ok": false, "errors": {"gamertag": null, "replay_dir": "Folder not found or contains no .rec files"}},
-    "notes": "Folder error alone; the valid gamertag must NOT be flagged."
+  "notes": "Field-level error with the mockups' exact copy; the valid folder must NOT be flagged."
+ },
+ {
+  "id": "api_setup_bad_folder",
+  "scenario": "setup_validation",
+  "gamertag": "GreasyJam",
+  "gamertag_valid": true,
+  "replay_dir": "C:/does/not/exist",
+  "folder_valid": false,
+  "expected_response": {
+   "ok": false,
+   "errors": {
+    "gamertag": null,
+    "replay_dir": "Folder not found or contains no .rec files"
+   }
   },
-  {
-    "id": "api_setup_both_bad",
-    "scenario": "setup_validation",
-    "gamertag": "nosuchplayer12345", "gamertag_valid": false,
-    "replay_dir": "C:/does/not/exist", "folder_valid": false,
-    "expected_response": {"ok": false, "errors": {"gamertag": "Gamertag not found on Ubisoft servers", "replay_dir": "Folder not found or contains no .rec files"}},
-    "notes": "Both errors reported together in one response -- the UI shows them independently."
+  "notes": "Folder error alone; the valid gamertag must NOT be flagged."
+ },
+ {
+  "id": "api_setup_both_bad",
+  "scenario": "setup_validation",
+  "gamertag": "nosuchplayer12345",
+  "gamertag_valid": false,
+  "replay_dir": "C:/does/not/exist",
+  "folder_valid": false,
+  "expected_response": {
+   "ok": false,
+   "errors": {
+    "gamertag": "Gamertag not found on Ubisoft servers",
+    "replay_dir": "Folder not found or contains no .rec files"
+   }
   },
-  {
-    "id": "api_setup_happy_and_double_start",
-    "scenario": "setup_flow",
-    "expected_final_status": {"state": "done", "matches_done": 2, "matches_total": 2, "rounds_ingested": 18},
-    "notes": "Happy path: running -> done with the fake's exact counters, and a second setup call inside the running window must not start a second ingestion (lock guard)."
+  "notes": "Both errors reported together in one response -- the UI shows them independently."
+ },
+ {
+  "id": "api_setup_happy_and_double_start",
+  "scenario": "setup_flow",
+  "expected_final_status": {
+   "state": "done",
+   "matches_done": 2,
+   "matches_total": 2,
+   "rounds_ingested": 18,
+   "phase": "ingesting"
   },
-  {
-    "id": "api_ingest_error_state",
-    "scenario": "setup_error",
-    "notes": "A dying ingestion thread must surface state 'error' via /api/ingest-status -- the genuinely-reachable error state from v3.19's fix cycle, now scored."
+  "notes": "Happy path: running -> done with the fake's exact counters, and a second setup call inside the running window must not start a second ingestion (lock guard)."
+ },
+ {
+  "id": "api_ingest_error_state",
+  "scenario": "setup_error",
+  "notes": "A dying ingestion thread must surface state 'error' via /api/ingest-status -- the genuinely-reachable error state from v3.19's fix cycle, now scored."
+ },
+ {
+  "id": "api_ask_gamertag_backfill",
+  "scenario": "ask",
+  "question": "What's my K/D?",
+  "gamertag": "GreasyJam",
+  "expected_source": "live",
+  "required_fields": {
+   "kills": "number",
+   "deaths": "number"
   },
-  {
-    "id": "api_ask_gamertag_backfill",
-    "scenario": "ask",
-    "question": "What's my K/D?",
-    "gamertag": "GreasyJam",
-    "expected_source": "live",
-    "required_fields": {"kills": "number", "deaths": "number"},
-    "notes": "The v3.19 backfill through the real HTTP layer: AskRequest.gamertag -> answer(default_username=...) -> live stats rows. The live smoke suite pins this at the answer() level; this case proves the HTTP wiring."
+  "notes": "The v3.19 backfill through the real HTTP layer: AskRequest.gamertag -> answer(default_username=...) -> live stats rows. The live smoke suite pins this at the answer() level; this case proves the HTTP wiring."
+ },
+ {
+  "id": "api_ask_named_player_wins_http",
+  "scenario": "ask",
+  "question": "What rank is Xquiset?",
+  "gamertag": "GreasyJam",
+  "expected_source": "live",
+  "expected_answer": [
+   {
+    "rank": 15,
+    "rank_points": 2418
+   }
+  ],
+  "notes": "Named player must beat the signed-in gamertag through the endpoint too -- exact values are Xquiset's fixture (GreasyJam's would be 22/3117)."
+ },
+ {
+  "id": "api_replay_unknown_match_returns_unavailable",
+  "scenario": "replay_endpoint",
+  "match_id": "no-such-match-id-ever",
+  "round_number": 0,
+  "expected_response": {
+   "available": false,
+   "reason": "no stored replay data for this match"
   },
-  {
-    "id": "api_ask_named_player_wins_http",
-    "scenario": "ask",
-    "question": "What rank is Xquiset?",
-    "gamertag": "GreasyJam",
-    "expected_source": "live",
-    "expected_answer": [{"rank": 15, "rank_points": 2418}],
-    "notes": "Named player must beat the signed-in gamertag through the endpoint too -- exact values are Xquiset's fixture (GreasyJam's would be 22/3117)."
-  },
-  {
-    "id": "api_replay_unknown_match_returns_unavailable",
-    "scenario": "replay_endpoint",
-    "match_id": "no-such-match-id-ever",
-    "round_number": 0,
-    "expected_response": {
-      "available": false,
-      "reason": "no stored replay data for this match"
-    },
-    "notes": "Real DB call, no mocking -- an unknown match_id must degrade to available:false, never a 404/500, matching the never-raise contract."
-  }
+  "notes": "Real DB call, no mocking -- an unknown match_id must degrade to available:false, never a 404/500, matching the never-raise contract."
+ },
+ {
+  "id": "api_setup_defaults_shape",
+  "scenario": "setup_defaults",
+  "notes": "GET /api/setup-defaults returns {replay_dir: str|null} and never raises; both the detected and the not-detected shape are exercised by patching the detector."
+ },
+ {
+  "id": "api_app_config_dev_and_desktop",
+  "scenario": "app_config",
+  "notes": "GET /api/app-config: proxy false with PROXY_URL unset (dev), proxy true + invite_code_set true with both set (desktop), app_version always present."
+ },
+ {
+  "id": "api_invite_code_never_raises",
+  "scenario": "invite_code",
+  "notes": "POST /api/invite-code: blank code, no-proxy build, proxy rejection, and success all answer 200 with {ok, error}; the code is stored only on success. The proxy boundary is patched (whoami)."
+ }
 ]

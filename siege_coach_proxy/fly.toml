@@ -9,6 +9,8 @@ primary_region = "ord"
 [env]
   PROXY_DB_PATH = "/data/proxy.sqlite"
   PROXY_ALLOWED_MODELS = "claude-sonnet-4-6"
+  # Arms the 426 upgrade gate; bump alongside each release that old clients must not survive.
+  PROXY_MIN_APP_VERSION = "0.1.0"
 
 [[mounts]]
   source = "proxy_data"

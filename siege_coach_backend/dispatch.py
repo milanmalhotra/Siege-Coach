@@ -104,11 +104,17 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
     """
     start = time.monotonic()
 
-    # A remembered proxy rejection (bad invite code, cap reached, app too old) would only
-    # produce three more failing calls; refuse up front with the same message instead.
-    blocked = proxy_client.blocked_reason()
+    # A remembered proxy rejection that affects the LLM scope (bad invite code, app too
+    # old, LLM quota) would only produce more failing calls -- every path starts with
+    # classification -- so refuse up front with the same message. An r6data-scoped quota
+    # block deliberately does NOT short-circuit: historical and local replay questions
+    # never touch r6data, and the live path folds the rejection into its own error.
+    blocked = proxy_client.blocked_reason(proxy_client.SCOPE_LLM)
     if blocked:
-        return {"sql": None, "rows": [], "retries": 0, "source": "proxy", "error": blocked}
+        result = {"sql": None, "rows": [], "retries": 0, "source": "proxy", "error": blocked}
+        _log_answer_summary(question, {"intent": "blocked"}, result,
+                             classify_ms=0, total_ms=round((time.monotonic() - start) * 1000))
+        return result
 
     classification = classify_intent(question)
     classify_ms = round((time.monotonic() - start) * 1000)

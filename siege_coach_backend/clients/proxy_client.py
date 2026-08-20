@@ -4,9 +4,12 @@ keys behind per-tester invite codes. Active only when PROXY_URL is set; the thre
 clients (anthropic_client, schema_context's query embed, r6data_client) each branch here
 instead of calling the vendor directly. Dev and eval leave PROXY_URL unset and are unaffected.
 
-Proxy-level rejections carry a user-facing message as str(e). A hard rejection (unknown or
-revoked code, app too old, daily cap until it resets) is remembered so answer() can refuse
-up front instead of spending three failing calls on every question.
+Proxy-level rejections carry a user-facing message as str(e). A hard rejection is
+remembered so answer() can refuse up front instead of spending three failing calls on every
+question -- but scoped: an invalid code or a too-old app (401/426) blocks everything, an LLM
+quota 429 blocks everything (every path starts with classification), while an r6data quota
+429 is remembered only for the r6data scope, so historical and fully-local replay questions
+keep working when the player-lookup cap bites.
 """
 
 import logging
@@ -44,8 +47,12 @@ class ProxyUpgradeError(ProxyError):
     pass
 
 
+SCOPE_LLM = "llm"
+SCOPE_R6DATA = "r6data"
+
 _block_lock = threading.Lock()
-_block: dict = {"error": None}
+# One slot per scope. 401/426 are written to both; a 429 only to the scope it arrived on.
+_block: dict = {SCOPE_LLM: None, SCOPE_R6DATA: None}
 
 
 def enabled() -> bool:
@@ -63,26 +70,32 @@ def _headers(code: Optional[str] = None) -> dict:
     }
 
 
-def blocked_reason() -> Optional[str]:
-    """The user-facing message of a remembered hard rejection, or None. A quota block
-    clears itself once its reset time has passed."""
+def blocked_reason(scope: str = SCOPE_LLM) -> Optional[str]:
+    """The user-facing message of a remembered hard rejection for this scope, or None. A
+    quota block clears itself once its reset time has passed."""
     with _block_lock:
-        err = _block["error"]
+        err = _block.get(scope)
         if isinstance(err, ProxyQuotaError) and err.resets_at is not None \
                 and datetime.now(timezone.utc) >= err.resets_at:
-            _block["error"] = None
+            _block[scope] = None
             return None
         return str(err) if err else None
 
 
 def clear_block() -> None:
     with _block_lock:
-        _block["error"] = None
+        for scope in _block:
+            _block[scope] = None
 
 
-def _remember(err: ProxyError) -> None:
+def _remember(err: ProxyError, scope: str) -> None:
     with _block_lock:
-        _block["error"] = err
+        if isinstance(err, ProxyQuotaError):
+            _block[scope] = err
+        else:
+            # Invalid code / upgrade required applies to every call the app could make.
+            for s in _block:
+                _block[s] = err
 
 
 def _parse_resets_at(value) -> Optional[datetime]:
@@ -95,7 +108,8 @@ def _parse_resets_at(value) -> Optional[datetime]:
         return None
 
 
-def _raise_for_status(r: requests.Response) -> None:
+def _raise_for_status(r: requests.Response, scope: str = SCOPE_LLM,
+                      remember: bool = True) -> None:
     if r.status_code < 400:
         return
     try:
@@ -107,18 +121,21 @@ def _raise_for_status(r: requests.Response) -> None:
     if r.status_code == 401:
         err = ProxyInviteError(message or "Your invite code was not recognized. Check it in "
                                           "Settings, or ask for a new one.")
-        _remember(err)
+        if remember:
+            _remember(err, scope)
         raise err
     if r.status_code == 429:
         resets_at = _parse_resets_at(detail.get("resets_at") if isinstance(detail, dict) else None)
         when = f" It resets at {resets_at.strftime('%H:%M UTC')}." if resets_at else ""
         err = ProxyQuotaError(message or f"You've reached today's usage limit.{when}", resets_at)
-        _remember(err)
+        if remember:
+            _remember(err, scope)
         raise err
     if r.status_code == 426:
         err = ProxyUpgradeError(message or "This version of Siege Coach is too old to keep "
                                            "using. Please update to the latest release.")
-        _remember(err)
+        if remember:
+            _remember(err, scope)
         raise err
     raise ProxyError(message or f"The Siege Coach service returned an error (status {r.status_code}).")
 
@@ -133,15 +150,17 @@ def post(path: str, payload: dict) -> dict:
 
 def whoami(code: str) -> dict:
     """Verifies an invite code without spending anything. Raises the same ProxyError
-    subclasses as any other call; a success clears a remembered block, since the user has
-    just supplied a working code."""
+    subclasses as any other call but never remembers a rejection -- a typo while trying out
+    a candidate code must not poison the running app. A success clears any remembered block,
+    since the user has just supplied a working code."""
     r = requests.get(_base_url() + "/v1/whoami", headers=_headers(code), timeout=TIMEOUT_SECS)
-    _raise_for_status(r)
+    _raise_for_status(r, remember=False)
     clear_block()
     return r.json()
 
 
 def get(path: str, params: dict) -> dict:
+    """Only the r6data relay uses GET, so rejections here are remembered in the r6data scope."""
     r = requests.get(_base_url() + path, params=params, headers=_headers(), timeout=TIMEOUT_SECS)
-    _raise_for_status(r)
+    _raise_for_status(r, scope=SCOPE_R6DATA)
     return r.json()

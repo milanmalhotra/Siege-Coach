@@ -127,11 +127,37 @@ def test_r6data_relays_status_and_body_and_counts(client, store):
     assert store.usage_today(code)["r6data_calls"] == 1
 
 
-def test_r6data_rejects_unlisted_path(client, store):
+def test_r6data_rejects_unlisted_path_without_spending_shared_budget(client, store):
     code = store.create_code("t")
-    r = client.get("/v1/r6data", params={"path": "/r6/api/v2/leaderboard"}, headers=_headers(code))
+    with patch.object(store, "try_reserve_r6data") as reserve:
+        r = client.get("/v1/r6data", params={"path": "/r6/api/v2/leaderboard"}, headers=_headers(code))
     assert r.status_code == 400
     assert r.json()["error"]["code"] == "path_not_allowed"
+    # A refused request must not consume the shared budget or the caller's own cap.
+    reserve.assert_not_called()
+    assert store.usage_today(code)["r6data_calls"] == 0
+
+
+def test_r6data_per_code_cap_checked_before_shared_reserve(client, store):
+    code = store.create_code("t", daily_r6data_cap=0)
+    with patch.object(store, "try_reserve_r6data") as reserve:
+        r = client.get("/v1/r6data", params={"path": "/r6/api/v2/profile"}, headers=_headers(code))
+    assert r.status_code == 429
+    reserve.assert_not_called()
+
+
+def test_proxy_caps_match_live_budget_defaults(monkeypatch):
+    """The proxy is the only gate on the shared r6data key; its shared-budget tiers must
+    equal the backend's live_budget defaults or the gate silently over-admits."""
+    monkeypatch.delenv("LIVE_API_MINUTE_CAP", raising=False)
+    monkeypatch.delenv("LIVE_API_HOUR_CAP", raising=False)
+    monkeypatch.delenv("LIVE_API_DAY_CAP", raising=False)
+    import importlib
+    import siege_coach_proxy.store as store_mod
+    import siege_coach_backend.data.live_budget as live_budget
+    store_caps = importlib.reload(store_mod).R6DATA_CAPS
+    budget_caps = importlib.reload(live_budget).CAPS
+    assert store_caps == budget_caps
 
 
 def test_r6data_per_code_cap(client, store):

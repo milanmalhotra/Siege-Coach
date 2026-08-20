@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isBootstrapping, bootstrapProgressPercent, bootstrapLabel } from '../../src/utils/bootstrapStatus.js'
+import { isBootstrapping, isBootstrapError, bootstrapProgressPercent, bootstrapLabel, nextBootstrapPoll, MAX_BOOTSTRAP_POLL_FAILURES } from '../../src/utils/bootstrapStatus.js'
 
 describe('bootstrapStatus', () => {
   it('only holds the form while restoring', () => {
@@ -21,5 +21,44 @@ describe('bootstrapStatus', () => {
     expect(bootstrapLabel({ state: 'restoring', tables_done: 3, tables_total: 28 })).toBe('Preparing example data (3/28 tables)…')
     expect(bootstrapLabel({ state: 'restoring' })).toBe('Preparing example data…')
     expect(bootstrapLabel({ state: 'done' })).toBe('')
+  })
+})
+
+describe('nextBootstrapPoll', () => {
+  it('continues while restoring and resets the failure count', () => {
+    expect(nextBootstrapPoll(3, { type: 'success', status: { state: 'restoring' } }))
+      .toEqual({ action: 'continue', failureCount: 0 })
+  })
+
+  it('settles on idle, done, and error (the caller renders error itself)', () => {
+    for (const state of ['idle', 'done', 'error']) {
+      expect(nextBootstrapPoll(0, { type: 'success', status: { state } }))
+        .toEqual({ action: 'settled', failureCount: 0 })
+    }
+  })
+
+  it('retries transient failures and only gives up after the cap', () => {
+    let failureCount = 0
+    for (let i = 1; i < MAX_BOOTSTRAP_POLL_FAILURES; i++) {
+      const d = nextBootstrapPoll(failureCount, { type: 'failure' })
+      expect(d.action).toBe('continue')
+      failureCount = d.failureCount
+    }
+    expect(nextBootstrapPoll(failureCount, { type: 'failure' }))
+      .toEqual({ action: 'unreachable', failureCount: MAX_BOOTSTRAP_POLL_FAILURES })
+  })
+
+  it('a success between failures resets the streak', () => {
+    const afterFailure = nextBootstrapPoll(0, { type: 'failure' })
+    const afterSuccess = nextBootstrapPoll(afterFailure.failureCount, { type: 'success', status: { state: 'restoring' } })
+    expect(afterSuccess.failureCount).toBe(0)
+  })
+})
+
+describe('isBootstrapError', () => {
+  it('flags only the error state', () => {
+    expect(isBootstrapError({ state: 'error', error: 'disk full' })).toBe(true)
+    expect(isBootstrapError({ state: 'restoring' })).toBe(false)
+    expect(isBootstrapError(null)).toBe(false)
   })
 })

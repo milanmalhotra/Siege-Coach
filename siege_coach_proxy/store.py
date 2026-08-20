@@ -13,11 +13,13 @@ from typing import Optional
 DEFAULT_TOKEN_CAP = int(os.getenv("PROXY_DEFAULT_TOKEN_CAP", "200000"))
 DEFAULT_R6DATA_CAP = int(os.getenv("PROXY_DEFAULT_R6DATA_CAP", "100"))
 
-# Same defaults as the backend's live_budget.py, confirmed from r6data's own headers.
+# The r6data v2 free tier, confirmed from its own X-RateLimit-*-Limit headers (v3.64).
+# tests/proxy/test_proxy_app.py pins these equal to live_budget.CAPS so the two deployables
+# cannot drift apart again.
 R6DATA_CAPS = {
     "minute": int(os.getenv("LIVE_API_MINUTE_CAP", "40")),
-    "hour": int(os.getenv("LIVE_API_HOUR_CAP", "400")),
-    "day": int(os.getenv("LIVE_API_DAY_CAP", "2500")),
+    "hour": int(os.getenv("LIVE_API_HOUR_CAP", "200")),
+    "day": int(os.getenv("LIVE_API_DAY_CAP", "400")),
 }
 R6DATA_SAFETY_FRACTION = float(os.getenv("LIVE_API_SAFETY_FRACTION", "0.95"))
 

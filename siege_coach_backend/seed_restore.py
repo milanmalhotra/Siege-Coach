@@ -140,6 +140,20 @@ def _reset_sequences(cur) -> None:
 
 
 def start_in_background(seed_path: Path, admin_url: str) -> threading.Thread:
-    thread = threading.Thread(target=restore, args=(seed_path, admin_url), daemon=True, name="seed-restore")
+    """Marks the state 'restoring' before the thread exists, so a status poll can never
+    observe 'idle' in the gap between the caller's empty-database check and the thread
+    opening the tar -- the frontend holds its first-run gate on exactly this signal."""
+    _set(state="restoring", table=None, tables_done=0, tables_total=0,
+         bytes_done=0, bytes_total=0, error=None)
+
+    def target():
+        try:
+            restore(seed_path, admin_url)
+        except Exception:
+            # restore() already recorded state='error' and logged; the raise is for its
+            # direct callers, not for a daemon thread whose stderr goes nowhere frozen.
+            pass
+
+    thread = threading.Thread(target=target, daemon=True, name="seed-restore")
     thread.start()
     return thread

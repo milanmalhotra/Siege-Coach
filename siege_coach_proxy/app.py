@@ -184,6 +184,13 @@ def r6data(request: Request, entry: dict = Depends(require_code)) -> dict:
     and relays r6data's own status and body, so the backend's status handling stays shared
     between direct and proxied transports."""
     store = get_store()
+    # Every rejectable condition is checked before the shared budget is reserved: a reserve
+    # on a request that is then refused would let one code holder drain the shared budget
+    # for free (reproduced in review as a denial of service on all other testers).
+    params = dict(request.query_params)
+    path = params.pop("path", "")
+    if path not in R6DATA_ALLOWED_PATHS:
+        raise _error(400, "path_not_allowed", f"r6data path {path!r} is not allowed.")
     if store.usage_today(entry["code"])["r6data_calls"] >= entry["daily_r6data_cap"]:
         raise _quota_error("player-lookup")
     if not store.try_reserve_r6data():
@@ -191,10 +198,6 @@ def r6data(request: Request, entry: dict = Depends(require_code)) -> dict:
                      "Player lookups are temporarily rate-limited across all users. Try again in a minute.",
                      resets_at=(datetime.now(timezone.utc).replace(second=0, microsecond=0)
                                 + timedelta(minutes=1)).isoformat())
-    params = dict(request.query_params)
-    path = params.pop("path", "")
-    if path not in R6DATA_ALLOWED_PATHS:
-        raise _error(400, "path_not_allowed", f"r6data path {path!r} is not allowed.")
     try:
         r = requests.get(R6DATA_BASE_URL + path, headers={"api-key": os.getenv("R6DATA_API_KEY", "")},
                          params=params, timeout=15)

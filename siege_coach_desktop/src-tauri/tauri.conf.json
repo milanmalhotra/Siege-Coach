@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "identifier": "gg.siegecoach.desktop",
   "build": {
-    "frontendDist": "../loading"
+    "frontendDist": "../loading",
+    "beforeBuildCommand": "npm --prefix ../../siege_coach_frontend run build:desktop"
   },
   "app": {
     "windows": [

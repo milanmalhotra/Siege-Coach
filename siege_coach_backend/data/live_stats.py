@@ -17,6 +17,7 @@ import psycopg2.extras
 from dotenv import load_dotenv
 
 import siege_coach_backend.clients.r6data_client as live_client
+from siege_coach_backend.clients import proxy_client
 import siege_coach_backend.data.live_budget as live_budget
 from siege_coach_backend.data.connection import get_conn
 
@@ -373,6 +374,22 @@ def get_live_stats(username: str, platform: str, stat_type: str) -> dict:
         logger.exception("get_live_stats: r6data auth error for username=%s platform=%s",
                          username, platform)
         live_budget.release_call(now=reserved_at)  # an invalid key never actually reaches/consumes quota
+        return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None,
+                "error": str(e), "warning": None}
+    except proxy_client.ProxyError as e:
+        # Desktop builds route through the hosted proxy; its rejections (quota, invite,
+        # upgrade) carry user-facing messages and must honor the same never-raise contract
+        # (ADR-0005). The call never reached r6data, so the reservation is released.
+        logger.warning("get_live_stats: proxy rejected the call for username=%s platform=%s "
+                       "stat_type=%s (%s)", username, platform, stat_type, e)
+        live_budget.release_call(now=reserved_at)
+        if cached:
+            return {
+                "rows": _normalize_and_enrich(stat_type, cached["raw_json"]),
+                "cache_hit": True, "stale": True,
+                "fetched_at": cached["fetched_at"].isoformat(), "error": None,
+                "warning": f"{e} Showing the last cached result.",
+            }
         return {"rows": [], "cache_hit": False, "stale": False, "fetched_at": None,
                 "error": str(e), "warning": None}
 

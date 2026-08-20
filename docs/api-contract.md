@@ -99,9 +99,18 @@ the gate never shows.
   "bytes_done": 21922808, "bytes_total": 74674976, "error": null | "..." }
 ```
 
-`idle` means nothing to restore (always the case in dev). `WelcomeCard` polls this on mount and
-holds the form with a progress bar only while `restoring`; the whole 74.7 MB seed (4M ranked
-rows, GreasyJam's replays, reference tables, schema embeddings) takes about a minute.
+`idle` means nothing to restore (always the case in dev). `App.jsx` polls this on mount and
+renders `FirstRunGate` -- a splash while the status is unknown, a progress bar while
+`restoring`, and an explicit failure view (showing `error`) on `error` -- before any other
+view, so neither a stored profile nor the welcome form can reach a database mid-restore. The
+continue/settle/give-up decision is `nextBootstrapPoll()` in `bootstrapStatus.js` (pure,
+tested); after 5 consecutive fetch failures the gate opens rather than dead-ending, and the
+ask/setup paths report unreachability themselves. The whole 74.7 MB seed (4M ranked rows,
+GreasyJam's replays, reference tables, schema embeddings) takes about a minute.
+
+The hosted-proxy client remembers rejections per scope: 401/426 block everything, an LLM-quota
+429 blocks everything (every path classifies first), but an r6data-quota 429 only makes live
+lookups degrade to the cache/error -- historical and local replay questions keep working.
 
 ### GET `/api/ingest-status` — poll ingestion progress
 
