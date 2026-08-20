@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { makeExampleProfile, isExampleProfile, formDefaults, EXAMPLE_GAMERTAG } from '../../src/utils/exampleProfile.js'
+import { makeExampleProfile, isExampleProfile, formDefaults, needsInviteCode, EXAMPLE_GAMERTAG } from '../../src/utils/exampleProfile.js'
 
 describe('exampleProfile', () => {
   it('builds the GreasyJam profile with no replay folder', () => {
@@ -17,5 +17,12 @@ describe('exampleProfile', () => {
     expect(formDefaults(makeExampleProfile())).toEqual({ gamertag: '', replayDir: '' })
     expect(formDefaults({ gamertag: 'Xquiset', replayDir: 'D:/replays' })).toEqual({ gamertag: 'Xquiset', replayDir: 'D:/replays' })
     expect(formDefaults(null)).toEqual({ gamertag: '', replayDir: '' })
+  })
+
+  it('gates on an invite code only for proxy builds without one', () => {
+    expect(needsInviteCode(null)).toBe(false)
+    expect(needsInviteCode({ proxy: false, invite_code_set: false })).toBe(false)
+    expect(needsInviteCode({ proxy: true, invite_code_set: true })).toBe(false)
+    expect(needsInviteCode({ proxy: true, invite_code_set: false })).toBe(true)
   })
 })
