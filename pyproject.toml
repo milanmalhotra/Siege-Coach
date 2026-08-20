@@ -9,4 +9,4 @@ version = "0.1.0"
 requires-python = ">=3.14"
 
 [tool.setuptools.packages.find]
-include = ["siege_coach_backend*", "siege_coach_proxy*"]
+include = ["siege_coach_backend*"]
