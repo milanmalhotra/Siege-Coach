@@ -537,3 +537,15 @@ CREATE TABLE IF NOT EXISTS operator_gadgets (
     scraped_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (operator_id, gadget_name)
 );
+
+-- Which first-run seed this database holds, so a later release carrying a corrected seed can
+-- tell that it needs to restore again. Deliberately lives here and not in the data directory's
+-- config.json: a stamp beside pgdata would survive pgdata being deleted and then claim a blank
+-- database was already seeded. One row, pinned by the CHECK. Per-machine state, so
+-- build_seed_dump.py excludes it -- shipping it would overwrite the value the restore just
+-- wrote with the building machine's.
+CREATE TABLE IF NOT EXISTS seed_state (
+    id              BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+    seed_created_at TEXT NOT NULL,
+    restored_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);

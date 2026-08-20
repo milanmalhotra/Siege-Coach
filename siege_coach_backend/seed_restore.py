@@ -2,8 +2,9 @@
 Restores the first-run seed (db/build_seed_dump.py's tar) into the embedded Postgres, and
 publishes progress the same way ingestion does so the frontend can show a first-run screen.
 
-Runs once per fresh database: desktop.py starts it in a background thread right after the
-embedded server is up, and the API serves /api/bootstrap-status meanwhile.
+desktop.py starts it in a background thread right after the embedded server is up, and the API
+serves /api/bootstrap-status meanwhile. needs_restore() decides: a fresh database, one holding a
+different build of the seed, or one holding no stamp at all (seeded before stamping existed).
 """
 
 import io
@@ -29,7 +30,7 @@ SEED_FORMAT = 2
 
 _LOCK = threading.Lock()
 _STATE = {"state": "idle", "table": None, "tables_done": 0, "tables_total": 0,
-          "bytes_done": 0, "bytes_total": 0, "error": None}
+          "bytes_done": 0, "bytes_total": 0, "error": None, "replaced": False}
 
 
 def status() -> dict:
@@ -58,6 +59,45 @@ def database_is_empty(admin_url: str) -> bool:
         return cur.fetchone()[0] == 0
     finally:
         conn.close()
+
+
+def seed_created_at(seed_path: Path) -> Optional[str]:
+    """The manifest's created_at, which identifies a build of the seed, or None if the tar
+    can't be read. Only the manifest member is touched, so this stays cheap enough to run on
+    every startup."""
+    try:
+        with tarfile.open(seed_path, "r") as tar:
+            return json.loads(tar.extractfile("manifest.json").read().decode("utf-8")).get("created_at")
+    except Exception:
+        logger.exception("seed_restore: unreadable seed %s", seed_path)
+        return None
+
+
+def stamp(admin_url: str) -> Optional[str]:
+    """The seed_created_at this database was last restored from, or None if it has never been
+    stamped -- which is both a blank database and one seeded before stamping existed."""
+    conn = psycopg2.connect(admin_url)
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT seed_created_at FROM seed_state")
+        row = cur.fetchone()
+        return row[0] if row else None
+    finally:
+        conn.close()
+
+
+def needs_restore(seed_path: Path, admin_url: str) -> bool:
+    """Whether this database should load seed_path. True when it has never been seeded, when it
+    holds a different build of the seed, and when it holds no stamp at all -- an unstamped but
+    populated database was seeded by a release from before stamping, which is every install
+    carrying the v3.65 seed that loaded two tables into shifted columns. An unreadable seed
+    restores nothing rather than wiping what is already there."""
+    bundled = seed_created_at(seed_path)
+    if bundled is None:
+        return False
+    if database_is_empty(admin_url):
+        return True
+    return stamp(admin_url) != bundled
 
 
 class _ZstdReader(io.RawIOBase):
@@ -104,7 +144,8 @@ def restore(seed_path: Path, admin_url: str) -> dict:
                 )
             tables = manifest["tables"]
             _set(state="restoring", table=None, tables_done=0, tables_total=len(tables),
-                 bytes_done=0, bytes_total=sum(t["compressed_bytes"] for t in tables), error=None)
+                 bytes_done=0, bytes_total=sum(t["compressed_bytes"] for t in tables), error=None,
+                 replaced=not database_is_empty(admin_url))
             conn = psycopg2.connect(admin_url)
             try:
                 conn.autocommit = False
@@ -131,6 +172,11 @@ def restore(seed_path: Path, admin_url: str) -> dict:
                                     _ZstdReader(member, on_bytes))
                     _set(tables_done=i + 1)
                 _reset_sequences(cur)
+                # Same transaction as the load: a restore that fails leaves no stamp, so the
+                # next startup sees an unstamped database and tries again.
+                cur.execute("DELETE FROM seed_state")
+                cur.execute("INSERT INTO seed_state (seed_created_at) VALUES (%s)",
+                            (manifest.get("created_at"),))
                 conn.commit()
             finally:
                 conn.close()
@@ -161,7 +207,7 @@ def start_in_background(seed_path: Path, admin_url: str) -> threading.Thread:
     observe 'idle' in the gap between the caller's empty-database check and the thread
     opening the tar -- the frontend holds its first-run gate on exactly this signal."""
     _set(state="restoring", table=None, tables_done=0, tables_total=0,
-         bytes_done=0, bytes_total=0, error=None)
+         bytes_done=0, bytes_total=0, error=None, replaced=False)
 
     def target():
         try:

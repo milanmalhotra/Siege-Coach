@@ -39,5 +39,11 @@ teammate and opponent gamertags in it are visible in-game to anyone who played t
   in v3.65, which read as "no match history found" and as scrambled historical joins.
 - The seeded replay rows carry the parser version they were built with, so a tester's own
   ingestion never re-processes or collides with them (folders are keyed by match id).
+- A release carrying a newer seed restores over the old one, keyed on the manifest's
+  `created_at` recorded in `seed_state`. That TRUNCATEs the replay tables, so a tester's own
+  ingested matches go with it; the app posts `/api/reingest` afterwards to rebuild them from
+  the `.rec` files, which the restore cannot touch.
 - Accepted downside: the seed goes stale as the dev database grows and must be rebuilt per
-  release; and the author's match history is public by construction in every install.
+  release; the author's match history is public by construction in every install; and a
+  re-seed costs the tester an ingestion wait, with nothing recoverable for one whose replay
+  folder has since gone away.

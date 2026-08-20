@@ -45,7 +45,16 @@ export async function postInviteCode(code) {
 
 export async function getBootstrapStatus() {
   const res = await fetch(`${BASE}/api/bootstrap-status`)
-  return parseJsonResponse(res) // {state, table, tables_done, tables_total, bytes_done, bytes_total, error}
+  return parseJsonResponse(res) // {state, table, tables_done, tables_total, bytes_done, bytes_total, error, replaced}
+}
+
+export async function postReingest(replayDir) {
+  const res = await fetch(`${BASE}/api/reingest`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ replay_dir: replayDir }),
+  })
+  return parseJsonResponse(res) // {ok, started}
 }
 
 export async function getIngestStatus() {

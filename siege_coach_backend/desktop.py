@@ -57,12 +57,12 @@ def start_embedded_postgres(base: Path) -> Optional[embedded_pg.EmbeddedPostgres
     pg.bring_up()
     logger.info("desktop: embedded Postgres on port %d (fresh=%s)", pg.port, pg.freshly_initialized)
     seed = seed_restore.default_seed_path()
-    if seed is not None and seed_restore.database_is_empty(pg.admin_url):
-        # Runs while the API is already up; the welcome screen polls /api/bootstrap-status.
-        logger.info("desktop: empty database, restoring seed %s in the background", seed)
-        seed_restore.start_in_background(seed, pg.admin_url)
-    elif seed is None:
+    if seed is None:
         logger.warning("desktop: no seed file found; the database starts empty")
+    elif seed_restore.needs_restore(seed, pg.admin_url):
+        # Runs while the API is already up; the welcome screen polls /api/bootstrap-status.
+        logger.info("desktop: restoring seed %s in the background", seed)
+        seed_restore.start_in_background(seed, pg.admin_url)
     return pg
 
 

@@ -106,6 +106,18 @@ def _run_ingestion(replay_dir: str) -> None:
         _INGEST_STATE["state"] = "done"
 
 
+def _start_ingestion(replay_dir: str) -> bool:
+    """Starts the single background ingestion thread, or returns False if one is already
+    running. Shared by /api/setup and /api/reingest so neither can start a second."""
+    with _INGEST_LOCK:
+        if _INGEST_STATE["state"] == "running":
+            return False
+        _INGEST_STATE.update(state="running", matches_done=0, matches_total=0,
+                             rounds_ingested=0, phase="ingesting")
+    threading.Thread(target=_run_ingestion, args=(replay_dir,), daemon=True).start()
+    return True
+
+
 @app.get("/api/ingest-status")
 def ingest_status() -> dict:
     with _INGEST_LOCK:
@@ -197,16 +209,23 @@ def setup(request: SetupRequest) -> dict:
         errors["gamertag"] = GAMERTAG_ERROR
 
     if not any(errors.values()):
-        with _INGEST_LOCK:
-            already_running = _INGEST_STATE["state"] == "running"
-            if not already_running:
-                _INGEST_STATE.update(state="running", matches_done=0,
-                                     matches_total=0, rounds_ingested=0, phase="ingesting")
-        if not already_running:
-            threading.Thread(target=_run_ingestion, args=(request.replay_dir,),
-                             daemon=True).start()
+        _start_ingestion(request.replay_dir)
 
     return {"ok": not any(errors.values()), "errors": errors}
+
+
+class ReingestRequest(BaseModel):
+    replay_dir: str
+
+
+@app.post("/api/reingest")
+def reingest(request: ReingestRequest) -> dict:
+    """Restarts ingestion for a replay_dir the tester already set up, after a seed restore
+    discarded the rows it had produced. Deliberately skips /api/setup's gamertag check: those
+    inputs were validated when they were first entered, and re-validating spends a live-API
+    call that fails outright offline. A replay_dir that has since gone away is not an error --
+    ingestion finds no folders and reports zero, same as any empty run."""
+    return {"ok": True, "started": _start_ingestion(request.replay_dir)}
 
 
 def static_dir() -> Optional[Path]:

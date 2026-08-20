@@ -75,6 +75,21 @@ ingestion (a second `/api/setup` while one is running does not start another) an
 UI transitions to polling `/api/ingest-status`. Known simplification: a transient
 r6data outage also renders as "not found" — the user just retries.
 
+### POST `/api/reingest` — re-run ingestion after a re-seed
+
+```jsonc
+// request
+{ "replay_dir": "C:\Users\me\Documents\My Games\Rainbow Six - Siege\<id>\MatchReplays" }
+// response
+{ "ok": true, "started": true }
+```
+
+Starts the same background ingestion `/api/setup` does, sharing the one-thread guard, so
+`started` is `false` when a run is already going. Unlike `/api/setup` it validates nothing:
+these values were validated when the tester first entered them, and re-checking the gamertag
+would spend a live-API call and fail outright offline. A `replay_dir` that has since gone away
+is not an error either -- ingestion finds no folders and reports zero.
+
 ### GET `/api/setup-defaults` — prefill the replay folder
 
 `{"replay_dir": string|null}`: the first existing `MatchReplay` folder under any Steam library
@@ -96,10 +111,15 @@ the gate never shows.
 ```jsonc
 { "state": "idle" | "restoring" | "done" | "error",
   "table": "round_performance_data" | null, "tables_done": 13, "tables_total": 28,
-  "bytes_done": 21922808, "bytes_total": 74674976, "error": null | "..." }
+  "bytes_done": 21922808, "bytes_total": 74674976, "error": null | "...",
+  "replaced": false }
 ```
 
-`idle` means nothing to restore (always the case in dev). `App.jsx` polls this on mount and
+`idle` means nothing to restore (always the case in dev). `replaced` says whether the restore
+overwrote a populated database rather than filling an empty one; a release carrying a newer
+seed restores again, which TRUNCATEs the replay tables and so discards whatever the tester had
+ingested. `App.jsx` reacts by posting `/api/reingest`, decided by
+`shouldReingestAfterRestore()` in `bootstrapStatus.js` (pure, tested). `App.jsx` polls this on mount and
 renders `FirstRunGate` -- a splash while the status is unknown, a progress bar while
 `restoring`, and an explicit failure view (showing `error`) on `error` -- before any other
 view, so neither a stored profile nor the welcome form can reach a database mid-restore. The

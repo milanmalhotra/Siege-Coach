@@ -1,7 +1,8 @@
 // Pure helpers for the first-run seed restore the desktop build runs on an empty database.
 // The backend's /api/bootstrap-status reports {state, table, tables_done, tables_total,
-// bytes_done, bytes_total, error}; state is 'idle' (nothing to do), 'restoring', 'done' or
-// 'error'. Only 'restoring' should hold the welcome form.
+// bytes_done, bytes_total, error, replaced}; state is 'idle' (nothing to do), 'restoring',
+// 'done' or 'error'. Only 'restoring' should hold the welcome form.
+import { isExampleProfile } from './exampleProfile.js'
 
 export function isBootstrapping(status) {
   return Boolean(status && status.state === 'restoring')
@@ -41,4 +42,14 @@ export function bootstrapLabel(status) {
   const done = status.tables_done || 0
   const total = status.tables_total || 0
   return total ? `Preparing example data (${done}/${total} tables)…` : 'Preparing example data…'
+}
+
+// A restore that replaced existing data has TRUNCATEd the replay tables, so whatever the
+// tester had ingested is gone. The .rec files on disk are the source of truth and ingestion is
+// idempotent, so the app just runs it again. Example Data has no folder to re-read -- its
+// matches ARE the seed, which the restore has just put back.
+export function shouldReingestAfterRestore(status, profile) {
+  if (!status || status.state !== 'done' || !status.replaced) return false
+  if (!profile || isExampleProfile(profile)) return false
+  return Boolean(profile.replayDir)
 }

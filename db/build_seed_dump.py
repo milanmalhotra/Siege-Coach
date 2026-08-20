@@ -5,8 +5,8 @@ the replay tables (GreasyJam's matches, the Example Data). Output is one tar of 
 zstd-compressed COPY text streams plus a manifest; siege_coach_backend/seed_restore.py reads it.
 
 Per-table COPY rather than pg_dump because the bundled Postgres has no pg_dump/pg_restore, and
-COPY text is version-independent. Excludes live_stats_cache, live_api_usage and
-rank_lookup_failures (per-machine runtime state).
+COPY text is version-independent. Excludes live_stats_cache, live_api_usage,
+rank_lookup_failures and seed_state (per-machine runtime state).
 
 Usage: venv/Scripts/python db/build_seed_dump.py [--out siege_coach_desktop/resources/seed/siege-coach-seed.tar]
 """
@@ -29,7 +29,7 @@ from siege_coach_backend.seed_restore import SEED_FORMAT
 load_dotenv()
 
 DEFAULT_OUT = Path(__file__).resolve().parents[1] / "siege_coach_desktop" / "resources" / "seed" / "siege-coach-seed.tar"
-EXCLUDED_TABLES = {"live_stats_cache", "live_api_usage", "rank_lookup_failures"}
+EXCLUDED_TABLES = {"live_stats_cache", "live_api_usage", "rank_lookup_failures", "seed_state"}
 
 
 class _ZstdSink(io.RawIOBase):

@@ -17,10 +17,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "db"))
 import build_seed_dump  # noqa: E402
 
 
+def _fresh_pg(tmp_path, name):
+    pg = embedded_pg.EmbeddedPostgres(embedded_pg.default_bin_dir(), tmp_path / name / "pgdata",
+                                      pick_free_port(), log_dir=tmp_path / name / "logs")
+    pg.bring_up()
+    return pg
+
+
 def test_status_starts_idle():
     st = seed_restore.status()
     assert st["state"] in ("idle", "done", "restoring", "error")
-    assert set(st) == {"state", "table", "tables_done", "tables_total", "bytes_done", "bytes_total", "error"}
+    assert set(st) == {"state", "table", "tables_done", "tables_total", "bytes_done",
+                       "bytes_total", "error", "replaced"}
 
 
 def test_default_seed_path_env_and_missing(tmp_path, monkeypatch):
@@ -33,7 +41,10 @@ def test_default_seed_path_env_and_missing(tmp_path, monkeypatch):
 
 
 def test_excluded_tables_are_runtime_state():
-    assert build_seed_dump.EXCLUDED_TABLES == {"live_stats_cache", "live_api_usage", "rank_lookup_failures"}
+    """seed_state records which seed THIS machine restored, so shipping it would overwrite the
+    value the restore just wrote with the building machine's."""
+    assert build_seed_dump.EXCLUDED_TABLES == {"live_stats_cache", "live_api_usage",
+                                               "rank_lookup_failures", "seed_state"}
 
 
 @pytest.mark.skipif(embedded_pg.default_bin_dir() is None, reason="run scripts/fetch_postgres_binaries.py to enable")
@@ -157,3 +168,117 @@ def test_restore_refuses_a_seed_from_an_older_format(tmp_path):
     with pytest.raises(ValueError, match="rebuild it"):
         seed_restore.restore(seed, "postgresql://unused")
     assert seed_restore.status()["state"] == "error"
+
+
+@pytest.mark.skipif(embedded_pg.default_bin_dir() is None, reason="run scripts/fetch_postgres_binaries.py to enable")
+def test_restore_stamps_the_seed_it_loaded(tmp_path):
+    import psycopg2
+
+    src = _fresh_pg(tmp_path, "src")
+    try:
+        out = tmp_path / "seed.tar"
+        manifest = build_seed_dump.build(out, src.admin_url)
+    finally:
+        src.stop()
+
+    dst = _fresh_pg(tmp_path, "dst")
+    try:
+        assert seed_restore.stamp(dst.admin_url) is None
+        seed_restore.restore(out, dst.admin_url)
+        assert seed_restore.stamp(dst.admin_url) == manifest["created_at"]
+    finally:
+        dst.stop()
+
+
+@pytest.mark.skipif(embedded_pg.default_bin_dir() is None, reason="run scripts/fetch_postgres_binaries.py to enable")
+def test_needs_restore_decides_from_the_stamp(tmp_path):
+    """Walks the four states the decision has to tell apart: an untouched database, one holding
+    the seed it was just given, one holding data from before stamping existed (every install
+    carrying the v3.65 seed), and one holding an older seed than the bundled file."""
+    import psycopg2
+
+    src = _fresh_pg(tmp_path, "src")
+    try:
+        conn = psycopg2.connect(src.admin_url)
+        cur = conn.cursor()
+        cur.execute("INSERT INTO operators (name, safename, side) VALUES ('Ash', 'ash', 'attacker')")
+        conn.commit()
+        conn.close()
+        seed = tmp_path / "seed.tar"
+        build_seed_dump.build(seed, src.admin_url)
+    finally:
+        src.stop()
+
+    dst = _fresh_pg(tmp_path, "dst")
+    try:
+        assert seed_restore.needs_restore(seed, dst.admin_url) is True   # never seeded
+        seed_restore.restore(seed, dst.admin_url)
+        assert seed_restore.needs_restore(seed, dst.admin_url) is False  # holds this seed
+
+        conn = psycopg2.connect(dst.admin_url)
+        cur = conn.cursor()
+        cur.execute("DELETE FROM seed_state")
+        conn.commit()
+        assert seed_restore.needs_restore(seed, dst.admin_url) is True   # seeded before stamping
+
+        cur.execute("INSERT INTO seed_state (seed_created_at) VALUES ('1999-01-01T00:00:00+00:00')")
+        conn.commit()
+        conn.close()
+        assert seed_restore.needs_restore(seed, dst.admin_url) is True   # holds an older seed
+    finally:
+        dst.stop()
+
+
+@pytest.mark.skipif(embedded_pg.default_bin_dir() is None, reason="run scripts/fetch_postgres_binaries.py to enable")
+def test_restore_reports_whether_it_replaced_existing_data(tmp_path):
+    """The first-run gate shows a restore over an empty database as setup; a restore over a
+    populated one has just discarded whatever the tester had ingested, and the UI needs to know
+    so it can start that ingestion again."""
+    import psycopg2
+
+    src = _fresh_pg(tmp_path, "src")
+    try:
+        conn = psycopg2.connect(src.admin_url)
+        cur = conn.cursor()
+        cur.execute("INSERT INTO operators (name, safename, side) VALUES ('Ash', 'ash', 'attacker')")
+        conn.commit()
+        conn.close()
+        seed = tmp_path / "seed.tar"
+        build_seed_dump.build(seed, src.admin_url)
+    finally:
+        src.stop()
+
+    dst = _fresh_pg(tmp_path, "dst")
+    try:
+        seed_restore.restore(seed, dst.admin_url)
+        assert seed_restore.status()["replaced"] is False
+        seed_restore.restore(seed, dst.admin_url)
+        assert seed_restore.status()["replaced"] is True
+    finally:
+        dst.stop()
+
+
+@pytest.mark.skipif(embedded_pg.default_bin_dir() is None, reason="run scripts/fetch_postgres_binaries.py to enable")
+def test_an_existing_database_gains_the_stamp_table_on_upgrade(tmp_path):
+    """The rescue path for installs already carrying the shifted v3.65 seed: their pgdata
+    predates seed_state, so needs_restore() would fail on a missing table if apply_schema()
+    did not run on every startup. It does, and the table is IF NOT EXISTS."""
+    import psycopg2
+
+    pg = _fresh_pg(tmp_path, "existing")
+    try:
+        conn = psycopg2.connect(pg.admin_url)
+        cur = conn.cursor()
+        cur.execute("DROP TABLE seed_state")        # a database from before stamping
+        cur.execute("INSERT INTO operators (name, safename, side) VALUES ('Ash', 'ash', 'attacker')")
+        conn.commit()
+        conn.close()
+
+        pg.apply_schema()
+
+        assert seed_restore.stamp(pg.admin_url) is None
+        seed = tmp_path / "seed.tar"
+        build_seed_dump.build(seed, pg.admin_url)
+        assert seed_restore.needs_restore(seed, pg.admin_url) is True
+    finally:
+        pg.stop()
