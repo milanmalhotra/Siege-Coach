@@ -73,6 +73,22 @@ Key properties visible at this level:
   replay viewer's "View Match Replay" button, not a natural-language question, so it never
   touches `dispatch.answer()`'s classify → agent → narrate pipeline (ADR-0015).
 
+### 1a. The desktop distribution
+
+The same system ships to testers as a Windows app (epic #229, ADR-0019). Nothing in the
+request flow changes; only who runs each box:
+
+- A Tauri shell spawns the frozen backend (`siege_coach_backend.desktop` via PyInstaller),
+  which starts an embedded Postgres (`embedded_pg.py`, ADR-0017 made it extension-free),
+  restores the first-run seed (`seed_restore.py`, ADR-0020), and serves the API plus the
+  built React bundle from one loopback origin. The shell's webview is the "React chat UI"
+  box above.
+- The Anthropic, Voyage and r6data arrows go through the hosted proxy
+  (`siege_coach_proxy/`, ADR-0018) when `PROXY_URL` is set, gated by a per-tester invite
+  code. Dev and eval leave it unset and call vendors directly.
+- `docs/proxy-deploy.md` is the proxy runbook; `docs/api-contract.md` section 2i is its wire
+  contract.
+
 ## 2. The four data planes
 
 The system is easiest to reason about as four planes with different trust models:

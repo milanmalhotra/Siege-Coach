@@ -97,6 +97,15 @@ an empty result or an `{"error": ...}` dict.
 
 ---
 
+## Install (testers)
+
+Siege Coach ships as a Windows installer: a Tauri window around the full backend, with its own
+embedded PostgreSQL, a bundled example dataset, and the hosted API proxy doing the vendor
+calls (you need an invite code, not API keys). Download the latest `Siege Coach_*_x64-setup.exe`
+from the GitHub Releases page, run it, and paste your invite code when asked. First launch
+takes about a minute while the local database is prepared; after that it starts in seconds.
+"Try it with example data" explores the app as GreasyJam without a gamertag or replay folder.
+
 ## Setup
 
 **Prerequisites:** Python 3.11+, Node 18+, PostgreSQL with `psql` on PATH.
