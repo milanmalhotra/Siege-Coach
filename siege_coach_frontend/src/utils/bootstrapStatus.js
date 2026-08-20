@@ -39,6 +39,9 @@ export function bootstrapProgressPercent(status) {
 
 export function bootstrapLabel(status) {
   if (!status || status.state !== 'restoring') return ''
+  // The load finishes at 28/28 and then checks every row count and foreign key before it
+  // commits, which is seconds of a bar sitting full. Say so rather than looking hung.
+  if (status.phase === 'verifying') return 'Checking example data…'
   const done = status.tables_done || 0
   const total = status.tables_total || 0
   return total ? `Preparing example data (${done}/${total} tables)…` : 'Preparing example data…'

@@ -8,6 +8,10 @@ Per-table COPY rather than pg_dump because the bundled Postgres has no pg_dump/p
 COPY text is version-independent. Excludes live_stats_cache, live_api_usage,
 rank_lookup_failures and seed_state (per-machine runtime state).
 
+Refuses to write anything if the source database is already violating its own foreign keys:
+the restore suspends those checks to load in any order, so a break here would load silently on
+a tester's machine.
+
 Usage: venv/Scripts/python db/build_seed_dump.py [--out siege_coach_desktop/resources/seed/siege-coach-seed.tar]
 """
 
@@ -24,7 +28,7 @@ import psycopg2
 from compression import zstd
 from dotenv import load_dotenv
 
-from siege_coach_backend.seed_restore import SEED_FORMAT
+from siege_coach_backend.seed_restore import SEED_FORMAT, fk_violations
 
 load_dotenv()
 
@@ -112,11 +116,29 @@ def build(out: Path, database_url: str) -> dict:
     return manifest
 
 
+def check_source(database_url: str) -> list:
+    """Foreign keys the source database is already violating. The restore suspends FK checks to
+    load in any order, so anything broken here loads without complaint on a tester's machine."""
+    conn = psycopg2.connect(database_url)
+    try:
+        cur = conn.cursor()
+        return fk_violations(cur, seed_tables(cur))
+    finally:
+        conn.close()
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args(argv)
-    build(args.out, os.getenv("DATABASE_URL", "postgresql://localhost/siege_coach"))
+    database_url = os.getenv("DATABASE_URL", "postgresql://localhost/siege_coach")
+    problems = check_source(database_url)
+    if problems:
+        print("refusing to build: the source database violates its own foreign keys")
+        for problem in problems:
+            print(f"  {problem}")
+        return 1
+    build(args.out, database_url)
     return 0
 
 

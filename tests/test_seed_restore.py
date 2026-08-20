@@ -28,7 +28,7 @@ def test_status_starts_idle():
     st = seed_restore.status()
     assert st["state"] in ("idle", "done", "restoring", "error")
     assert set(st) == {"state", "table", "tables_done", "tables_total", "bytes_done",
-                       "bytes_total", "error", "replaced"}
+                       "bytes_total", "error", "replaced", "phase"}
 
 
 def test_default_seed_path_env_and_missing(tmp_path, monkeypatch):
@@ -280,5 +280,116 @@ def test_an_existing_database_gains_the_stamp_table_on_upgrade(tmp_path):
         seed = tmp_path / "seed.tar"
         build_seed_dump.build(seed, pg.admin_url)
         assert seed_restore.needs_restore(seed, pg.admin_url) is True
+    finally:
+        pg.stop()
+
+
+def _orphan_a_row(admin_url):
+    """Writes a replay_matches row pointing at a maps id that does not exist. Needs the same
+    FK suspension the restore uses -- the point is to produce the kind of row a shifted or
+    truncated seed produces, which no ordinary insert could."""
+    import psycopg2
+    conn = psycopg2.connect(admin_url)
+    cur = conn.cursor()
+    cur.execute("SET session_replication_role = replica")
+    cur.execute("INSERT INTO replay_matches (match_id, map_id) VALUES ('orphan', 999)")
+    conn.commit()
+    conn.close()
+
+
+@pytest.mark.skipif(embedded_pg.default_bin_dir() is None, reason="run scripts/fetch_postgres_binaries.py to enable")
+def test_restore_rejects_a_seed_whose_rows_point_at_missing_parents(tmp_path):
+    """FK triggers are suspended for the load, so nothing rejects a broken snapshot on the way
+    in. Checked before commit instead, and a failure must leave the database empty rather than
+    populated with rows that answer questions wrongly."""
+    src = _fresh_pg(tmp_path, "src")
+    try:
+        _orphan_a_row(src.admin_url)
+        seed = tmp_path / "seed.tar"
+        build_seed_dump.build(seed, src.admin_url)
+    finally:
+        src.stop()
+
+    dst = _fresh_pg(tmp_path, "dst")
+    try:
+        with pytest.raises(ValueError, match="replay_matches"):
+            seed_restore.restore(seed, dst.admin_url)
+        assert seed_restore.status()["state"] == "error"
+        assert seed_restore.database_is_empty(dst.admin_url) is True
+    finally:
+        dst.stop()
+
+
+@pytest.mark.skipif(embedded_pg.default_bin_dir() is None, reason="run scripts/fetch_postgres_binaries.py to enable")
+def test_restore_rejects_a_seed_that_loaded_fewer_rows_than_the_manifest_promised(tmp_path):
+    """Catches a truncated or partially consumed stream, which no FK check would notice."""
+    import psycopg2
+
+    src = _fresh_pg(tmp_path, "src")
+    try:
+        conn = psycopg2.connect(src.admin_url)
+        cur = conn.cursor()
+        cur.execute("INSERT INTO maps (name, safename) VALUES ('Bank', 'bank')")
+        conn.commit()
+        conn.close()
+        seed = tmp_path / "seed.tar"
+        build_seed_dump.build(seed, src.admin_url)
+    finally:
+        src.stop()
+
+    tampered = tmp_path / "tampered.tar"
+    with tarfile.open(seed) as src_tar, tarfile.open(tampered, "w") as out:
+        for member in src_tar.getmembers():
+            data = src_tar.extractfile(member).read()
+            if member.name == "manifest.json":
+                manifest = json.loads(data.decode("utf-8"))
+                for t in manifest["tables"]:
+                    if t["name"] == "maps":
+                        t["rows"] = 5
+                data = json.dumps(manifest).encode("utf-8")
+                member.size = len(data)
+            out.addfile(member, io.BytesIO(data))
+
+    dst = _fresh_pg(tmp_path, "dst")
+    try:
+        with pytest.raises(ValueError, match="maps"):
+            seed_restore.restore(tampered, dst.admin_url)
+    finally:
+        dst.stop()
+
+
+@pytest.mark.skipif(embedded_pg.default_bin_dir() is None, reason="run scripts/fetch_postgres_binaries.py to enable")
+def test_fk_violations_names_the_table_and_column(tmp_path):
+    """Shared by the restore and by build_seed_dump's CLI, which checks the source before
+    writing so a broken seed never leaves the machine that built it."""
+    import psycopg2
+
+    pg = _fresh_pg(tmp_path, "src")
+    try:
+        _orphan_a_row(pg.admin_url)
+        conn = psycopg2.connect(pg.admin_url)
+        cur = conn.cursor()
+        problems = seed_restore.fk_violations(cur, ["replay_matches", "maps"])
+        conn.close()
+        assert len(problems) == 1
+        assert "replay_matches" in problems[0] and "map_id" in problems[0] and "1" in problems[0]
+    finally:
+        pg.stop()
+
+
+@pytest.mark.skipif(embedded_pg.default_bin_dir() is None, reason="run scripts/fetch_postgres_binaries.py to enable")
+def test_build_refuses_a_source_with_orphaned_rows(tmp_path, monkeypatch, capsys):
+    """The restore checks too, but failing here means a broken seed never reaches an installer
+    -- the build machine is the last place the problem is cheap to fix."""
+    pg = _fresh_pg(tmp_path, "src")
+    try:
+        _orphan_a_row(pg.admin_url)
+        monkeypatch.setenv("DATABASE_URL", pg.admin_url)
+        out = tmp_path / "seed.tar"
+
+        assert build_seed_dump.main(["--out", str(out)]) == 1
+
+        assert not out.exists()
+        assert "replay_matches" in capsys.readouterr().out
     finally:
         pg.stop()

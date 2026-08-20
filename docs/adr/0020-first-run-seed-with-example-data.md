@@ -39,6 +39,10 @@ teammate and opponent gamertags in it are visible in-game to anyone who played t
   in v3.65, which read as "no match history found" and as scrambled historical joins.
 - The seeded replay rows carry the parser version they were built with, so a tester's own
   ingestion never re-processes or collides with them (folders are keyed by match id).
+- The load suspends foreign-key checks so table order does not matter, then re-checks every
+  key and row count before committing (about 6 seconds against the 4M-row table, on a restore
+  that already takes a minute). It catches a snapshot whose rows point at missing lookups, not
+  a shift between columns that share a type and carry no key.
 - A release carrying a newer seed restores over the old one, keyed on the manifest's
   `created_at` recorded in `seed_state`. That TRUNCATEs the replay tables, so a tester's own
   ingested matches go with it; the app posts `/api/reingest` afterwards to rebuild them from

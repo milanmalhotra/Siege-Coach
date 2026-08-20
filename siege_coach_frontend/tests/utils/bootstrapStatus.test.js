@@ -63,6 +63,18 @@ describe('isBootstrapError', () => {
   })
 })
 
+describe('bootstrapLabel during verification', () => {
+  it('says what the restore is doing once loading gives way to checking', () => {
+    expect(bootstrapLabel({ state: 'restoring', phase: 'verifying', tables_done: 28, tables_total: 28 }))
+      .toBe('Checking example data…')
+  })
+
+  it('still counts tables while loading', () => {
+    expect(bootstrapLabel({ state: 'restoring', phase: 'loading', tables_done: 3, tables_total: 28 }))
+      .toBe('Preparing example data (3/28 tables)…')
+  })
+})
+
 describe('shouldReingestAfterRestore', () => {
   const profile = { gamertag: 'GreasyJam', replayDir: 'C:/replays' }
 

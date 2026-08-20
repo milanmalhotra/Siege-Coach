@@ -112,8 +112,14 @@ the gate never shows.
 { "state": "idle" | "restoring" | "done" | "error",
   "table": "round_performance_data" | null, "tables_done": 13, "tables_total": 28,
   "bytes_done": 21922808, "bytes_total": 74674976, "error": null | "...",
-  "replaced": false }
+  "replaced": false, "phase": "loading" | "verifying" }
 ```
+
+`phase` stays `loading` while the COPY streams go in and turns to `verifying` for the row-count
+and foreign-key pass that runs before the commit; `state` remains `restoring` throughout, so
+the gate holds until the transaction is decided either way. A seed that fails verification
+rolls back whole and reports `error`, leaving an empty database rather than a populated one
+that answers with rows joined to the wrong lookups.
 
 `idle` means nothing to restore (always the case in dev). `replaced` says whether the restore
 overwrote a populated database rather than filling an empty one; a release carrying a newer
