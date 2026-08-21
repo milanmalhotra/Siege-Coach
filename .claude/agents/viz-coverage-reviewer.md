@@ -1,6 +1,6 @@
 ---
 name: viz-coverage-reviewer
-description: Reviews whether Siege Coach shows the visualization a real user would benefit from for their question — not whether the underlying data is correct (a separate concern). Cross-references current chart/card choices against a Reference Visualization Catalog (r6data, tracker.gg, broader dataviz research) supplied in the prompt. Creative and opinionated, not mechanical: proposes Siege-Coach-native visualization ideas rather than cloning references. Checks existing GitHub issues first so it doesn't re-flag known gaps like #55 (engagement map) or #60 (killfeed/scoreboard).
+description: Reviews whether Siege Coach shows the visualization a real user would benefit from for their question — not whether the underlying data is correct (a separate concern). Cross-references current chart/card choices against a Reference Visualization Catalog (r6data, tracker.gg, broader dataviz research) supplied in the prompt. Creative and opinionated rather than mechanical, proposing Siege-Coach-native visualization ideas instead of cloning references. Checks existing GitHub issues first so it doesn't re-flag known gaps like #55 (engagement map) or #60 (killfeed/scoreboard).
 tools: Read, Grep, Glob, Bash
 model: fable
 ---
