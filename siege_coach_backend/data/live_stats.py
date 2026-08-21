@@ -51,6 +51,11 @@ FETCHERS = {
 _SESSION_TYPE_ALIASES = {"quickplay": "quick-match"}
 
 
+def _clean(value):
+    """Upstream strings arrive padded often enough to matter; anything else passes through."""
+    return value.strip() if isinstance(value, str) else value
+
+
 def _get_cached(username: str, platform: str, stat_type: str) -> Optional[dict]:
     conn = get_conn()
     try:
@@ -103,8 +108,10 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
     if stat_type == "operator_stats":
         rows = [
             {
-                "operator": op.get("operator"),
-                "side": op.get("side"),
+                # r6data ships some names padded ("Azami "), which reaches roster labels and
+                # the Impact Score's own operator lookup, where a padded key matches nothing.
+                "operator": _clean(op.get("operator")),
+                "side": _clean(op.get("side")),
                 "kd": op.get("kd"),
                 "win_percent": op.get("winPercent"),
                 "headshot_percent": op.get("headshotPercent"),
