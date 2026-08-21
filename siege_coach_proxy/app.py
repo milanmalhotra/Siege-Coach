@@ -159,7 +159,11 @@ def ask_model(req: AskModelRequest, entry: dict = Depends(require_code)) -> dict
     usage = getattr(response, "usage", None)
     usage_dict = {name: (getattr(usage, name, 0) or 0) for name in
                   ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")}
-    store.add_usage(entry["code"], tokens=usage_dict["input_tokens"] + usage_dict["output_tokens"], llm_calls=1)
+    # All four, not just the uncached pair: the classifier's system prompt is cached, so on a
+    # hit ~2,900 of its ~2,920 input tokens arrive as cache_read and counting only input_tokens
+    # meters roughly 20. Cache reads are cheap, not free, and a cap that ignores them does not
+    # bound what it claims to.
+    store.add_usage(entry["code"], tokens=sum(usage_dict.values()), llm_calls=1)
     return {"text": response.content[0].text, "usage": usage_dict}
 
 
@@ -175,6 +179,9 @@ def embed(req: EmbedRequest, entry: dict = Depends(require_code)) -> dict:
     except Exception:
         logger.exception("voyage embed failed for code %s", entry["label"])
         raise _error(502, "upstream_error", "The embedding service is unavailable right now. Try again shortly.")
+    # Embedding tokens count against the same daily_token_cap this endpoint checks on the way
+    # in. Without this the check is against a total the endpoint never contributes to.
+    store.add_usage(entry["code"], tokens=getattr(result, "total_tokens", 0) or 0)
     return {"embeddings": [list(map(float, e)) for e in result.embeddings]}
 
 
