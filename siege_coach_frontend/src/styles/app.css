@@ -598,6 +598,22 @@
   font-weight: 600;
 }
 
+/* A match row that drills down to its own detail answer (issue #272). */
+.data-table .row-clickable {
+  cursor: pointer;
+}
+
+.data-table .row-clickable:hover td,
+.data-table .row-clickable:focus-visible td {
+  background: var(--inset);
+  color: var(--accent);
+}
+
+.data-table .row-clickable:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
 /* Per-cell win/loss tones (match-history RESULT column, issue #140). */
 .data-table td.cell-good {
   color: var(--good);

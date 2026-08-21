@@ -251,6 +251,15 @@ def answer_match_history(question: str, classification: dict, now: Optional[date
 
     rows = get_match_history(username, n, mode, map, date_range)
 
+    # A filter that lands on exactly one match IS that match, and the scoreboard answers the
+    # question better than a one-row list of it -- "show me the details of the Aug 4 match"
+    # rendered "ALL 1 MATCHES" tiles instead of the round-by-round detail (issue #272). Only
+    # when the caller asked for a filtered slice rather than a plain "my matches": an unfiltered
+    # history that happens to hold one match is still a history.
+    if len(rows) == 1 and (mode or map or date_range):
+        return answer_match_detail(question, username, mode=mode, map=map,
+                                    date_phrase=date_phrase, offset=0, now=now)
+
     if not rows:
         return {
             "sql": None, "rows": [], "retries": 0, "source": "replay_match_history",

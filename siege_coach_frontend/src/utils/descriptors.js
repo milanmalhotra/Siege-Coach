@@ -307,6 +307,19 @@ function dayLabel(playedAt) {
 // stay flat/global (position across every shown match), only the row GROUPING changes here.
 // A match with no parseable played_at gets its own DATE UNKNOWN group rather than being
 // silently dropped or merged into a neighboring day.
+// The question a click on a match row asks, so the drilldown reuses the whole normal pipeline
+// rather than a second path to match detail (issue #272). Map plus day is what the pipeline can
+// actually filter on -- there is no way to ask for a match_id -- and get_match_detail() resolves
+// the most recent match matching both, so a click is deterministic. Deliberately no year: an
+// explicit year is rejected by date_phrases.py's trailing-year guard.
+function matchDrilldownQuestion(row) {
+  if (!row.map) return null
+  const played = row.played_at ? new Date(row.played_at) : null
+  if (!played || Number.isNaN(played.getTime())) return null
+  const day = played.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  return `show me the details of my ${row.map} match on ${day}`
+}
+
 function dayGroups(rows, formattedRows) {
   const groups = []
   let current = null
@@ -374,6 +387,7 @@ function matchHistoryCards(question, result) {
     columns: ['MAP', 'MODE', 'RESULT', 'SCORE', 'KILLS', 'DEATHS', 'ACCURACY'],
     toneColumn: 2,
     tones: shown.map((r) => (r.won === true ? 'good' : r.won === false ? 'bad' : null)),
+    rowActions: shown.map(matchDrilldownQuestion),
     groups: dayGroups(shown, formattedRows),
   })
   return cards
