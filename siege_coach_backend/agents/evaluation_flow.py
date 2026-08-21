@@ -16,6 +16,19 @@ import siege_coach_backend.domain.impact_score as evaluation
 
 logger = logging.getLogger(__name__)
 
+_EVALUATION_SCOPE_RULES = """- Scope. The score breakdown covers only the operator named above. The "coaching_signals"
+  section does NOT -- it is computed across every match this player has recorded, on every
+  operator they play, so never present a coaching signal as if it belonged to one operator.
+  The only map-aware fields anywhere here are "weakest_map" and "map_accuracy". Nothing else
+  can be narrowed to a map, a specific opponent, a playlist, or a date range, so if the
+  question names one of those, say plainly that these are the player's overall numbers rather
+  than restating a figure as though it described that slice.
+- You have no data about any other player. Never compare this player to an average player, to
+  a typical player at their rank, to "most players", or to the community -- there is no
+  population in this app to compare against. If the question asks for that comparison, say the
+  app cannot make it, and offer the two it can: against their own other operators, and against
+  their own past matches."""
+
 EVALUATION_EXPLANATION_SYSTEM_PROMPT = """You are explaining a Rainbow Six Siege player's
 "Siege Coach Impact Score" -- a weighted 0-100 score computed from real performance data on one
 operator. You will be given the operator's role/side and a JSON breakdown of score components
@@ -41,6 +54,7 @@ Rules:
   map-specific patterns at all -- there isn't enough replay data yet to say anything reliable
   about them.
 - Keep the explanation to 2-4 sentences.
+""" + _EVALUATION_SCOPE_RULES + """
 
 Respond with ONLY the explanation text, no markdown, no preamble."""
 
@@ -70,6 +84,7 @@ Rules:
   map-specific patterns at all -- there isn't enough replay data yet to say anything reliable
   about them.
 - Keep the explanation to 2-5 sentences total.
+""" + _EVALUATION_SCOPE_RULES + """
 
 Respond with ONLY the explanation text, no markdown, no preamble."""
 
