@@ -127,8 +127,9 @@ def narrate_rows(question: str, rows: List[Dict], context_note: Optional[str] = 
         if unsourced:
             logger.info(
                 "narrate_rows: dropped narration for question=%r; %s trace back to no row "
-                "value, question number, or derivable rate (issue #121 guard)",
-                question, unsourced,
+                "value, question number, or derivable rate (issue #121 guard). Dropped "
+                "text: %r",
+                question, unsourced, narration[:200],
             )
             return None
         return narration

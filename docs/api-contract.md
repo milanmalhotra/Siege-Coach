@@ -220,11 +220,22 @@ out of #207's scope).
 
 ### 2b. `source: "live"` — live player stats (generic)
 
+`rank` is the ladder tier the player would name out loud ("Platinum 4", "Champions",
+"Unranked"), derived from `rank_points` by `domain/rank_tiers.py`. It is deliberately not
+r6data's own `rank`, which is an internal tier ID that no surface renders and that reads like a
+ladder position when a narration model restates it.
+
+`next_rank` and `rp_to_next_rank` are the rung directly above and the points needed to reach it
+("Platinum 3", 100). Divisions count down inside a tier. Both are `null` at and above Champions
+and while unranked. They exist because a coach voice names the next rung unprompted, and a
+number that appears in no row is dropped by the narration guard along with the whole answer.
+
 ```jsonc
 {
   "sql": null,
   "rows": [ { "player": "GreasyJam", "board": "ranked", "season_id": 38, "season_name": "Steel Wave",
-              "rank": "Diamond", "rank_points": 3120, "max_rank_points": 3305,
+              "rank": "Diamond 5", "next_rank": "Diamond 4", "rp_to_next_rank": 80,
+              "rank_points": 3120, "max_rank_points": 3305,
               "kills": 812, "deaths": 790, "wins": 41, "losses": 38, "scope": "current_season" } ],
   "error": null,
   "warning": null,                    // set (string) when serving stale/partial data, see below

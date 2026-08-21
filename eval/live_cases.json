@@ -6,7 +6,7 @@
     "expected_intent": "live_player",
     "expect_error": false,
     "required_fields": {
-      "rank": "number",
+      "rank": "string",
       "rank_points": "number"
     }
   },
@@ -136,7 +136,7 @@
     "expect_error": false,
     "expected_answer": [
       {
-        "rank": 22,
+        "rank": "Platinum 4",
         "rank_points": 3117
       }
     ]
@@ -149,7 +149,7 @@
     "expect_error": false,
     "expected_answer": [
       {
-        "rank": 22,
+        "rank": "Platinum 4",
         "rank_points": 3117
       }
     ]
@@ -637,10 +637,10 @@
     "expect_error": false,
     "expected_answer": [
       {
-        "rank": 15,
+        "rank": "Silver 1",
         "rank_points": 2418
       }
     ],
-    "notes": "v3.19 guard: a named player must never be overridden by the signed-in gamertag. rank 15 / 2418 RP is Xquiset's fixture; GreasyJam's is rank 22 / 3117 -- answering for the wrong player fails on exact values. (Rank phrasing, not K/D: normalized stats rows carry kills/deaths, not a kd field, and rank pins have a reliable track record in this suite.)"
+    "notes": "v3.19 guard: a named player must never be overridden by the signed-in gamertag. Silver 1 / 2418 RP is Xquiset's fixture; GreasyJam's is Platinum 4 / 3117 -- answering for the wrong player fails on exact values. (Rank phrasing, not K/D: normalized stats rows carry kills/deaths, not a kd field, and rank pins have a reliable track record in this suite.)"
   }
 ]

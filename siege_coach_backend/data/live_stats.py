@@ -20,6 +20,7 @@ import siege_coach_backend.clients.r6data_client as live_client
 from siege_coach_backend.clients import proxy_client
 import siege_coach_backend.data.live_budget as live_budget
 from siege_coach_backend.data.connection import get_conn
+import siege_coach_backend.domain.rank_tiers as rank_tiers
 
 load_dotenv()
 
@@ -142,10 +143,16 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
                 board_id = board.get("board_id")
                 for season in board.get("full_profiles", []):
                     p = season.get("profile", {})
+                    next_rank, rp_to_next = rank_tiers.next_division(p.get("rank_points"))
                     rows.append({
                         "board": board_id,
                         "season_id": season.get("season_id"),
-                        "rank": p.get("rank"),
+                        # r6data's own "rank" is an internal tier ID (22 for Platinum 4). No
+                        # surface displays it, and stated in prose it reads like a ladder
+                        # position, so the row carries the tier name the card shows instead.
+                        "rank": rank_tiers.tier_label(p.get("rank_points")),
+                        "next_rank": next_rank,
+                        "rp_to_next_rank": rp_to_next,
                         "rank_points": p.get("rank_points"),
                         "max_rank_points": p.get("max_rank_points"),
                         "kills": p.get("kills"),
