@@ -47,3 +47,11 @@ def test_plain_get_conn_has_no_guardrail_options(monkeypatch):
     with patch.object(connection.psycopg2, "connect", return_value=MagicMock()) as mock_connect:
         connection.get_conn()
     mock_connect.assert_called_once_with("postgresql://localhost/siege_coach")
+
+
+def test_numeric_reads_back_as_float_not_decimal():
+    """A NUMERIC column that reaches JSON as a Decimal serializes as a string, which makes the
+    frontend treat a rate column as non-numeric and chart a count instead."""
+    assert connection._dec2float("55.24", None) == 55.24
+    assert isinstance(connection._dec2float("55.24", None), float)
+    assert connection._dec2float(None, None) is None

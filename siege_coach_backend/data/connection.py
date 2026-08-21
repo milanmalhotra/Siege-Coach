@@ -4,8 +4,23 @@ import logging
 import os
 
 import psycopg2
+import psycopg2.extensions
 
 logger = logging.getLogger(__name__)
+
+
+def _dec2float(value, cursor):
+    return float(value) if value is not None else None
+
+
+# Postgres NUMERIC (stored columns, and every ROUND()/AVG() the SQL agent generates) reads back
+# as Decimal, which serializes to a JSON string; the frontend's numeric-column check then skips
+# the rate column and charts a count instead. Registered globally so it covers every read path.
+psycopg2.extensions.register_type(
+    psycopg2.extensions.new_type(
+        psycopg2.extensions.DECIMAL.values, "DEC2FLOAT", _dec2float
+    )
+)
 
 
 def get_conn():
