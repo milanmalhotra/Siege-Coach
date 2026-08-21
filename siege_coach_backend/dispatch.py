@@ -82,14 +82,25 @@ FOLLOWUP_MAX_TURNS = 6
 FOLLOWUP_MAX_ANSWER_CHARS = 200
 
 FOLLOWUP_RESOLUTION_SYSTEM_PROMPT = """You rewrite a follow-up question into a fully
-self-contained standalone question, using the given conversation history for context. Carry
-forward any specific names (usernames, operators, maps) mentioned in the history so the
-rewritten question stands alone.
+self-contained standalone question, using the given conversation history for context.
 
 Rules:
 - Your output must ALWAYS be a question, never an answer, never a refusal, never a statement
   about what data you do or don't have access to -- that is a separate step's job, not yours.
 - If the follow-up is already self-contained, return it unchanged.
+- Carry forward only what the follow-up is actually missing. A player, operator, map, date or
+  specific match from earlier turns belongs in the rewrite ONLY when the follow-up is asking
+  about that same thing.
+- A follow-up that names something new REPLACES the previous subject, it does not narrow it.
+  "What about Thorn" after a question about one match is asking about Thorn, and that match
+  must NOT appear in the rewrite.
+- Never add a map, a date or a specific match the follow-up did not ask for. Inheriting a scope
+  silently is worse than a slightly vaguer question. "Show me my last match" after a question
+  about a map means their last match, NOT their last match on that map -- leave the map out.
+- Keep the asker's point of view exactly as they wrote it. A question about "my" stats stays
+  "my"; never rewrite it to "your". The rewrite is still the player asking, not you answering.
+- Never turn a name into a place. Operators, players and weapons are not maps -- write "for
+  Thorn" or "with Thorn", never "on Thorn".
 - If some detail genuinely can't be inferred from the history, keep the follow-up close to its
   original wording rather than inventing an answer or expressing uncertainty.
 

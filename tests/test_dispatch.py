@@ -278,3 +278,28 @@ def test_backfill_is_a_no_op_without_a_signed_in_gamertag():
 def test_first_person_match_is_word_bounded():
     """"Mira" and "Iana" contain "i"/"I" but are not first-person references."""
     assert _backfill("is Spoit better with Mira or Iana", ["Spoit"]) == ["Spoit"]
+
+
+# --- the follow-up rewriter must not inherit scope or flip person (issue #283) ---
+
+def test_followup_prompt_forbids_inheriting_an_unasked_scope():
+    prompt = dispatch.FOLLOWUP_RESOLUTION_SYSTEM_PROMPT
+    assert "Never add a map, a date or a specific match the follow-up did not ask for" in prompt
+
+
+def test_followup_prompt_keeps_the_askers_point_of_view():
+    """The rewriter turned "my last match" into "your last match", which classify_intent then
+    correctly refused as out_of_scope -- a false refusal on 3 of 6 runs."""
+    prompt = dispatch.FOLLOWUP_RESOLUTION_SYSTEM_PROMPT
+    assert 'stays' in prompt and '"my"' in prompt
+    assert 'never rewrite it to "your"' in prompt
+
+
+def test_followup_prompt_treats_a_new_name_as_a_replacement():
+    prompt = dispatch.FOLLOWUP_RESOLUTION_SYSTEM_PROMPT
+    assert "REPLACES the previous subject" in prompt
+
+
+def test_followup_prompt_forbids_reading_a_name_as_a_place():
+    """"What about Twitch" was rewritten to "on Twitch", which produced map='Twitch'."""
+    assert "never \"on Thorn\"" in dispatch.FOLLOWUP_RESOLUTION_SYSTEM_PROMPT
