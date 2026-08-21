@@ -3195,3 +3195,36 @@ def test_resolve_kill_cause_survives_a_killer_with_no_loadout():
 def test_resolve_kill_cause_treats_a_blank_name_as_absent():
     event = {"cause": {"name": "", "id": 3}}
     assert replay_ingest._resolve_kill_cause(event, {"primaryWeapon": "F2"}) == ("F2", False)
+
+
+# --- a kill-feed clock that cannot be a round clock is unknown, not shown (issue #278) ---
+
+@pytest.mark.parametrize("raw,expected", [
+    (0, 0.0),
+    (0.0, 0.0),
+    (45.5, 45.5),
+    (171, 171.0),
+    (180, 180.0),
+])
+def test_round_clock_keeps_every_value_a_round_timer_can_produce(raw, expected):
+    assert replay_ingest._round_clock(raw) == expected
+
+
+@pytest.mark.parametrize("raw", [181, 1779.0, 1662, -1, None, "90", True, False])
+def test_round_clock_rejects_what_a_round_timer_cannot_produce(raw):
+    """1779 rendered as 29:39 on a 16-minute match. Booleans are ints in Python; not a clock."""
+    assert replay_ingest._round_clock(raw) is None
+
+
+def test_build_kill_feed_blanks_an_impossible_clock_but_keeps_the_entry():
+    round_data = {
+        "loadouts": [{"username": "GreasyJam", "operator": {"name": "Ash"}}],
+        "matchFeedback": [
+            {"type": {"name": "Kill"}, "username": "GreasyJam", "target": "Enemy",
+             "timeInSeconds": 1779.0},
+        ],
+    }
+    feed = replay_ingest._build_kill_feed(round_data)
+    assert len(feed) == 1
+    assert feed[0]["time_in_seconds"] is None
+    assert feed[0]["killer"] == "GreasyJam"

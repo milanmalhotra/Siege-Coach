@@ -1503,6 +1503,22 @@ def _resolve_kill_cause(event: dict, killer_loadout: dict) -> Tuple[Optional[str
     return killer_loadout.get("primaryWeapon"), False
 
 
+# rec-parser's timeInSeconds counts DOWN from Siege's round timer, so no usable value can
+# exceed it. One ingested match reports 1,733-1,779 on every round, which rendered as a
+# 29-minute clock on a 16-minute match -- an impossible reading that makes the whole scoreboard
+# look broken. Those are shown as unknown instead.
+MAX_ROUND_CLOCK_SECS = 180.0
+
+
+def _round_clock(raw_time) -> Optional[float]:
+    """A kill-feed timestamp, or None when it cannot be a round clock. Zero is kept: on a
+    countdown that is the round timer expiring, which is a real thing to have died to."""
+    if isinstance(raw_time, bool) or not isinstance(raw_time, (int, float)):
+        return None
+    value = float(raw_time)
+    return value if 0.0 <= value <= MAX_ROUND_CLOCK_SECS else None
+
+
 def _build_kill_feed(round_data: dict) -> list:
     """One round's kill feed: [{"type", "text", "time_in_seconds", "actor_operator"}, ...],
     plus, for "kill"-type entries only, {"killer", "target", "killer_operator", "kill_cause",
@@ -1534,7 +1550,7 @@ def _build_kill_feed(round_data: dict) -> list:
         entry = {
             "type": event_type,
             "text": text,
-            "time_in_seconds": float(raw_time) if isinstance(raw_time, (int, float)) else None,
+            "time_in_seconds": _round_clock(raw_time),
             "actor_operator": (actor_loadout.get("operator") or {}).get("name"),
         }
         if event_type == "kill":
