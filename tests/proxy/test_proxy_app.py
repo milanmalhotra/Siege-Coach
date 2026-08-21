@@ -108,11 +108,39 @@ def test_version_gate(client, store, monkeypatch):
 def test_embed_passthrough(client, store):
     code = store.create_code("t")
     fake = MagicMock()
-    fake.embed.return_value = MagicMock(embeddings=[[0.1, 0.2]])
+    fake.embed.return_value = MagicMock(embeddings=[[0.1, 0.2]], total_tokens=7)
     with patch.object(proxy_app, "_get_voyage", return_value=fake):
         r = client.post("/v1/embed", json={"texts": ["q"], "input_type": "query"}, headers=_headers(code))
     assert r.json() == {"embeddings": [[0.1, 0.2]]}
     fake.embed.assert_called_once_with(["q"], model="voyage-3", input_type="query")
+
+
+# --- the token cap has to count everything it claims to bound (issue #290) ---
+
+def test_embed_counts_its_tokens_against_the_cap_it_checks(client, store):
+    code = store.create_code("t")
+    fake = MagicMock()
+    fake.embed.return_value = MagicMock(embeddings=[[0.1, 0.2]], total_tokens=7)
+    with patch.object(proxy_app, "_get_voyage", return_value=fake):
+        client.post("/v1/embed", json={"texts": ["q"], "input_type": "query"}, headers=_headers(code))
+    assert store.usage_today(code)["tokens"] == 7
+
+
+def test_messages_counts_cached_tokens_not_just_the_uncached_pair(client, store):
+    """On a cache hit almost all of the input arrives as cache_read; counting only input_tokens
+    metered ~20 tokens for a ~2,900-token prompt."""
+    code = store.create_code("t")
+    usage = MagicMock(input_tokens=20, output_tokens=30,
+                      cache_creation_input_tokens=0, cache_read_input_tokens=2864)
+    fake = MagicMock()
+    fake.messages.create.return_value = MagicMock(
+        content=[MagicMock(text="hi")], usage=usage)
+    with patch.object(proxy_app, "_get_anthropic", return_value=fake):
+        client.post("/v1/ask-model",
+                    json={"model": "claude-sonnet-4-6",
+                          "messages": [{"role": "user", "content": "q"}], "max_tokens": 16},
+                    headers=_headers(code))
+    assert store.usage_today(code)["tokens"] == 20 + 30 + 2864
 
 
 def test_r6data_relays_status_and_body_and_counts(client, store):
