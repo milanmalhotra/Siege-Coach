@@ -406,3 +406,47 @@ def test_classify_intent_leaves_season_named_false_when_no_season_keyword_presen
         result = router.classify_intent("Who's better, GreasyJam or Xquiset?")
 
     assert result["season_named"] is False
+
+
+# --- a named Impact Score must not be displaced by a temporal qualifier (issue #263) ---
+
+def _classified(stat_type, usernames=("GreasyJam",), intent="live_player"):
+    return json.dumps({
+        "intent": intent, "usernames": list(usernames), "platform": "uplay",
+        "stat_type": stat_type, "operator": None, "playlist": None, "match_count": None,
+        "mode": None, "map": None, "date_phrase": None, "match_offset": None,
+        "evaluation_polarity": None, "season_named": False,
+    })
+
+
+def test_impact_score_question_pins_evaluation_over_match_history():
+    with patch.object(router, "ask_model", return_value=_classified("match_history")):
+        result = router.classify_intent("What is my Impact Score in my last match?")
+    assert result["stat_type"] == "evaluation"
+
+
+def test_impact_score_pin_is_case_insensitive():
+    with patch.object(router, "ask_model", return_value=_classified("match_history")):
+        result = router.classify_intent("whats my IMPACT SCORE on Border last night")
+    assert result["stat_type"] == "evaluation"
+
+
+def test_impact_score_pin_leaves_a_two_player_comparison_alone():
+    """The prompt deliberately keeps two-player comparisons off the evaluation path."""
+    with patch.object(router, "ask_model",
+                      return_value=_classified("stats", usernames=("GreasyJam", "Spoit"))):
+        result = router.classify_intent("compare my Impact Score to Spoit's")
+    assert result["stat_type"] == "stats"
+
+
+def test_impact_score_pin_does_not_touch_other_questions():
+    with patch.object(router, "ask_model", return_value=_classified("match_history")):
+        result = router.classify_intent("how did my last match go?")
+    assert result["stat_type"] == "match_history"
+
+
+def test_impact_score_pin_does_not_apply_to_historical_intent():
+    with patch.object(router, "ask_model",
+                      return_value=_classified("match_history", usernames=(), intent="historical")):
+        result = router.classify_intent("what is the impact score formula?")
+    assert result["stat_type"] == "match_history"

@@ -265,6 +265,20 @@ def classify_intent(question: str) -> dict:
     ):
         season_named = _season_named_from_text(question)
 
+    # Impact Score is this app's own metric and its name is unambiguous, but adding a temporal
+    # or map qualifier ("...in my last match") displaces the stat_type for match_history, so the
+    # player silently gets a match table instead of the feature they named. Naming a scope the
+    # evaluation path cannot apply should shape that answer's caveats, not replace the question.
+    # Two-player comparisons stay off this path, as the prompt above requires.
+    stat_type = result.get("stat_type")
+    if (
+        result.get("intent") == "live_player"
+        and stat_type != "evaluation"
+        and len(usernames) < 2
+        and "impact score" in question.lower()
+    ):
+        stat_type = "evaluation"
+
     # Anything other than the two allowed values is dropped, so answer_evaluation() falls back
     # to its own keyword floor rather than acting on a value it cannot interpret.
     evaluation_polarity = result.get("evaluation_polarity")
@@ -275,7 +289,7 @@ def classify_intent(question: str) -> dict:
         "intent": result.get("intent"),
         "usernames": usernames,
         "platform": result.get("platform"),
-        "stat_type": result.get("stat_type"),
+        "stat_type": stat_type,
         "operator": result.get("operator"),
         "playlist": playlist,
         "match_count": result.get("match_count"),
