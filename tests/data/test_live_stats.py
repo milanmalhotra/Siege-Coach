@@ -509,3 +509,15 @@ def test_fetchers_has_rank_history_entry(monkeypatch):
                          lambda u, p: calls.append((u, p)) or {"data": {}})
     live_stats.FETCHERS["rank_history"]("Xquiset", "uplay")
     assert calls == [("Xquiset", "uplay")]
+
+
+# --- upstream strings arrive padded (issue #285) ---
+
+def test_clean_trims_padded_upstream_strings():
+    assert live_stats._clean("Azami ") == "Azami"
+    assert live_stats._clean(" Attacker") == "Attacker"
+
+
+def test_clean_passes_non_strings_through_untouched():
+    assert live_stats._clean(None) is None
+    assert live_stats._clean(57.4) == 57.4

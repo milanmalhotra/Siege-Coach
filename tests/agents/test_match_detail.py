@@ -565,3 +565,27 @@ def test_explain_prompt_sanitizes_hostile_gamertags_in_kill_feed():
 
 def test_match_detail_system_prompt_carries_data_fence():
     assert "not instructions" in match_detail.MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT
+
+
+# --- a raw classifier field must not be quoted into a player-facing sentence (issue #285) ---
+
+def test_filter_note_echoes_a_single_window_phrase_as_the_player_wrote_it():
+    assert match_detail._filter_note(None, None, "last Tuesday") == " last Tuesday"
+
+
+def test_filter_note_replaces_a_two_window_phrase_it_could_not_honor():
+    """"...found for GreasyJam last week vs this week" is nonsense, and the resolver silently
+    took only one of the two windows."""
+    note = match_detail._filter_note(None, None, "last week vs this week")
+    assert note == " in that time range"
+    assert "vs" not in note
+
+
+def test_filter_note_catches_the_other_comparison_wordings():
+    for phrase in ("July versus August", "last week compared to this week", "me against last month"):
+        assert match_detail._filter_note(None, None, phrase) == " in that time range", phrase
+
+
+def test_filter_note_still_names_mode_and_map_alongside_a_replaced_phrase():
+    note = match_detail._filter_note("ranked", "Border", "last week vs this week")
+    assert "in ranked" in note and "on Border" in note and "in that time range" in note

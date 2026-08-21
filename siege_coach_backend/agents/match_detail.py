@@ -1,6 +1,7 @@
 """Match-detail/match-history agent: answers questions about specific ingested replay matches."""
 
 import json
+import re
 import logging
 from datetime import datetime
 from typing import Optional
@@ -116,6 +117,11 @@ def _explain_match_detail(question: str, detail: dict, username: str) -> Optiona
     return run_explanation_model(prompt, MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT)
 
 
+# A date phrase naming two windows is a comparison this path cannot make: resolve_date_phrase()
+# returns a single range and takes whichever window it matches first.
+_COMPARISON_PHRASE_RE = re.compile(r"\b(vs\.?|versus|compared to|against)\b", re.IGNORECASE)
+
+
 def _filter_note(mode: Optional[str], map: Optional[str], date_phrase: Optional[str] = None,
                   offset: int = 0) -> str:
     """' in {mode} on {map} {date_phrase} {offset+1} matches back'-style suffix for a "no match
@@ -134,7 +140,13 @@ def _filter_note(mode: Optional[str], map: Optional[str], date_phrase: Optional[
     if map:
         parts.append(f"on {map}")
     if date_phrase:
-        parts.append(date_phrase)
+        # The phrase is the player's own words echoed back, which usually reads naturally.
+        # One naming two windows does not: "...found for GreasyJam last week vs this week"
+        # is nonsense, and worse, resolve_date_phrase() silently took whichever window it
+        # matched first. Fall back to a neutral clause rather than quote a phrase we did
+        # not honor as written.
+        parts.append("in that time range" if _COMPARISON_PHRASE_RE.search(date_phrase)
+                     else date_phrase)
     if offset > 0:
         parts.append(f"{offset + 1} matches back")
     return f" {' '.join(parts)}" if parts else ""
