@@ -79,6 +79,13 @@ def run_query(sql: str) -> List[Dict]:
         conn.close()
 
 
+def all_values_null(rows: List[Dict]) -> bool:
+    """True when a result carries no data despite not being empty. An aggregate whose WHERE
+    clause matched nothing returns one row of NULLs rather than zero rows, so a wrong literal
+    (a map safename that does not exist) reads as a successful answer to every caller."""
+    return bool(rows) and all(v is None for row in rows for v in row.values())
+
+
 def build_retry_prompt(question: str, schema: str, failed_sql: str, error: str) -> str:
     return (
         f"{schema}\n\n"

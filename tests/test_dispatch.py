@@ -184,3 +184,54 @@ def test_answer_never_raises_when_sql_regeneration_fails_mid_retry(monkeypatch):
     assert result["source"] == "sql"
     assert result["rows"] == []
     assert result["retries"] == 0
+
+
+# --- an all-NULL aggregate is a miss, not an answer (issue #270) ---
+
+def _sql_classification():
+    return {"intent": "historical", "usernames": [], "platform": None, "stat_type": None,
+            "operator": None, "playlist": None, "match_count": None, "mode": None,
+            "map": None, "date_phrase": None, "match_offset": None, "season_named": False}
+
+
+def test_answer_retries_when_the_aggregate_comes_back_all_null(monkeypatch):
+    monkeypatch.setattr(dispatch, "classify_intent", lambda q: _sql_classification())
+    monkeypatch.setattr(dispatch, "get_schema_context", lambda q: "SCHEMA")
+    monkeypatch.setattr(dispatch, "ask_model", lambda *a, **k: "SELECT 1;")
+    results = [[{"win_rate_pct": None}], [{"win_rate_pct": 51.2}]]
+    monkeypatch.setattr(dispatch, "run_query", lambda sql: results.pop(0))
+    monkeypatch.setattr(dispatch, "_attach_narration", lambda q, r: r)
+
+    result = dispatch.answer("should i ban kafe")
+
+    assert result["rows"] == [{"win_rate_pct": 51.2}]
+    assert result["error"] is None
+    assert result["retries"] == 1
+
+
+def test_answer_reports_a_persistent_all_null_result_as_no_match(monkeypatch):
+    monkeypatch.setattr(dispatch, "classify_intent", lambda q: _sql_classification())
+    monkeypatch.setattr(dispatch, "get_schema_context", lambda q: "SCHEMA")
+    monkeypatch.setattr(dispatch, "ask_model", lambda *a, **k: "SELECT 1;")
+    monkeypatch.setattr(dispatch, "run_query", lambda sql: [{"a": None, "b": None}])
+    monkeypatch.setattr(dispatch, "_attach_narration", lambda q, r: r)
+
+    result = dispatch.answer("should i ban kafe")
+
+    assert result["rows"] == []
+    assert result["error"] == dispatch.NO_ROWS_MATCHED_ANSWER
+    # The player-facing sentence must not be the model-facing diagnostic.
+    assert "WHERE clause" not in result["error"]
+
+
+def test_answer_still_returns_a_row_that_has_any_real_value(monkeypatch):
+    monkeypatch.setattr(dispatch, "classify_intent", lambda q: _sql_classification())
+    monkeypatch.setattr(dispatch, "get_schema_context", lambda q: "SCHEMA")
+    monkeypatch.setattr(dispatch, "ask_model", lambda *a, **k: "SELECT 1;")
+    monkeypatch.setattr(dispatch, "run_query", lambda sql: [{"map": "Kafe", "pct": None}])
+    monkeypatch.setattr(dispatch, "_attach_narration", lambda q, r: r)
+
+    result = dispatch.answer("should i ban kafe")
+
+    assert result["error"] is None
+    assert result["retries"] == 0
