@@ -199,6 +199,18 @@ _NO_SEASON_NOTE = (
 _SEASON_MENTION_RE = re.compile(r"(?<!-)\bseasons?\b", re.IGNORECASE)
 
 
+# A "warning" means the rows are stale, partial, or a cached stand-in for a call that failed.
+# Without this the model sees only the numbers and reports them as settled fact -- an upstream
+# timeout was narrated as "there's no data recorded for your account just yet... make sure your
+# account is linked", which is both false and something a player might act on.
+_WARNING_NOTE = (
+    "Note: this data did not come back cleanly -- {warning}. The numbers may be stale, partial, "
+    "or a placeholder. Say so plainly in your answer. Never present them as settled fact about "
+    "the player, and never conclude from them that the player has no games played or that their "
+    "account needs linking -- the problem is on our side, not theirs."
+)
+
+
 def _attach_narration(question: str, result: dict) -> dict:
     """Additively attach coach-voice prose to rows-type results. Evaluation results carry
     "scores" (their prose is the existing "explanation") and are skipped; so are errored,
@@ -213,6 +225,8 @@ def _attach_narration(question: str, result: dict) -> dict:
         # Popped, not read: an agent's note is for the narration prompt only and must not
         # reach the API response.
         notes = [result.pop("narration_context_note", None)]
+        if result.get("warning"):
+            notes.append(_WARNING_NOTE.format(warning=result["warning"]))
         if source in _NO_SEASON_SOURCES:
             notes.append(_NO_SEASON_NOTE)
         context_note = "\n\n".join(n for n in notes if n) or None

@@ -542,3 +542,33 @@ def test_narrate_rows_drops_a_number_that_only_appeared_inside_a_uuid():
     """Hiding the UUID also stops its digits sourcing a number the player never had."""
     with patch.object(narration, "ask_model", return_value="You went 1164 and 3 on Clubhouse."):
         assert narration.narrate_rows("how did that match go?", [MATCH_ROW]) is None
+
+
+# --- a degraded fetch must not be narrated as settled fact (issue #279) ---
+
+ZERO_ROWS = [{"playlist": "overall", "kills": 0, "deaths": 0, "matches_played": 0}]
+
+
+def test_attach_narration_tells_the_model_when_the_fetch_degraded():
+    result = {"source": "live", "rows": ZERO_ROWS, "error": None,
+              "warning": "r6data API error (status 0): Read timed out"}
+    with patch.object(narration, "narrate_rows", return_value="prose") as mock_narrate:
+        narration._attach_narration("jagr stats", result)
+    note = mock_narrate.call_args.kwargs["context_note"]
+    assert "Read timed out" in note
+    assert "account needs linking" in note
+
+
+def test_attach_narration_adds_no_warning_note_on_a_clean_fetch():
+    result = {"source": "live", "rows": ZERO_ROWS, "error": None, "warning": None}
+    with patch.object(narration, "narrate_rows", return_value="prose") as mock_narrate:
+        narration._attach_narration("jagr stats", result)
+    assert mock_narrate.call_args.kwargs["context_note"] is None
+
+
+def test_attach_narration_keeps_the_warning_on_the_result():
+    """The warning is the API's own signal to the frontend; only the model's copy is extra."""
+    result = {"source": "live", "rows": ZERO_ROWS, "error": None, "warning": "stale cache"}
+    with patch.object(narration, "narrate_rows", return_value="prose"):
+        narration._attach_narration("q", result)
+    assert result["warning"] == "stale cache"
