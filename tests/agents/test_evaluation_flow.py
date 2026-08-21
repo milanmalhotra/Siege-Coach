@@ -761,3 +761,33 @@ def test_roster_ranking_below_the_cap_keeps_every_operator_either_way():
         ["Brava", "Deimos"]
     assert [r["operator"] for r in evaluation_flow._roster_ranking(roster, weakest=True)] == \
         ["Deimos", "Brava"]
+
+
+# --- radar axes are scaled against the player's own roster (issue #287) ---
+
+def _scored(op, **components):
+    return {"operator": op, "total": 50.0,
+            "components": {k: {"value": v, "weight": 10, "tier": None}
+                           for k, v in components.items()}}
+
+
+def test_roster_ranges_span_every_component_across_the_roster():
+    roster = [_scored("Brava", win_rate=58.18, kd=100.0),
+              _scored("Ace", win_rate=54.0, kd=60.0),
+              _scored("Osa", win_rate=47.13, kd=20.0)]
+    ranges = evaluation_flow._roster_component_ranges(roster)
+    assert ranges == {"win_rate": {"min": 47.13, "max": 58.18},
+                      "kd": {"min": 20.0, "max": 100.0}}
+
+
+def test_roster_ranges_need_two_operators_like_the_average_does():
+    assert evaluation_flow._roster_component_ranges([_scored("Brava", win_rate=58.18)]) is None
+    assert evaluation_flow._roster_component_ranges([]) is None
+
+
+def test_roster_ranges_cover_a_component_only_some_operators_have():
+    """clutch_rate is excluded for an operator with no clutch situations recorded."""
+    roster = [_scored("Brava", win_rate=58.18, clutch_rate=30.0),
+              _scored("Ace", win_rate=54.0)]
+    ranges = evaluation_flow._roster_component_ranges(roster)
+    assert ranges["clutch_rate"] == {"min": 30.0, "max": 30.0}

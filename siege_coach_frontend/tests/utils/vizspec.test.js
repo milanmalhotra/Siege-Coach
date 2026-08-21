@@ -62,6 +62,51 @@ describe('answerToVizSpec', () => {
     })
   })
 
+  // Issue #287: K/D's value is normalized 0-100 while the others are raw percentages, so the
+  // polygon's shape read as something it wasn't. Each axis is scaled against the player's own
+  // roster, which needs no quality thresholds the knowledge base does not define.
+  it('scales each axis against the roster range when the backend sends one', () => {
+    const spec = answerToVizSpec('rate my Ace', {
+      scores: {
+        ...flatScore,
+        roster_ranges: {
+          win_rate: { min: 41, max: 81 },
+          kd: { min: 20, max: 100 },
+          survival_rate: { min: 30, max: 30 },
+        },
+      },
+      explanation: 'x', error: null, source: 'live' })
+    const byLabel = Object.fromEntries(
+      spec.cards[0].axes.map((a) => [a.label.split(' ·')[0], a.value]))
+    // flatScore: win_rate 61 -> (61-41)/40 = 50; kd 70 -> (70-20)/80 = 62.5.
+    expect(byLabel['WIN RATE']).toBe(50)
+    expect(byLabel['KD']).toBe(62.5)
+    // A zero-width range cannot be scaled; the raw value passes through.
+    expect(byLabel['SURVIVAL RATE']).toBe(flatScore.components.survival_rate.value)
+  })
+
+  it('scales the reference polygon on the same axes as the operator', () => {
+    const spec = answerToVizSpec('rate my Ace', {
+      scores: {
+        ...flatScore,
+        roster_average: { win_rate: 50, kd: 60, survival_rate: 48 },
+        roster_ranges: {
+          win_rate: { min: 40, max: 60 },
+          kd: { min: 20, max: 100 },
+          survival_rate: { min: 40, max: 60 },
+        },
+      },
+      explanation: 'x', error: null, source: 'live' })
+    expect(spec.cards[0].reference.values).toEqual([50, 50, 40])
+  })
+
+  it('falls back to raw values when the backend sends no ranges', () => {
+    const spec = answerToVizSpec('rate my Ace', {
+      scores: { ...flatScore, roster_average: { win_rate: 50, kd: 62, survival_rate: 48 } },
+      explanation: 'x', error: null, source: 'live' })
+    expect(spec.cards[0].reference.values).toEqual([50, 62, 48])
+  })
+
   it('omits the reference polygon when roster_average is absent', () => {
     const spec = answerToVizSpec('rate my Ace', {
       scores: flatScore, explanation: 'x', error: null, source: 'live' })

@@ -27,6 +27,17 @@ function weightShares(components) {
 function radarCard(flat, title) {
   const keys = Object.keys(flat.components)
   const shares = weightShares(flat.components)
+  // The raw component values are not comparable across axes: K/D's is normalized 0-100 while
+  // the rest are raw percentages, so an identical 100 means "K/D at or above 1.3" on one axis
+  // and "100%" on another, and the polygon's shape reads as something it isn't (issue #287).
+  // Scaling each axis against the player's own roster fixes the shape without inventing
+  // quality thresholds the evaluation knowledge base does not define. Absent ranges (a roster
+  // under two, or an older response) fall back to the raw values.
+  const scale = (key, value) => {
+    const range = flat.roster_ranges && flat.roster_ranges[key]
+    if (!range || range.max === range.min) return clamp(value)
+    return clamp(((value - range.min) / (range.max - range.min)) * 100)
+  }
   const card = {
     kind: 'radar',
     title,
@@ -34,7 +45,7 @@ function radarCard(flat, title) {
     total: flat.total,
     axes: keys.map((key) => ({
       label: shares[key] != null ? `${prettyLabel(key)} · ${shares[key]}%` : prettyLabel(key),
-      value: clamp(flat.components[key].value),
+      value: scale(key, flat.components[key].value),
     })),
     // low_sample already flowed through the score payload but was never rendered -- a
     // radar off a handful of rounds looked identical to one off hundreds (issue #141).
@@ -47,7 +58,10 @@ function radarCard(flat, title) {
   if (flat.roster_average) {
     const values = keys.map((key) => flat.roster_average[key])
     if (values.every((v) => v != null)) {
-      card.reference = { label: 'ROSTER AVG', values: values.map(clamp) }
+      card.reference = {
+        label: 'ROSTER AVG',
+        values: keys.map((key, i) => scale(key, values[i])),
+      }
     }
   }
   return card

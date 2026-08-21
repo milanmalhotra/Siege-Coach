@@ -289,6 +289,7 @@ of one silently overwriting the other (issue #135).
     "operator": "Ash", "side": "attacker", "total": 71, "low_sample": false,
     "components": { "gunfight_efficiency": { "value": 78, "weight": 0.35 } /* , ... */ },
     "roster_average": { "gunfight_efficiency": 65 /* , ... */ }, // per-component average
+    "roster_ranges": { "gunfight_efficiency": { "min": 40, "max": 80 } /* , ... */ },
                                           // across the player's other same-side operators
                                           // (issue #213) -- the radar's reference polygon.
                                           // null when fewer than 2 operators qualify.
@@ -513,6 +514,16 @@ TEAM"`/`"ENEMY TEAM"` (the replay header's own labels, from the recording player
 not a real clan/lobby name) -- matched by name, not position, since which index is "yours" isn't
 guaranteed stable. `score` is each team's `startingScore` (entering this round), not `score`
 (after this round's result) -- the value the in-game HUD actually shows during playback.
+
+`roster_ranges` is the per-component min and max across the same scored roster, and is what
+the radar scales each axis by (issue #287). The raw component values are not comparable across
+axes -- `kd` is normalized 0-100 while the rest are raw percentages, so an identical 100 means
+"K/D at or above 1.3" on one axis and "100%" on another. An absolute quality scale is not
+available: the evaluation knowledge base defines bands for win rate and K/D only, which is why
+every other component carries `tier: null`. Scaling against the player's own roster needs no
+thresholds the data does not have. Frontend-only, like `roster_average`, and `null` for a
+roster under two operators -- the frontend falls back to raw values then, and for any response
+predating the field.
 
 ### 2f. `source: "replay_coaching_signal"` — weakest map / gunfight / positioning
 
