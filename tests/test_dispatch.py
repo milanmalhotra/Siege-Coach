@@ -235,3 +235,46 @@ def test_answer_still_returns_a_row_that_has_any_real_value(monkeypatch):
 
     assert result["error"] is None
     assert result["retries"] == 0
+
+
+# --- a first-person comparison must not lose the signed-in player (issue #271) ---
+
+def _backfill(question, usernames, default="GreasyJam"):
+    return dispatch._backfill_self_into_comparison(question, usernames, default)
+
+
+def test_comparison_adds_the_signed_in_player_the_classifier_dropped():
+    assert _backfill("Compare me and Spoit", ["Spoit"]) == ["GreasyJam", "Spoit"]
+
+
+def test_comparison_keeps_the_order_the_question_used():
+    assert _backfill("Spoit vs me, who's better?", ["Spoit"]) == ["Spoit", "GreasyJam"]
+    assert _backfill("who is better, me or Spoit?", ["Spoit"]) == ["GreasyJam", "Spoit"]
+
+
+def test_first_person_without_comparison_wording_stays_one_player():
+    """"how do I counter Spoit" is a lookup about Spoit, not a comparison."""
+    assert _backfill("how do I counter Spoit", ["Spoit"]) == ["Spoit"]
+
+
+def test_comparison_without_a_first_person_reference_is_untouched():
+    assert _backfill("compare Spoit and Beaulo", ["Spoit", "Beaulo"]) == ["Spoit", "Beaulo"]
+
+
+def test_backfill_does_not_duplicate_the_signed_in_player():
+    assert _backfill("compare me and GreasyJam", ["greasyjam"]) == ["greasyjam"]
+
+
+def test_backfill_leaves_an_already_two_player_comparison_alone():
+    """live.py handles at most two players."""
+    assert _backfill("compare me, Spoit and Beaulo", ["Spoit", "Beaulo"]) == ["Spoit", "Beaulo"]
+
+
+def test_backfill_is_a_no_op_without_a_signed_in_gamertag():
+    assert dispatch._backfill_self_into_comparison("compare me and Spoit", ["Spoit"], None) \
+        == ["Spoit"]
+
+
+def test_first_person_match_is_word_bounded():
+    """"Mira" and "Iana" contain "i"/"I" but are not first-person references."""
+    assert _backfill("is Spoit better with Mira or Iana", ["Spoit"]) == ["Spoit"]
