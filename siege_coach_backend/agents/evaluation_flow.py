@@ -78,9 +78,14 @@ _ATTACKER_KEYWORDS = ("attack",)
 _DEFENDER_KEYWORDS = ("defender", "defense", "defence")
 
 
-def _wants_weakest_operator(question: str) -> bool:
-    q = question.lower()
-    return any(kw in q for kw in _WEAKNESS_KEYWORDS)
+def _wants_weakest_operator(question: str, polarity: Optional[str] = None) -> bool:
+    """The classifier judges which end of the roster the question means, since "what am I bad
+    at" and "which op is holding me back" carry none of the keywords. The keyword list stays as
+    the floor for when classification returns nothing -- a parse failure, or a caller that
+    never classified at all."""
+    if polarity in ("best", "weakest"):
+        return polarity == "weakest"
+    return any(kw in question.lower() for kw in _WEAKNESS_KEYWORDS)
 
 
 def _wants_specific_side(question: str) -> Optional[str]:
@@ -136,13 +141,16 @@ def _roster_average_components(roster: List[dict]) -> Optional[Dict[str, float]]
 ROSTER_DISPLAY_CAP = 5
 
 
-def _roster_ranking(roster: List[dict]) -> List[dict]:
-    """The top ROSTER_DISPLAY_CAP scored operators (score_roster()'s own descending order,
-    winner included) as {"operator", "total"} pairs -- issue #211: score_roster() computed
-    a full ranking then answer_evaluation() discarded everything but the single pick, so the
-    player could never see runners-up or margins. Frontend-only: never reaches the
-    explanation prompt, matching roster_average (issue #213)."""
-    return [{"operator": r["operator"], "total": r["total"]} for r in roster[:ROSTER_DISPLAY_CAP]]
+def _roster_ranking(roster: List[dict], weakest: bool = False) -> List[dict]:
+    """ROSTER_DISPLAY_CAP scored operators as {"operator", "total"} pairs -- issue #211:
+    score_roster() computed a full ranking then answer_evaluation() discarded everything but the
+    single pick, so the player could never see runners-up or margins. Frontend-only: never
+    reaches the explanation prompt, matching roster_average (issue #213).
+
+    Taken from whichever end of score_roster()'s descending order the question is about, so the
+    operator the prose names is always one of the operators the chart shows."""
+    ranked = list(reversed(roster))[:ROSTER_DISPLAY_CAP] if weakest else roster[:ROSTER_DISPLAY_CAP]
+    return [{"operator": r["operator"], "total": r["total"]} for r in ranked]
 
 
 def _explain_evaluation(
@@ -333,7 +341,7 @@ def answer_evaluation(question: str, classification: dict) -> dict:
         role_info = roles_by_operator.get(scores["operator"].strip(), {"roles": [], "side": scores.get("side")})
         return _single_operator_response(scores, role_info, question, fetch, live_meta, coaching_signals)
 
-    weakest = _wants_weakest_operator(question)
+    weakest = _wants_weakest_operator(question, classification.get("evaluation_polarity"))
     requested_side = _wants_specific_side(question)
 
     if requested_side:
@@ -346,7 +354,7 @@ def answer_evaluation(question: str, classification: dict) -> dict:
         scores = roster[-1] if weakest else roster[0]
         scores["low_sample"] = False
         scores["roster_average"] = _roster_average_components(roster)
-        scores["roster"] = _roster_ranking(roster)
+        scores["roster"] = _roster_ranking(roster, weakest)
         role_info = roles_by_operator.get(scores["operator"].strip(), {"roles": [], "side": scores.get("side")})
         return _single_operator_response(scores, role_info, question, fetch, live_meta, coaching_signals)
 
@@ -366,7 +374,7 @@ def answer_evaluation(question: str, classification: dict) -> dict:
         if pick:
             pick["low_sample"] = False
             pick["roster_average"] = _roster_average_components(roster)
-            pick["roster"] = _roster_ranking(roster)
+            pick["roster"] = _roster_ranking(roster, weakest)
 
     scores = {"attacker": attacker_pick, "defender": defender_pick}
     explanation = _explain_roster_evaluation(question, scores, roles_by_operator, coaching_signals)

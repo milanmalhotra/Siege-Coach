@@ -57,6 +57,7 @@ def test_classify_intent_parse_failure_falls_back_with_operator_none():
         "map": None,
         "date_phrase": None,
         "match_offset": None,
+        "evaluation_polarity": None,
         "season_named": False,
     }
 
