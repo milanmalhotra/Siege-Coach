@@ -3228,3 +3228,38 @@ def test_build_kill_feed_blanks_an_impossible_clock_but_keeps_the_entry():
     assert len(feed) == 1
     assert feed[0]["time_in_seconds"] is None
     assert feed[0]["killer"] == "GreasyJam"
+
+
+# --- custom lobbies are practice, not results (issue #292) ---
+
+def test_custom_games_are_excluded_by_default(monkeypatch):
+    monkeypatch.delenv("SIEGE_COACH_INCLUDE_CUSTOM_GAMES", raising=False)
+    assert replay_ingest.include_custom_games() is False
+    clause = replay_ingest._exclude_custom_sql()
+    assert "match_type NOT LIKE" in clause and "CustomGame" in clause
+
+
+def test_null_match_type_is_kept_as_a_real_match(monkeypatch):
+    """An unbackfilled row is a real match whose type we have not resolved, not a custom one."""
+    monkeypatch.delenv("SIEGE_COACH_INCLUDE_CUSTOM_GAMES", raising=False)
+    assert "IS NULL" in replay_ingest._exclude_custom_sql()
+
+
+@pytest.mark.parametrize("value", ["1", "true", "TRUE", "yes"])
+def test_the_env_toggle_brings_custom_games_back(monkeypatch, value):
+    monkeypatch.setenv("SIEGE_COACH_INCLUDE_CUSTOM_GAMES", value)
+    assert replay_ingest.include_custom_games() is True
+    assert replay_ingest._exclude_custom_sql() == ""
+
+
+@pytest.mark.parametrize("value", ["", "0", "false", "no", "off"])
+def test_an_unset_or_falsey_toggle_keeps_them_excluded(monkeypatch, value):
+    monkeypatch.setenv("SIEGE_COACH_INCLUDE_CUSTOM_GAMES", value)
+    assert replay_ingest.include_custom_games() is False
+
+
+def test_exclude_clause_qualifies_the_column_when_asked(monkeypatch):
+    """The joined queries need rm.match_type; the view queries need a bare match_type."""
+    monkeypatch.delenv("SIEGE_COACH_INCLUDE_CUSTOM_GAMES", raising=False)
+    assert "rm.match_type" in replay_ingest._exclude_custom_sql("rm.match_type")
+    assert "rm." not in replay_ingest._exclude_custom_sql()
