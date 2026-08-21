@@ -148,3 +148,61 @@ def test_resolve_date_phrase_month_day_comma_year_still_fails_closed():
 
 def test_resolve_date_phrase_month_name_apostrophe_year_still_fails_closed():
     assert date_phrases.resolve_date_phrase("December 25th '24", NOW) is None
+
+
+# --- abbreviated months and relative months (issue #277) ---
+
+def test_resolve_date_phrase_accepts_the_abbreviation_the_app_itself_displays():
+    """The match list labels a row "AUG 4, 2026", so "Aug 4" must resolve."""
+    assert date_phrases.resolve_date_phrase("Aug 4", NOW) == \
+        date_phrases.resolve_date_phrase("August 4th", NOW)
+
+
+def test_resolve_date_phrase_accepts_abbreviations_with_a_trailing_period():
+    assert date_phrases.resolve_date_phrase("Sept. 3", NOW) == \
+        date_phrases.resolve_date_phrase("September 3rd", NOW)
+
+
+def test_resolve_date_phrase_abbreviation_does_not_shadow_the_full_month_name():
+    """"jun" must not consume the start of "june" and leave the rest unmatched."""
+    for full, abbrev in (("june 4", "jun 4"), ("july 4", "jul 4"),
+                         ("march 4", "mar 4"), ("december 4", "dec 4")):
+        assert date_phrases.resolve_date_phrase(full, NOW) == \
+            date_phrases.resolve_date_phrase(abbrev, NOW), full
+
+
+def test_resolve_date_phrase_abbreviations_still_reject_an_explicit_year():
+    assert date_phrases.resolve_date_phrase("Aug 4 2025", NOW) is None
+
+
+def test_resolve_date_phrase_last_month_is_the_previous_calendar_month():
+    start, end = date_phrases.resolve_date_phrase("last month", NOW)
+    assert start == datetime(2026, 7, 1, 0, 0, tzinfo=timezone.utc)
+    assert end == datetime(2026, 8, 1, 0, 0, tzinfo=timezone.utc)
+
+
+def test_resolve_date_phrase_this_month_is_the_current_calendar_month():
+    start, end = date_phrases.resolve_date_phrase("this month", NOW)
+    assert start == datetime(2026, 8, 1, 0, 0, tzinfo=timezone.utc)
+    assert end == datetime(2026, 9, 1, 0, 0, tzinfo=timezone.utc)
+
+
+def test_resolve_date_phrase_last_month_crosses_the_year_boundary():
+    january = datetime(2026, 1, 17, 9, 0, tzinfo=timezone.utc)
+    start, end = date_phrases.resolve_date_phrase("last month", january)
+    assert start == datetime(2025, 12, 1, 0, 0, tzinfo=timezone.utc)
+    assert end == datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc)
+
+
+def test_resolve_date_phrase_this_month_crosses_the_year_boundary():
+    december = datetime(2026, 12, 9, 9, 0, tzinfo=timezone.utc)
+    start, end = date_phrases.resolve_date_phrase("this month", december)
+    assert start == datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc)
+    assert end == datetime(2027, 1, 1, 0, 0, tzinfo=timezone.utc)
+
+
+def test_resolve_date_phrase_month_relative_beats_a_month_name_in_the_same_phrase():
+    """"last month" must not be read as the day-of-month parse for some named month."""
+    start, end = date_phrases.resolve_date_phrase("how did i do last month", NOW)
+    assert (start, end) == (datetime(2026, 7, 1, 0, 0, tzinfo=timezone.utc),
+                            datetime(2026, 8, 1, 0, 0, tzinfo=timezone.utc))
