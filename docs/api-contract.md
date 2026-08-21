@@ -518,14 +518,23 @@ guaranteed stable. `score` is each team's `startingScore` (entering this round),
 
 Row shape depends on `stat_type` (never itself present in the payload — the frontend
 descriptor keys on which fields are present instead). `weakest_map` returns one row per map
-that meets the minimum-rounds gate, ascending by accuracy (weakest first); the paired-rate
-`stat_type`s return exactly one row:
+that meets the minimum-rounds gate, **weakest first by `score`**; the paired-rate `stat_type`s
+return exactly one row.
+
+`score` (0-100, higher is stronger) is `domain/map_weakness.py`'s blend of win rate and shot
+accuracy, each shrunk toward the player's own overall figure by how much data backs that map,
+so a single match cannot top or bottom the list on one result. Ordering was accuracy alone
+until issue #282, which is why the frontend still falls back to `accuracy` when `score` is
+absent. `win_rate` is `null` for a map whose results could not be resolved; such a map is
+ranked on accuracy against the player's baseline rather than treated as losses.
 
 ```jsonc
 // weakest_map -- every qualifying map, not just the single worst one (issue #206)
 { "rows": [
-  { "map": "Kafe Dostoyevsky", "accuracy": 21.4, "rounds": 18 },
-  { "map": "Bank", "accuracy": 55.0, "rounds": 12 }
+  { "map": "Calypso Casino", "accuracy": 13.15, "rounds": 3,
+    "win_rate": 0.0, "matches": 2, "score": 26.55 },
+  { "map": "Chalet", "accuracy": 10.05, "rounds": 6,
+    "win_rate": 66.7, "matches": 3, "score": 42.31 }
 ], ... }
 // first_shooter_win_rate
 { "rows": [ { "shot_first_win_rate": 71.43, "shot_first_engagements": 84,
