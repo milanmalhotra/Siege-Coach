@@ -97,7 +97,7 @@ def test_answer_attaches_narration_for_live_rows_result():
         result = dispatch.answer("how did i perform?")
 
     assert result["narration"] == "Coach prose."
-    mock_narrate.assert_called_once_with("how did i perform?", ROWS)
+    mock_narrate.assert_called_once_with("how did i perform?", ROWS, context_note=None)
 
 
 def test_answer_attaches_narration_for_sql_rows_result():
@@ -112,7 +112,7 @@ def test_answer_attaches_narration_for_sql_rows_result():
 
     assert result["source"] == "sql"
     assert result["narration"] == "Ash prose."
-    mock_narrate.assert_called_once_with("most played operator?", sql_rows)
+    mock_narrate.assert_called_once_with("most played operator?", sql_rows, context_note=None)
 
 
 def test_answer_skips_narration_for_out_of_scope():
@@ -480,3 +480,31 @@ def test_narrate_rows_still_drops_a_total_summed_across_rows():
     prose = "You have played 149 rounds in total."
     with patch.object(narration, "ask_model", return_value=prose):
         assert narration.narrate_rows("how many rounds on lair?", rows) is None
+
+
+# --- an agent's scope note reaches the prompt but never the response (issue #268) ---
+
+def test_attach_narration_passes_an_agents_scope_note_to_the_model():
+    result = {"source": "replay_coaching_signal", "rows": [{"shot_first_win_rate": 88.75}],
+              "error": None, "narration_context_note": "SCOPE NOTE"}
+    with patch.object(narration, "narrate_rows", return_value="prose") as mock_narrate:
+        narration._attach_narration("why am i losing gunfights on that map?", result)
+    assert "SCOPE NOTE" in mock_narrate.call_args.kwargs["context_note"]
+
+
+def test_attach_narration_keeps_the_season_note_alongside_a_scope_note():
+    result = {"source": "replay_coaching_signal", "rows": [{"a": 1}], "error": None,
+              "narration_context_note": "SCOPE NOTE"}
+    with patch.object(narration, "narrate_rows", return_value="prose") as mock_narrate:
+        narration._attach_narration("q", result)
+    note = mock_narrate.call_args.kwargs["context_note"]
+    assert "SCOPE NOTE" in note and "no season concept" in note
+
+
+def test_attach_narration_strips_the_scope_note_from_the_result():
+    """It is prompt input, not part of the API response."""
+    result = {"source": "replay_coaching_signal", "rows": [{"a": 1}], "error": None,
+              "narration_context_note": "SCOPE NOTE"}
+    with patch.object(narration, "narrate_rows", return_value="prose"):
+        narration._attach_narration("q", result)
+    assert "narration_context_note" not in result

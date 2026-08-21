@@ -32,6 +32,28 @@ _SIGNAL_KEYS = {"weakest_map": "map_accuracy", "accuracy_trend": "shot_accuracy"
 # chronologically in get_coaching_signals()'s by_side dict.
 _SIDE_ORDER = ["Attacker", "Defender"]
 
+# What each stat_type's rows are actually broken down by. A question can name a map or a side
+# that the rows do not carry, and nothing upstream drops that word before the narration model
+# sees it -- so without this the model states real numbers under a scope no query applied.
+_ROW_SHAPES = {
+    "weakest_map": "one row per map, counting rounds from both sides",
+    "accuracy_trend": "one row per side, counting rounds on every map",
+    "first_shooter_win_rate": "a single total, counting engagements on every map and both sides",
+    "positioning_approach": "a single total, counting engagements on every map and both sides",
+}
+
+_SCOPE_NOTE = (
+    "Note: these rows are {shape}, drawn from every match this player has recorded. Nothing "
+    "here is filtered by opponent, playlist, or date. If the question names a scope these rows "
+    "do not carry, say plainly that these are the player's overall numbers -- never restate a "
+    "figure as though it described that map, side, operator, or period."
+)
+
+
+def scope_note(stat_type: str) -> Optional[str]:
+    shape = _ROW_SHAPES.get(stat_type)
+    return _SCOPE_NOTE.format(shape=shape) if shape else None
+
 
 def _shape_rows(stat_type: str, signal) -> List[dict]:
     if stat_type == "weakest_map":
@@ -104,4 +126,5 @@ def answer_coaching_signal(question: str, classification: dict) -> dict:
         }
 
     return {"sql": None, "rows": _shape_rows(stat_type, signal), "error": None,
-            "retries": 0, "source": "replay_coaching_signal"}
+            "retries": 0, "source": "replay_coaching_signal",
+            "narration_context_note": scope_note(stat_type)}

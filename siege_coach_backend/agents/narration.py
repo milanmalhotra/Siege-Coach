@@ -193,10 +193,13 @@ def _attach_narration(question: str, result: dict) -> dict:
         and result.get("error") is None
     ):
         source = result.get("source")
+        # Popped, not read: an agent's note is for the narration prompt only and must not
+        # reach the API response.
+        notes = [result.pop("narration_context_note", None)]
         if source in _NO_SEASON_SOURCES:
-            narration = narrate_rows(question, result["rows"], context_note=_NO_SEASON_NOTE)
-        else:
-            narration = narrate_rows(question, result["rows"])
+            notes.append(_NO_SEASON_NOTE)
+        context_note = "\n\n".join(n for n in notes if n) or None
+        narration = narrate_rows(question, result["rows"], context_note=context_note)
         if narration and source in _NO_SEASON_SOURCES and _SEASON_MENTION_RE.search(narration):
             # The prompt guard didn't take -- drop rather than show a wrong claim. Every
             # consumer already falls back to rendering the raw rows on None (issue #150).
