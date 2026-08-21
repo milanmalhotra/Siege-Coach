@@ -38,3 +38,6 @@ eval/results/
 # Frontend (Node.js)
 siege_coach_frontend/node_modules/
 siege_coach_frontend/dist/
+
+# Dev-server logs from scripts/dev.ps1
+logs/

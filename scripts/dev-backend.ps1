@@ -12,7 +12,9 @@ Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue
     Select-Object -ExpandProperty OwningProcess -Unique |
     ForEach-Object {
         Write-Host "Stopping stale process $_ on :8000"
-        Stop-Process -Id $_ -Force
+        # The port lookup can name a process that has already exited; with $ErrorActionPreference
+        # set to Stop that would abort the startup this cleanup exists to protect.
+        Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue
     }
 
 Set-Location $repoRoot

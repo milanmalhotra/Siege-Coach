@@ -1,6 +1,6 @@
 ---
 name: bug-bash
-description: Use when running an open-ended, browser-driven bug hunt against the live Siege Coach app — dispatches the bug-bash-tester subagent to explore multi-turn conversations, chat history, all three intents, and UI behavior, then (after your confirmation) files a new dated GitHub epic + sub-issues for confirmed findings and saves an Obsidian note.
+description: Use when hunting for bugs in the live Siege Coach app by actually using it, or when the concern is that answers, data or visualizations are wrong, misleading, or unhelpful rather than broken, including cases where the app works exactly as designed and the design is the problem. Covers multi-turn conversations, context chaining, chat history, all three intents, and visualization correctness.
 ---
 
 # Bug Bash
@@ -10,12 +10,21 @@ description: Use when running an open-ended, browser-driven bug hunt against the
 Runs an open-ended, browser-driven bug hunt against the **running** Siege Coach app — the one path
 neither the eval suites (curated single-question correctness) nor the static reviewer subagents
 (read code, never run the app) cover: multi-turn conversations, context chaining across turns, chat
-history persistence, and real UI behavior. Launches one saved subagent (`bug-bash-tester`) that
+history persistence, and real UI behavior.
+
+Launches one saved subagent (`bug-bash-tester`) that
 freely explores the live app, then — unlike the report-only review skills, but like
 `viz-coverage-review` — files a new GitHub epic + prioritized sub-issues for confirmed findings,
 only after showing you the findings and getting explicit confirmation first. This is a discovery
 tool, not a regression gate: findings are novel bugs surfaced by open-ended exploration, not
 re-runs of a fixed script.
+
+The tester judges for itself whether the content, data and visuals are correct for the question
+asked, and treats "the app is behaving as designed" as a diagnosis rather than a defense. A design
+that produces a wrong or misleading answer is a wrong design, and this is the only review in the
+project positioned to catch that, since a static reviewer reading the same code concludes it works.
+Expect a meaningful share of findings to be design-level rather than defects, and expect to spend
+real effort verifying them before anything reaches GitHub.
 
 ## Procedure
 
@@ -52,7 +61,10 @@ re-runs of a fixed script.
    proceeding — a single immediate check isn't enough, since `uvicorn --reload` and Vite's dev
    server both take a few seconds to come up. **If either still isn't responding after ~60 seconds,
    stop here and report the failure to the user instead of dispatching the subagent against a
-   non-functional app.**
+   non-functional app.** `dev.ps1` waits for the backend itself and exits non-zero with the tail of
+   the log if it never answers, so when the backend is the thing missing, read
+   `logs/backend.err.log` and `logs/backend.out.log` and report what they actually say rather than
+   just that the port was closed.
 
 ### Phase 2: Dispatch the subagent
 
@@ -69,15 +81,25 @@ re-runs of a fixed script.
 
 ### Phase 3: Present, confirm, file, save
 
-5. **Present findings for confirmation.** Show the user the agent's full findings (the "Categories
-   touched" list, the full findings table, and the overall assessment), with each finding's
-   proposed severity as the subagent reported it. Ask via `AskUserQuestion`: "Should I create the
-   epic and these issues now, would you like changes first, or should I keep this report-only and
-   not file anything?" **Do not create anything in GitHub before this confirmation.** Findings
-   marked `Known — see #N` by the subagent are never candidates for filing — present them only as
+5. **Verify before you relay.** Treat every finding as an unverified hypothesis until you have
+   reproduced it yourself: read the file, run the query, call `/api/ask`, check the database. Cite
+   the `file:line` or the literal output that establishes it. Cheap checks first: a code read or a
+   SQL query costs nothing, while reproducing a narration claim costs real API spend and may not be
+   deterministic. Correct the subagent where verification disagrees with its report, including its
+   root-cause diagnosis, and drop anything that does not survive. Findings that cannot be
+   reproduced deterministically are still worth filing when the user asks for them, but must be
+   labeled as unverified in the issue body so nobody works them as settled fact.
+
+6. **Present findings for confirmation.** Show the user the agent's full findings (the "Categories
+   touched" list, the full findings table including the `Design verdict` column, and the overall
+   assessment), with each finding's proposed severity as the subagent reported it, plus your own
+   verification result per finding. Ask via `AskUserQuestion`: "Should I create the epic and these
+   issues now, would you like changes first, or should I keep this report-only and not file
+   anything?" **Do not create anything in GitHub before this confirmation.** Findings marked
+   `Known — see #N` by the subagent are never candidates for filing. Present them only as
    context.
 
-6. **On approval, file GitHub issues as one epic per run:**
+7. **On approval, file GitHub issues as one epic per run:**
    - Create the epic via `mcp__plugin_github_github__issue_write` (repo
      `milanmalhotra/Siege-Coach`): title `Epic: Bug Bash — <today's date, YYYY-MM-DD>`, labels
      `epic` + `bug`, body summarizing what was explored (the "Categories touched" list,
@@ -90,7 +112,7 @@ re-runs of a fixed script.
    - If the user chose "file some," only run the above for the findings they selected.
    - If zero findings are approved for filing, skip epic creation entirely — no empty epic.
 
-7. **Save an Obsidian note.** Use `mcp__obsidian__vault_write` to write
+8. **Save an Obsidian note.** Use `mcp__obsidian__vault_write` to write
    `Project Reviews/YYYY-MM-DD-bug-bash.md` (today's date):
    - Title: `# Bug Bash — <today's date>`
    - The subagent's full findings report verbatim, with every heading demoted by exactly one level
@@ -104,11 +126,18 @@ re-runs of a fixed script.
    - If the write fails because `Project Reviews/` doesn't exist yet, create the folder first via
      whatever Obsidian vault tool supports folder creation, then write again.
 
-8. **Report back to the user.** Give the Obsidian note path, and either the epic + issue URLs
+9. **Report back to the user.** Give the Obsidian note path, and either the epic + issue URLs
    created or confirmation that the run was report-only.
 
 ## Common mistakes
 
+- Letting "the app is behaving as designed" suppress a finding, in the tester's report or in your
+  own triage of it. The tester's standing instructions treat design intent as a diagnosis, never a
+  defense, and its findings table carries a required `Design verdict` column for exactly this. A
+  run that reports zero `Works as designed, design is wrong` rows across a long session is more
+  likely to have deferred to the implementation than to have found nothing.
+- Relaying the subagent's findings to the user, or filing them, without reproducing them yourself
+  first. Verification has repeatedly overturned both severity and root cause, not just detail.
 - Falling back to a non-browser approach (or proceeding anyway) when no Chrome browser is
   connected — this skill hard-stops in Phase 1 step 1 instead and asks the user to connect one.
 - Dispatching `bug-bash-tester` before dev servers are confirmed up — a subagent exploring a

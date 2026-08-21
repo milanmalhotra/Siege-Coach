@@ -202,7 +202,9 @@ npm run dev
 ```
 
 The UI lands on http://localhost:5173 and talks to the backend on :8000. On Windows,
-`powershell -File scripts\dev.ps1` starts both.
+`powershell -File scripts\dev.ps1` starts both: it waits for the backend to answer on :8000
+before starting Vite, and writes the backend's output to `logs/backend.out.log` and
+`logs/backend.err.log` rather than a separate console.
 
 ### Local replay ingestion (optional)
 
