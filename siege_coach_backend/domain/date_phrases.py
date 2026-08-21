@@ -13,13 +13,20 @@ _WEEKDAYS = {
     "friday": 4, "saturday": 5, "sunday": 6,
 }
 
+# Abbreviations are included because the app's own match list labels rows "AUG 4, 2026" --
+# a format it then has to accept. Both "sep" and "sept" are in common use.
 _MONTHS = {
     "january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6,
     "july": 7, "august": 8, "september": 9, "october": 10, "november": 11, "december": 12,
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "jun": 6, "jul": 7, "aug": 8,
+    "sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12,
 }
 
+# Longest name first, so "june 4" cannot match the "jun" alternative and then fail on "e 4".
+_MONTH_NAMES_LONGEST_FIRST = sorted(_MONTHS, key=len, reverse=True)
+
 _MONTH_DAY_RE = re.compile(
-    r"\b(" + "|".join(_MONTHS) + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b"
+    r"\b(" + "|".join(_MONTH_NAMES_LONGEST_FIRST) + r")\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b"
 )
 _NUMERIC_DATE_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})\b")
 
@@ -57,6 +64,16 @@ def _weekend_range(reference: datetime, weekends_back: int) -> Tuple[datetime, d
     return saturday, saturday + timedelta(days=2)
 
 
+def _month_range(reference: datetime, months_back: int) -> Tuple[datetime, datetime]:
+    """[start, end) for the calendar month `months_back` months before the one containing
+    `reference` (0 = the month containing `reference` itself)."""
+    index = reference.year * 12 + (reference.month - 1) - months_back
+    start = _day_start(reference).replace(
+        year=index // 12, month=index % 12 + 1, day=1)
+    end = start.replace(year=(index + 1) // 12, month=(index + 1) % 12 + 1)
+    return start, end
+
+
 def resolve_date_phrase(phrase: Optional[str], now: datetime) -> Optional[Tuple[datetime, datetime]]:
     """Resolves a raw date/time phrase (as extracted verbatim by classify_intent(), e.g.
     "yesterday", "last Tuesday", "July 17th") into a [start, end) datetime range for filtering
@@ -84,6 +101,10 @@ def resolve_date_phrase(phrase: Optional[str], now: datetime) -> Optional[Tuple[
         return _week_range(now, 0)
     if "last week" in lowered:
         return _week_range(now, 1)
+    if "this month" in lowered:
+        return _month_range(now, 0)
+    if "last month" in lowered or "past month" in lowered:
+        return _month_range(now, 1)
 
     for name, weekday in _WEEKDAYS.items():
         if name in lowered:
