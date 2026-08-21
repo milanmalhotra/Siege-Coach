@@ -151,6 +151,28 @@ def _roster_average_components(roster: List[dict]) -> Optional[Dict[str, float]]
     return {key: round(sum(vals) / len(vals), 2) for key, vals in totals.items()}
 
 
+def _roster_component_ranges(roster: List[dict]) -> Optional[Dict[str, dict]]:
+    """Per-component {"min", "max"} across a scored same-side roster -- the radar's axis scale.
+
+    The axes are not comparable to each other on their own: K/D's value is normalized 0-100
+    while the rest are raw percentages, so a 100 on the K/D axis means "at or above 1.3" while a
+    100 elsewhere would mean 100%. An absolute quality scale is not available either -- the
+    evaluation knowledge base defines bands for win rate and K/D only, which is why every other
+    component carries tier None rather than an invented label.
+
+    So each axis is scaled against the player's own roster instead, which needs no thresholds
+    the data does not have and matches the reference polygon already on the chart. Frontend-only,
+    matching roster_average. Returns None for the same under-2 roster that has no average.
+    """
+    if len(roster) < 2:
+        return None
+    values: Dict[str, List[float]] = {}
+    for entry in roster:
+        for key, component in entry["components"].items():
+            values.setdefault(key, []).append(component["value"])
+    return {key: {"min": round(min(v), 2), "max": round(max(v), 2)} for key, v in values.items()}
+
+
 # "top 3-5" per issue #211's recommendation -- an upper bound, not a floor: a roster with
 # fewer qualifying operators just returns fewer entries.
 ROSTER_DISPLAY_CAP = 5
@@ -352,7 +374,9 @@ def answer_evaluation(question: str, classification: dict) -> dict:
         scores["side"] = matched["side"]
         scores["low_sample"] = matched["rounds_played"] < evaluation.MIN_ROUNDS_PLAYED
         side_rows = [r for r in fetch["rows"] if r["side"] == matched["side"]]
-        scores["roster_average"] = _roster_average_components(evaluation.score_roster(side_rows))
+        side_roster = evaluation.score_roster(side_rows)
+        scores["roster_average"] = _roster_average_components(side_roster)
+        scores["roster_ranges"] = _roster_component_ranges(side_roster)
         role_info = roles_by_operator.get(scores["operator"].strip(), {"roles": [], "side": scores.get("side")})
         return _single_operator_response(scores, role_info, question, fetch, live_meta, coaching_signals)
 
@@ -369,6 +393,7 @@ def answer_evaluation(question: str, classification: dict) -> dict:
         scores = roster[-1] if weakest else roster[0]
         scores["low_sample"] = False
         scores["roster_average"] = _roster_average_components(roster)
+        scores["roster_ranges"] = _roster_component_ranges(roster)
         scores["roster"] = _roster_ranking(roster, weakest)
         role_info = roles_by_operator.get(scores["operator"].strip(), {"roles": [], "side": scores.get("side")})
         return _single_operator_response(scores, role_info, question, fetch, live_meta, coaching_signals)
@@ -389,6 +414,7 @@ def answer_evaluation(question: str, classification: dict) -> dict:
         if pick:
             pick["low_sample"] = False
             pick["roster_average"] = _roster_average_components(roster)
+            pick["roster_ranges"] = _roster_component_ranges(roster)
             pick["roster"] = _roster_ranking(roster, weakest)
 
     scores = {"attacker": attacker_pick, "defender": defender_pick}
