@@ -160,6 +160,11 @@ Notes the diagram can't carry:
   `replay_match_history`, `replay_coaching_signal`) when rows are non-empty and there's
   no error. Evaluation and match-detail answers carry their own `explanation` field
   instead (a different, richer prose step — `run_explanation_model()`).
+- An agent can hand the narration step a `narration_context_note` describing what its rows
+  actually cover. `_attach_narration()` pops it, so it shapes the prompt and never reaches the
+  API response. `coaching_signal.py` uses it to state that its engagement totals span every map
+  and both sides, since a question naming a map or side reaches the model even though no such
+  filter was applied.
 - Every live/replay agent follows the **never-raise contract**: failures fold into
   `{"error": ...}` or empty rows, never an exception across a boundary (ADR-0005).
 - `agents/prompt_safety.py`'s `sanitize_untrusted()` is applied only to match-detail

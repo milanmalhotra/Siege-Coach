@@ -178,3 +178,20 @@ def test_answer_dispatches_accuracy_trend_to_answer_coaching_signal():
 
     mock_fn.assert_called_once()
     assert result["source"] == "replay_coaching_signal"
+
+
+# --- rows must not be narrated under a scope no query applied (issue #268) ---
+
+def test_scope_note_says_engagements_span_every_map_and_side():
+    note = coaching_signal.scope_note("first_shooter_win_rate")
+    assert "every map and both sides" in note
+    assert "overall numbers" in note
+
+
+def test_scope_note_describes_each_stat_types_own_breakdown():
+    assert "one row per map" in coaching_signal.scope_note("weakest_map")
+    assert "one row per side" in coaching_signal.scope_note("accuracy_trend")
+
+
+def test_scope_note_is_none_for_an_unknown_stat_type():
+    assert coaching_signal.scope_note("something_else") is None
