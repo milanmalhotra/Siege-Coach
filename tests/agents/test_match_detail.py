@@ -589,3 +589,52 @@ def test_filter_note_catches_the_other_comparison_wordings():
 def test_filter_note_still_names_mode_and_map_alongside_a_replaced_phrase():
     note = match_detail._filter_note("ranked", "Border", "last week vs this week")
     assert "in ranked" in note and "on Border" in note and "in that time range" in note
+
+
+# --- a filter landing on one match shows that match, not a list of it (issue #272) ---
+
+def _history_classification(**over):
+    base = {"intent": "live_player", "usernames": ["GreasyJam"], "stat_type": "match_history",
+            "match_count": None, "mode": None, "map": None, "date_phrase": None,
+            "match_offset": None}
+    base.update(over)
+    return base
+
+
+def test_a_filter_matching_one_match_returns_its_detail(monkeypatch):
+    monkeypatch.setattr(match_detail, "get_match_history",
+                        lambda *a, **k: [{"match_id": "m1", "map": "Chalet"}])
+    called = {}
+
+    def fake_detail(question, username, **kwargs):
+        called.update(kwargs)
+        return {"source": "replay_match_detail", "error": None}
+
+    monkeypatch.setattr(match_detail, "answer_match_detail", fake_detail)
+    result = match_detail.answer_match_history(
+        "show me the details of my Chalet match on Jul 18",
+        _history_classification(map="Chalet", date_phrase="Jul 18"))
+    assert result["source"] == "replay_match_detail"
+    assert called["map"] == "Chalet"
+    assert called["offset"] == 0
+
+
+def test_an_unfiltered_history_of_one_match_stays_a_history(monkeypatch):
+    """A player with a single ingested match asking "my matches" wants the history."""
+    monkeypatch.setattr(match_detail, "get_match_history",
+                        lambda *a, **k: [{"match_id": "m1", "map": "Chalet", "played_at": None}])
+    monkeypatch.setattr(match_detail, "answer_match_detail",
+                        lambda *a, **k: {"source": "replay_match_detail", "error": None})
+    result = match_detail.answer_match_history("how did my matches go?", _history_classification())
+    assert result["source"] == "replay_match_history"
+
+
+def test_a_filter_matching_several_matches_still_returns_the_list(monkeypatch):
+    monkeypatch.setattr(match_detail, "get_match_history", lambda *a, **k: [
+        {"match_id": "m1", "map": "Chalet", "played_at": None},
+        {"match_id": "m2", "map": "Chalet", "played_at": None}])
+    monkeypatch.setattr(match_detail, "answer_match_detail",
+                        lambda *a, **k: {"source": "replay_match_detail", "error": None})
+    result = match_detail.answer_match_history(
+        "how did my Chalet matches go?", _history_classification(map="Chalet"))
+    assert result["source"] == "replay_match_history"

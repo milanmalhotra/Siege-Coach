@@ -188,7 +188,7 @@ export default function App() {
         ) : (
           <div className="split-body">
             <ChatColumn messages={messages} loading={loading} onSubmit={submitQuestion} />
-            <aside className="viz-panel"><VizPanel spec={spec} /></aside>
+            <aside className="viz-panel"><VizPanel spec={spec} onAsk={submitQuestion} /></aside>
           </div>
         )}
       </main>

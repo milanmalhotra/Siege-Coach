@@ -1036,3 +1036,48 @@ it('replaces the KD-by-round bars card with a match-replay-launch card', () => {
     match_id: 'abc123', map: 'Border', rounds_count: 1, focal_username: 'GreasyJam',
   })
 })
+
+
+// Issue #272: "show me the details for one of the matches" returned the whole list. Each row
+// now drills down to its own match-detail answer through the normal pipeline.
+describe('match-history row drilldown', () => {
+  const matchRows = (rows) => ({
+    source: 'replay_match_history', error: null, rows,
+  })
+
+  it('gives every match row a question naming its map and day', () => {
+    const cards = structuredCards('how did my last matches go?', matchRows([
+      { map: 'Border', mode: 'Bomb', won: true, kills: 7, deaths: 5,
+        played_at: '2026-08-04T18:00:00Z' },
+    ]))
+    const table = cards.find((c) => c.kind === 'table')
+    expect(table.rowActions[0]).toBe('show me the details of my Border match on Aug 4')
+  })
+
+  it('omits a year, which the date resolver rejects outright', () => {
+    const cards = structuredCards('how did my last matches go?', matchRows([
+      { map: 'Chalet', mode: 'Bomb', won: false, played_at: '2026-07-18T12:39:04Z' },
+    ]))
+    const table = cards.find((c) => c.kind === 'table')
+    expect(table.rowActions[0]).not.toMatch(/20\d\d/)
+  })
+
+  it('has no action for a row it cannot identify', () => {
+    const cards = structuredCards('how did my last matches go?', matchRows([
+      { map: null, mode: 'Bomb', played_at: '2026-08-04T18:00:00Z' },
+      { map: 'Border', mode: 'Bomb', played_at: null },
+    ]))
+    const table = cards.find((c) => c.kind === 'table')
+    expect(table.rowActions).toEqual([null, null])
+  })
+
+  it('keeps rowActions aligned with tones across day groups', () => {
+    const cards = structuredCards('how did my last matches go?', matchRows([
+      { map: 'Border', mode: 'Bomb', won: true, played_at: '2026-08-04T18:00:00Z' },
+      { map: 'Chalet', mode: 'Bomb', won: false, played_at: '2026-07-18T12:00:00Z' },
+    ]))
+    const table = cards.find((c) => c.kind === 'table')
+    expect(table.rowActions).toHaveLength(table.tones.length)
+    expect(table.rowActions[1]).toContain('Chalet')
+  })
+})

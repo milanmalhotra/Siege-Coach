@@ -24,7 +24,7 @@ export const RENDERERS = {
   compare: ComparePanel,
 }
 
-export default function VizPanel({ spec }) {
+export default function VizPanel({ spec, onAsk }) {
   const [openReplay, setOpenReplay] = useState(null)
   const [prevSpec, setPrevSpec] = useState(spec)
   if (spec !== prevSpec) {
@@ -70,7 +70,7 @@ export default function VizPanel({ spec }) {
                   )}
                 </p>
               )}
-              <Renderer card={card} onOpenReplay={setOpenReplay} />
+              <Renderer card={card} onOpenReplay={setOpenReplay} onAsk={onAsk} />
               {card.verdict && <p className="rajdhani card-verdict">{card.verdict}</p>}
             </div>
           )
