@@ -1,5 +1,6 @@
 """The orchestrator: classify_intent() -> pick an agent -> time it -> log a summary line."""
 
+import re
 import time
 import logging
 from typing import Dict, List, Optional
@@ -39,6 +40,35 @@ NO_ROWS_MATCHED_ANSWER = (
     "for it. If you named a specific map, operator, or rank, it may be spelled differently "
     "here or absent from this dataset."
 )
+
+
+_FIRST_PERSON_RE = re.compile(r"\b(i|me|my|mine|myself|we|us|our|ours)\b", re.IGNORECASE)
+_COMPARISON_RE = re.compile(r"\b(compare|compared|comparison|vs|versus|better|worse|than)\b",
+                            re.IGNORECASE)
+
+
+def _backfill_self_into_comparison(
+    question: str, usernames: List[str], default_username: Optional[str]
+) -> List[str]:
+    """The classifier drops the first-person self from "compare me and Spoit", returning only
+    the other player -- and the empty-list backfill above cannot help, because the list is not
+    empty. A comparison then silently answers about the other player alone.
+
+    Requires both a first-person word and comparison wording, so "how do I counter Spoit" stays
+    a one-player lookup. The self goes wherever the first-person word sits relative to the named
+    player, so "Spoit vs me" does not come back reversed. live.py handles at most two players,
+    so a question that already named two is left alone."""
+    if not default_username or len(usernames) != 1:
+        return usernames
+    if usernames[0].casefold() == default_username.casefold():
+        return usernames
+    self_match = _FIRST_PERSON_RE.search(question)
+    if not self_match or not _COMPARISON_RE.search(question):
+        return usernames
+    named_at = question.casefold().find(usernames[0].casefold())
+    if named_at != -1 and named_at < self_match.start():
+        return usernames + [default_username]
+    return [default_username] + usernames
 
 
 COACHING_SIGNAL_STAT_TYPES = {"weakest_map", "first_shooter_win_rate", "positioning_approach",
@@ -138,12 +168,12 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
     classification = classify_intent(question)
     classify_ms = round((time.monotonic() - start) * 1000)
 
-    if (
-        classification["intent"] == "live_player"
-        and not classification.get("usernames")
-        and default_username
-    ):
-        classification["usernames"] = [default_username]
+    if classification["intent"] == "live_player" and default_username:
+        if not classification.get("usernames"):
+            classification["usernames"] = [default_username]
+        else:
+            classification["usernames"] = _backfill_self_into_comparison(
+                question, classification["usernames"], default_username)
 
     if classification["intent"] == "out_of_scope":
         if verbose:
