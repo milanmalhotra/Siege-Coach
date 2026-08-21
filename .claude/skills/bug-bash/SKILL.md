@@ -61,7 +61,10 @@ real effort verifying them before anything reaches GitHub.
    proceeding — a single immediate check isn't enough, since `uvicorn --reload` and Vite's dev
    server both take a few seconds to come up. **If either still isn't responding after ~60 seconds,
    stop here and report the failure to the user instead of dispatching the subagent against a
-   non-functional app.**
+   non-functional app.** `dev.ps1` waits for the backend itself and exits non-zero with the tail of
+   the log if it never answers, so when the backend is the thing missing, read
+   `logs/backend.err.log` and `logs/backend.out.log` and report what they actually say rather than
+   just that the port was closed.
 
 ### Phase 2: Dispatch the subagent
 
