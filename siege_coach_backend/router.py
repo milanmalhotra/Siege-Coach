@@ -31,6 +31,7 @@ Respond with ONLY a JSON object, no markdown fences, no explanation:
  "map": string or null,
  "date_phrase": string or null,
  "match_offset": integer or null,
+ "evaluation_polarity": "best" or "weakest" or null,
  "season_named": true or false}
 
 Rules:
@@ -79,6 +80,14 @@ Rules:
   recent match itself would be 0, though a plain "my last match" should leave this null and rely
   on the existing singular-match default instead of setting 0 explicitly). Set it to null when no
   ordinal position is named or when stat_type is not "match_history".
+- Set "evaluation_polarity" only when stat_type is "evaluation", to whichever end of the
+  player's roster the question is asking about. "weakest" covers every way of asking what is
+  going badly -- "what am I bad at", "which op is holding me back", "which operator should I
+  stop playing", "where am I losing games", "my worst operator". "best" covers the opposite --
+  "who's my best operator", "which operator should I main", "what am I good at". Judge the
+  question's meaning, not its vocabulary: neither word need appear. Use null when stat_type is
+  not "evaluation", or when the question asks for a rating without naming an end ("what's my
+  Impact Score", "how good am I with Ash").
 - Choose stat_type based on what's being asked:
   - "evaluation" for single-player questions framed around overall operator skill/impact/rating
     -- "what's my Impact Score", "how good am I", "rate my skill", "what's my weakness" (meaning
@@ -197,7 +206,8 @@ def classify_intent(question: str) -> dict:
     Returns {"intent": "historical"|"live_player"|"out_of_scope", "usernames": [str, ...],
              "platform": str|None, "stat_type": str|None, "operator": str|None,
              "playlist": str|None, "match_count": int|None, "mode": str|None,
-             "map": str|None, "date_phrase": str|None, "match_offset": int|None}.
+             "map": str|None, "date_phrase": str|None, "match_offset": int|None,
+             "evaluation_polarity": str|None}.
     Falls back to "historical" if the model's response can't be parsed, so a classification
     glitch degrades to the existing, well-tested SQL path rather than crashing.
     """
@@ -211,7 +221,8 @@ def classify_intent(question: str) -> dict:
                         "falling back to historical intent", e)
         return {"intent": "historical", "usernames": [], "platform": None, "stat_type": None,
                 "operator": None, "playlist": None, "match_count": None, "mode": None,
-                "map": None, "date_phrase": None, "match_offset": None, "season_named": False}
+                "map": None, "date_phrase": None, "match_offset": None,
+                "evaluation_polarity": None, "season_named": False}
 
     if result.get("intent") not in ("historical", "live_player", "out_of_scope"):
         result["intent"] = "historical"
@@ -254,6 +265,12 @@ def classify_intent(question: str) -> dict:
     ):
         season_named = _season_named_from_text(question)
 
+    # Anything other than the two allowed values is dropped, so answer_evaluation() falls back
+    # to its own keyword floor rather than acting on a value it cannot interpret.
+    evaluation_polarity = result.get("evaluation_polarity")
+    if evaluation_polarity not in ("best", "weakest"):
+        evaluation_polarity = None
+
     return {
         "intent": result.get("intent"),
         "usernames": usernames,
@@ -266,5 +283,6 @@ def classify_intent(question: str) -> dict:
         "map": result.get("map"),
         "date_phrase": result.get("date_phrase"),
         "match_offset": result.get("match_offset"),
+        "evaluation_polarity": evaluation_polarity,
         "season_named": season_named,
     }

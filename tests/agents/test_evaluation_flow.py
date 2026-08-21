@@ -711,3 +711,53 @@ def test_answer_evaluation_omits_coaching_signals_section_when_none():
         evaluation_flow.answer_evaluation("What's GreasyJam's Impact Score on Ace?", classification)
 
     assert "coaching signals" not in captured["prompt"].lower()
+
+
+# --- best vs weakest comes from the classifier, not three substrings (issue #269) ---
+
+def test_wants_weakest_operator_trusts_the_classifier_over_the_wording():
+    """"what am i bad at" carries none of the keywords but means the weakest operator."""
+    assert evaluation_flow._wants_weakest_operator("what am i bad at", "weakest") is True
+    assert evaluation_flow._wants_weakest_operator("which op is holding me back", "weakest") is True
+
+
+def test_wants_weakest_operator_classifier_best_overrides_a_keyword_hit():
+    """"my worst map is Border, so who should I main there" is a best question."""
+    assert evaluation_flow._wants_weakest_operator("my worst map, who should i main", "best") is False
+
+
+def test_wants_weakest_operator_falls_back_to_keywords_without_a_classification():
+    assert evaluation_flow._wants_weakest_operator("whats my weakest operator", None) is True
+    assert evaluation_flow._wants_weakest_operator("whos my best operator", None) is False
+
+
+def test_wants_weakest_operator_ignores_an_unrecognized_polarity():
+    assert evaluation_flow._wants_weakest_operator("whats my weakest operator", "sideways") is True
+
+
+def _roster(*pairs):
+    return [{"operator": op, "total": t} for op, t in pairs]
+
+
+def test_roster_ranking_shows_the_top_for_a_best_question():
+    roster = _roster(("Brava", 55.13), ("Ace", 54.08), ("Dokkaebi", 49.89), ("Buck", 47.79),
+                     ("Osa", 47.13), ("Deimos", 36.08))
+    ranked = evaluation_flow._roster_ranking(roster, weakest=False)
+    assert [r["operator"] for r in ranked] == ["Brava", "Ace", "Dokkaebi", "Buck", "Osa"]
+
+
+def test_roster_ranking_shows_the_bottom_for_a_weakest_question():
+    """The named operator must appear in the ranking beside the prose that names them."""
+    roster = _roster(("Brava", 55.13), ("Ace", 54.08), ("Dokkaebi", 49.89), ("Buck", 47.79),
+                     ("Osa", 47.13), ("Deimos", 36.08))
+    ranked = evaluation_flow._roster_ranking(roster, weakest=True)
+    assert [r["operator"] for r in ranked] == ["Deimos", "Osa", "Buck", "Dokkaebi", "Ace"]
+    assert ranked[0]["total"] == 36.08
+
+
+def test_roster_ranking_below_the_cap_keeps_every_operator_either_way():
+    roster = _roster(("Brava", 55.13), ("Deimos", 36.08))
+    assert [r["operator"] for r in evaluation_flow._roster_ranking(roster, weakest=False)] == \
+        ["Brava", "Deimos"]
+    assert [r["operator"] for r in evaluation_flow._roster_ranking(roster, weakest=True)] == \
+        ["Deimos", "Brava"]
