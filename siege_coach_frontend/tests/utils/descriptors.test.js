@@ -827,6 +827,32 @@ describe('replay_coaching_signal', () => {
     ])
   })
 
+  // Issue #282: accuracy alone ranked the map this player wins two thirds of at the bottom,
+  // while the prose named a different one. The card follows the backend's composite score.
+  it('weakest_map: ranks on the composite score, not accuracy, when the backend sends one', () => {
+    const cards = structuredCards('what is my weakest map?', replayCoaching([
+      { map: 'Calypso Casino', accuracy: 13.15, rounds: 3, win_rate: 0, matches: 2, score: 26.55 },
+      { map: 'Chalet', accuracy: 10.05, rounds: 6, win_rate: 66.7, matches: 3, score: 42.31 },
+      { map: 'Oregon', accuracy: 10.71, rounds: 6, win_rate: 100, matches: 2, score: 49.83 },
+    ]))
+    expect(cards[0].title).toBe('MAP STRENGTH')
+    expect(cards[0].rows.map((r) => r.label)).toEqual(['Oregon', 'Chalet', 'Calypso Casino'])
+    // Chalet has the WORST accuracy and must not be the one tagged bad.
+    expect(cards[0].rows.find((r) => r.tone === 'bad').label).toBe('Calypso Casino')
+    expect(cards[0].rows[0].display).toBe('100% wins · 10.71% acc')
+    expect(cards[0].verdict).toContain('Weakest on Calypso Casino')
+    expect(cards[0].verdict).toContain('0% wins')
+  })
+
+  it('weakest_map: falls back to accuracy for responses that carry no score', () => {
+    const cards = structuredCards('what is my weakest map?', replayCoaching([
+      { map: 'Kafe', accuracy: 10.0, rounds: 4 },
+      { map: 'Bank', accuracy: 25.0, rounds: 6 },
+    ]))
+    expect(cards[0].title).toBe('MAP ACCURACY')
+    expect(cards[0].rows.map((r) => r.label)).toEqual(['Bank', 'Kafe'])
+  })
+
   it('weakest_map: tags every map tied for the minimum accuracy as bad', () => {
     const cards = structuredCards('what is my weakest map?', replayCoaching([
       { map: 'Kafe', accuracy: 10.0, rounds: 4 },

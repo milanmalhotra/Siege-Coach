@@ -1441,15 +1441,19 @@ def test_get_coaching_signals_full_happy_path_all_signals_present(db_conn):
             "first_shooter": {"win_rate": 80.0, "engagements": 5},
             "not_first_shooter": {"win_rate": 20.0, "engagements": 5},
         }
-        assert result["weakest_map"] == {"map": "Bank", "accuracy": 10.0, "rounds": 3}
+        # Issue #282: the entry now also carries the composite score and its inputs.
+        assert result["weakest_map"] == {
+            "map": "Bank", "accuracy": 10.0, "rounds": 3,
+            "win_rate": None, "matches": 0, "score": 39.87}
         # Issue #206: #138's ranked-all-maps acceptance criterion never shipped -- weakest_map
         # stayed the single worst map for narration/backward compat, but the frontend needs
-        # every qualifying map, ascending by accuracy (weakest first), to chart a ranked bars
-        # card instead of one unactionable data point.
-        assert result["map_accuracy"] == [
-            {"map": "Bank", "accuracy": 10.0, "rounds": 3},
-            {"map": "Clubhouse", "accuracy": 30.0, "rounds": 3},
-            {"map": "Oregon", "accuracy": 50.0, "rounds": 4},
+        # every qualifying map, weakest first, to chart a ranked bars card instead of one
+        # unactionable data point. Ordering is the composite score since issue #282; these
+        # fixtures have no resolvable results, so accuracy still decides it here.
+        assert [(e["map"], e["accuracy"], e["rounds"]) for e in result["map_accuracy"]] == [
+            ("Bank", 10.0, 3),
+            ("Clubhouse", 30.0, 3),
+            ("Oregon", 50.0, 4),
         ]
         # Regression guard: this test's engagements are on r6data-sourced matches (no
         # raw_response positions data) -- they must not contribute to positioning_approach.

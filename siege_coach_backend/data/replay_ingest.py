@@ -20,6 +20,7 @@ import psycopg2
 import psycopg2.extras
 
 import siege_coach_backend.clients.rec_parser_client as rec_parser_client
+import siege_coach_backend.domain.map_weakness as map_weakness
 import siege_coach_backend.data.rank_enrichment as rank_enrichment
 from siege_coach_backend.data.connection import get_conn
 
@@ -1132,6 +1133,52 @@ def _exclude_custom_sql(column: str = "match_type") -> str:
             f" '{CUSTOM_MATCH_TYPE_PREFIX}%%')")
 
 
+def _per_map_results(cur, username: str) -> Dict[str, dict]:
+    """Win/loss per map for this player. A match's result lives in the last round of its stored
+    raw_response, the same source get_match_history() uses; matches it cannot resolve are left
+    out of both numerator and denominator rather than counted as losses."""
+    cur.execute(
+        "SELECT rm.map, rm.match_id, rm.raw_response->'rounds'->-1"
+        " FROM replay_matches rm"
+        " JOIN replay_operator_round_stats ror ON ror.match_id = rm.match_id"
+        " WHERE LOWER(ror.username) = LOWER(%s) AND rm.map IS NOT NULL"
+        " AND rm.raw_response IS NOT NULL" + _exclude_custom_sql("rm.match_type") +
+        " GROUP BY rm.map, rm.match_id, rm.raw_response",
+        (username,),
+    )
+    results: Dict[str, dict] = {}
+    for map_name, _match_id, last_round in cur.fetchall():
+        won = _player_won({"rounds": [last_round]}, username) if last_round else None
+        if won is None:
+            continue
+        entry = results.setdefault(map_name, {"played": 0, "won": 0})
+        entry["played"] += 1
+        entry["won"] += int(won)
+    for entry in results.values():
+        entry["win_rate"] = round(100.0 * entry["won"] / entry["played"], 2)
+    return results
+
+
+def _player_baselines(cur, username: str):
+    """The player's own overall win rate and shot accuracy -- what each map is shrunk toward."""
+    cur.execute(
+        "SELECT AVG(ror.shot_accuracy_pct)::float8"
+        " FROM replay_operator_round_stats ror"
+        " JOIN replay_matches rm ON rm.match_id = ror.match_id"
+        " WHERE LOWER(ror.username) = LOWER(%s) AND ror.shot_accuracy_pct IS NOT NULL"
+        + _exclude_custom_sql("rm.match_type"),
+        (username,),
+    )
+    row = cur.fetchone()
+    baseline_accuracy = float(row[0]) if row and row[0] is not None else 0.0
+
+    per_map = _per_map_results(cur, username)
+    played = sum(e["played"] for e in per_map.values())
+    won = sum(e["won"] for e in per_map.values())
+    baseline_win_rate = (100.0 * won / played) if played else 50.0
+    return baseline_win_rate, baseline_accuracy
+
+
 def get_coaching_signals(username: str) -> Optional[dict]:
     """
     Computes replay-derived coaching signals for `username` (Phase 3.5.2). Returns None if
@@ -1150,10 +1197,14 @@ def get_coaching_signals(username: str) -> Optional[dict]:
      "weakest_map": {"map": str, "accuracy": float, "rounds": int} | None if no map has at
                      least MIN_ROUNDS_PER_MAP rounds -- kept for narration/backward compat,
                      always equal to map_accuracy[0] when non-empty,
-     "map_accuracy": [{"map": str, "accuracy": float, "rounds": int}, ...], every map with at
-                      least MIN_ROUNDS_PER_MAP rounds, ascending by accuracy (weakest first) --
-                      [] when none qualify. The frontend's ranked weakest-map bars chart
-                      (issue #206, superseding the unshipped part of #137/#138),
+     "map_accuracy": [{"map", "accuracy", "rounds", "win_rate", "matches", "score"}, ...],
+                      every map with at least MIN_ROUNDS_PER_MAP rounds, WEAKEST FIRST by
+                      "score" -- domain/map_weakness.py's blend of win rate and accuracy, each
+                      shrunk toward the player's own baseline by how much data backs it.
+                      Ordering was accuracy alone until issue #282; win_rate is None for a map
+                      whose results could not be resolved. [] when no map qualifies.
+     "clear_weakest_map": bool -- whether the bottom map sits far enough below the runner-up to
+                      be called the worst outright, rather than one of several close together,
      "positioning_approach": {"holding": {"win_rate": float, "engagements": int},
                                "swinging": {"win_rate": float, "engagements": int}}
                               | None if either bucket has fewer than
@@ -1258,11 +1309,24 @@ def get_coaching_signals(username: str) -> Optional[dict]:
             # Issue #206: every qualifying map, not just the single worst one -- "Chalet, 10%
             # accuracy" is unactionable without knowing how much weaker that is than the
             # player's other maps.
-            map_accuracy = [
+            map_rows = [
                 {"map": row[0], "accuracy": round(float(row[1]), 2), "rounds": row[2]}
                 for row in cur.fetchall()
             ]
+            # Accuracy alone is not what a player means by their worst map, and it misleads:
+            # the lowest-accuracy map here is one the player wins two thirds of. Win rate joins
+            # it, shrunk toward the player's own baseline so a single-match map cannot top or
+            # bottom the list on one result.
+            per_map_results = _per_map_results(cur, username)
+            baseline_win_rate, baseline_accuracy = _player_baselines(cur, username)
+            for entry in map_rows:
+                result = per_map_results.get(entry["map"])
+                entry["matches"] = result["played"] if result else 0
+                entry["win_rate"] = result["win_rate"] if result else None
+            map_accuracy = map_weakness.rank_maps(
+                map_rows, baseline_win_rate, baseline_accuracy)
             weakest_map = map_accuracy[0] if map_accuracy else None
+            clear_weakest = map_weakness.has_clear_weakest(map_accuracy)
 
             cur.execute(
                 """
@@ -1354,6 +1418,7 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                 "first_shooter_win_rate": first_shooter_win_rate,
                 "weakest_map": weakest_map,
                 "map_accuracy": map_accuracy,
+                "clear_weakest_map": clear_weakest,
                 "positioning_approach": positioning_approach,
             }
         finally:

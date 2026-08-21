@@ -573,25 +573,34 @@ function coachingSignalCards(question, result) {
   if (!r) return [null]
   if (r.map !== undefined) {
     // Every qualifying map, not just the single worst one (issue #206, superseding the
-    // unshipped part of #137/#138) -- "Kafe, 21.4%" alone gave no sense of scale. Descending
-    // by accuracy, matching every other bars card's convention (highest at top); the
-    // weakest map(s) are tagged 'bad' instead of sorted to the top, so charts stay visually
-    // consistent app-wide.
-    const worst = Math.min(...result.rows.map((m) => m.accuracy))
+    // unshipped part of #137/#138) -- "Kafe, 21.4%" alone gave no sense of scale. Descending,
+    // matching every other bars card's convention (highest at top); the weakest map is tagged
+    // 'bad' instead of sorted to the top, so charts stay visually consistent app-wide.
+    //
+    // Ranked on the backend's composite score, not accuracy: accuracy alone put the map this
+    // player wins two thirds of at the bottom of the chart while the prose named a different
+    // one. Older responses carry no score, so accuracy remains the fallback.
+    const metric = (m) => (m.score === undefined || m.score === null ? m.accuracy : m.score)
+    const worst = Math.min(...result.rows.map(metric))
     const rows = [...result.rows]
-      .sort((a, b) => b.accuracy - a.accuracy)
+      .sort((a, b) => metric(b) - metric(a))
       .map((m) => ({
         label: m.map,
-        value: m.accuracy,
-        display: `${m.accuracy}% (${m.rounds} rds)`,
-        ...(m.accuracy === worst ? { tone: 'bad' } : {}),
+        value: metric(m),
+        display: m.win_rate === undefined || m.win_rate === null
+          ? `${m.accuracy}% (${m.rounds} rds)`
+          : `${m.win_rate}% wins · ${m.accuracy}% acc`,
+        ...(metric(m) === worst ? { tone: 'bad' } : {}),
       }))
-    // backend returns map_accuracy ascending by accuracy (weakest first), so rows[0] is
-    // the weakest map -- the deterministic verdict pattern, generalized beyond
-    // rate-comparison (issue #218).
+    // The backend returns these weakest-first, so rows[0] is the weakest map -- the
+    // deterministic verdict pattern, generalized beyond rate-comparison (issue #218).
     const weakest = result.rows[0]
-    const verdict = `Weakest on ${weakest.map}: ${weakest.accuracy}% accuracy across ${weakest.rounds} rounds.`
-    return [{ kind: 'bars', title: 'MAP ACCURACY', rows, verdict }]
+    const verdict = weakest.win_rate === undefined || weakest.win_rate === null
+      ? `Weakest on ${weakest.map}: ${weakest.accuracy}% accuracy across ${weakest.rounds} rounds.`
+      : `Weakest on ${weakest.map}: ${weakest.win_rate}% wins and ${weakest.accuracy}% accuracy across ${weakest.matches} matches.`
+    const title = result.rows.some((m) => m.score !== undefined && m.score !== null)
+      ? 'MAP STRENGTH' : 'MAP ACCURACY'
+    return [{ kind: 'bars', title, rows, verdict }]
   }
   if (r.side !== undefined) {
     // A genuinely computed improving/declining/stable trend that previously reached only

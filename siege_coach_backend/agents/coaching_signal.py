@@ -36,7 +36,7 @@ _SIDE_ORDER = ["Attacker", "Defender"]
 # that the rows do not carry, and nothing upstream drops that word before the narration model
 # sees it -- so without this the model states real numbers under a scope no query applied.
 _ROW_SHAPES = {
-    "weakest_map": "one row per map, counting rounds from both sides",
+    "weakest_map": "one row per map, weakest first, counting rounds from both sides",
     "accuracy_trend": "one row per side, counting rounds on every map",
     "first_shooter_win_rate": "a single total, counting engagements on every map and both sides",
     "positioning_approach": "a single total, counting engagements on every map and both sides",
@@ -50,9 +50,31 @@ _SCOPE_NOTE = (
 )
 
 
-def scope_note(stat_type: str) -> Optional[str]:
+_WEAKEST_MAP_METRIC_NOTE = (
+    "Each map's \"score\" blends how often the player wins there with how well they shoot "
+    "there, and pulls both toward their overall form in proportion to how little data backs "
+    "that map -- so a map they played once cannot top or bottom the list on one result. Say "
+    "which of the two is actually dragging a map down, using its win_rate and accuracy. Never "
+    "describe the score itself as a percentage of anything."
+)
+
+_NARROW_MARGIN_NOTE = (
+    "The bottom maps are close enough together that no single one is clearly the worst. Say "
+    "that plainly and name them as a group. Do not use margin language -- no \"by a wide "
+    "margin\", no \"clearly\", no \"by far\"."
+)
+
+
+def scope_note(stat_type: str, clear_weakest: Optional[bool] = None) -> Optional[str]:
     shape = _ROW_SHAPES.get(stat_type)
-    return _SCOPE_NOTE.format(shape=shape) if shape else None
+    if not shape:
+        return None
+    note = _SCOPE_NOTE.format(shape=shape)
+    if stat_type == "weakest_map":
+        note += " " + _WEAKEST_MAP_METRIC_NOTE
+        if clear_weakest is False:
+            note += " " + _NARROW_MARGIN_NOTE
+    return note
 
 
 def _shape_rows(stat_type: str, signal) -> List[dict]:
@@ -127,4 +149,5 @@ def answer_coaching_signal(question: str, classification: dict) -> dict:
 
     return {"sql": None, "rows": _shape_rows(stat_type, signal), "error": None,
             "retries": 0, "source": "replay_coaching_signal",
-            "narration_context_note": scope_note(stat_type)}
+            "narration_context_note": scope_note(
+                stat_type, signals.get("clear_weakest_map"))}
