@@ -12,6 +12,7 @@ from siege_coach_backend.agents.sql import (
     extract_sql,
     run_query,
     build_retry_prompt,
+    all_values_null,
     SYSTEM_PROMPT,
 )
 from siege_coach_backend.agents.evaluation_flow import answer_evaluation
@@ -21,6 +22,24 @@ from siege_coach_backend.agents.coaching_signal import answer_coaching_signal
 from siege_coach_backend.agents.narration import _attach_narration
 
 logger = logging.getLogger(__name__)
+
+class _NoRowsMatched(Exception):
+    """An aggregate came back all-NULL: its filters matched nothing. Routed through the retry
+    loop so the model gets one chance to correct a literal it guessed wrong."""
+
+
+NO_ROWS_MATCHED_RETRY_HINT = (
+    "The query ran but every value came back NULL, so its filters matched no rows. Check each "
+    "literal in the WHERE clause against the values the schema lists -- a map or operator "
+    "safename that does not exist matches nothing and produces exactly this result."
+)
+
+NO_ROWS_MATCHED_ANSWER = (
+    "No rows in the dataset match that combination of filters, so there is nothing to report "
+    "for it. If you named a specific map, operator, or rank, it may be spelled differently "
+    "here or absent from this dataset."
+)
+
 
 COACHING_SIGNAL_STAT_TYPES = {"weakest_map", "first_shooter_win_rate", "positioning_approach",
                                "accuracy_trend"}
@@ -201,6 +220,8 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
             print(f"\n[SQL attempt {attempt}]\n{generated_sql}\n")
         try:
             rows = run_query(generated_sql)
+            if all_values_null(rows):
+                raise _NoRowsMatched(NO_ROWS_MATCHED_RETRY_HINT)
             fetch_ms = round((time.monotonic() - fetch_start) * 1000)
             sql_result = {"sql": generated_sql, "rows": rows, "error": None,
                           "retries": attempt, "source": "sql"}
@@ -208,6 +229,10 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
         except Exception as e:
             error = str(e)
             if attempt == max_retries:
+                if isinstance(e, _NoRowsMatched):
+                    # The model gets the diagnostic hint; the player gets a sentence that does
+                    # not read as a claim about their own account.
+                    error = NO_ROWS_MATCHED_ANSWER
                 logger.exception("answer(): SQL generation failed after %d retries", attempt)
                 fetch_ms = round((time.monotonic() - fetch_start) * 1000)
                 error_result = {"sql": generated_sql, "rows": [], "error": error,

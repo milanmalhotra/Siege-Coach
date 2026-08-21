@@ -96,3 +96,22 @@ def test_run_query_closes_connection_even_when_result_exceeds_the_cap():
         with pytest.raises(ValueError):
             sql.run_query("SELECT 1;")
     conn.close.assert_called_once()
+
+
+# --- an aggregate whose filters match nothing comes back all-NULL, not empty (issue #270) ---
+
+def test_all_values_null_detects_a_filter_that_matched_nothing():
+    assert sql.all_values_null([{"attacker_win_rate_pct": None, "defender_win_rate_pct": None}])
+
+
+def test_all_values_null_is_false_for_a_row_with_any_real_value():
+    assert not sql.all_values_null([{"map": "Kafe Dostoyevsky", "win_rate_pct": None}])
+
+
+def test_all_values_null_is_false_for_a_genuinely_empty_result():
+    """Zero rows is the caller's existing empty case, not this one."""
+    assert not sql.all_values_null([])
+
+
+def test_all_values_null_needs_every_row_null():
+    assert not sql.all_values_null([{"a": None}, {"a": 3}])
