@@ -508,3 +508,37 @@ def test_attach_narration_strips_the_scope_note_from_the_result():
     with patch.object(narration, "narrate_rows", return_value="prose"):
         narration._attach_narration("q", result)
     assert "narration_context_note" not in result
+
+
+# --- a database identifier must never reach the coach's voice (issue #273) ---
+
+MATCH_ROW = {"match_id": "cc1164ab-9c65-4422-8db9-0d134eebc44d", "played_at": "2026-07-18",
+             "map": "Clubhouse", "kills": 4, "deaths": 3}
+
+
+def test_narrate_rows_hides_a_uuid_from_the_model():
+    with patch.object(narration, "ask_model", return_value="You went 4 and 3 on Clubhouse.") as m:
+        narration.narrate_rows("how did that match go?", [MATCH_ROW])
+    assert "cc1164ab" not in m.call_args[0][0]
+    assert "Clubhouse" in m.call_args[0][0]
+
+
+def test_narrate_rows_leaves_the_caller_row_intact():
+    """The frontend still needs match_id to link; only the model's copy is stripped."""
+    row = dict(MATCH_ROW)
+    rows = [row]
+    with patch.object(narration, "ask_model", return_value="You went 4 and 3 on Clubhouse."):
+        narration.narrate_rows("how did that match go?", rows)
+    assert rows[0]["match_id"] == "cc1164ab-9c65-4422-8db9-0d134eebc44d"
+
+
+def test_without_identifiers_keeps_meaningful_ids():
+    """season_id reads as "Season 42" in prose -- only UUID-shaped values are identifiers."""
+    kept = narration._without_identifiers([{"season_id": 42, "board_id": "ranked"}])
+    assert kept == [{"season_id": 42, "board_id": "ranked"}]
+
+
+def test_narrate_rows_drops_a_number_that_only_appeared_inside_a_uuid():
+    """Hiding the UUID also stops its digits sourcing a number the player never had."""
+    with patch.object(narration, "ask_model", return_value="You went 1164 and 3 on Clubhouse."):
+        assert narration.narrate_rows("how did that match go?", [MATCH_ROW]) is None

@@ -50,6 +50,22 @@ def _extract_numbers(text: str) -> List[float]:
 _BENCHMARK_NUMBERS = {0.0, 50.0, 100.0}
 
 
+_UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
+
+
+def _without_identifiers(rows: List[Dict]) -> List[Dict]:
+    """Rows as the narration model should see them. A UUID means nothing to a player, and a
+    model handed one reads it aloud: "In match cc1164ab-9c65-4422-8db9-0d134eebc44d you went 4
+    and 3". Matched on the value's shape rather than the key's name, so season_id and every
+    other meaningful id survives. Callers keep the full row -- the frontend still needs
+    match_id to link."""
+    return [
+        {k: v for k, v in row.items() if not (isinstance(v, str) and _UUID_RE.match(v))}
+        for row in rows
+    ]
+
+
 def _row_derivations(row: Dict) -> set:
     """Values a coach can reach from a single row with the arithmetic the answer requires: a
     share and a total. When the rows carry counts but no rate column, the rate IS the question's
@@ -111,7 +127,7 @@ def narrate_rows(question: str, rows: List[Dict], context_note: Optional[str] = 
     if not rows:
         return None
 
-    shown = rows[:NARRATION_MAX_ROWS]
+    shown = _without_identifiers(rows[:NARRATION_MAX_ROWS])
     note = ""
     if len(rows) > NARRATION_MAX_ROWS:
         note = f"\n\nNote: these are the first {NARRATION_MAX_ROWS} of {len(rows)} total rows."
