@@ -2,8 +2,9 @@
 Restores the first-run seed (db/build_seed_dump.py's tar) into the embedded Postgres, and
 publishes progress the same way ingestion does so the frontend can show a first-run screen.
 
-Runs once per fresh database: desktop.py starts it in a background thread right after the
-embedded server is up, and the API serves /api/bootstrap-status meanwhile.
+desktop.py starts it in a background thread right after the embedded server is up, and the API
+serves /api/bootstrap-status meanwhile. needs_restore() decides: a fresh database, one holding a
+different build of the seed, or one holding no stamp at all (seeded before stamping existed).
 """
 
 import io
@@ -20,9 +21,17 @@ from compression import zstd
 
 logger = logging.getLogger(__name__)
 
+# Bumped to 2 when the manifest gained per-table column lists. Format 1 seeds carry no column
+# list and can only be loaded positionally, which silently shifts data whenever the building
+# database's column order differs from the restoring one's -- exactly what shipped in v3.65.
+# They are refused rather than guessed at. build_seed_dump.py imports this constant so the
+# writer and the reader can never disagree about it.
+SEED_FORMAT = 2
+
 _LOCK = threading.Lock()
 _STATE = {"state": "idle", "table": None, "tables_done": 0, "tables_total": 0,
-          "bytes_done": 0, "bytes_total": 0, "error": None}
+          "bytes_done": 0, "bytes_total": 0, "error": None, "replaced": False,
+          "phase": "loading"}
 
 
 def status() -> dict:
@@ -51,6 +60,45 @@ def database_is_empty(admin_url: str) -> bool:
         return cur.fetchone()[0] == 0
     finally:
         conn.close()
+
+
+def seed_created_at(seed_path: Path) -> Optional[str]:
+    """The manifest's created_at, which identifies a build of the seed, or None if the tar
+    can't be read. Only the manifest member is touched, so this stays cheap enough to run on
+    every startup."""
+    try:
+        with tarfile.open(seed_path, "r") as tar:
+            return json.loads(tar.extractfile("manifest.json").read().decode("utf-8")).get("created_at")
+    except Exception:
+        logger.exception("seed_restore: unreadable seed %s", seed_path)
+        return None
+
+
+def stamp(admin_url: str) -> Optional[str]:
+    """The seed_created_at this database was last restored from, or None if it has never been
+    stamped -- which is both a blank database and one seeded before stamping existed."""
+    conn = psycopg2.connect(admin_url)
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT seed_created_at FROM seed_state")
+        row = cur.fetchone()
+        return row[0] if row else None
+    finally:
+        conn.close()
+
+
+def needs_restore(seed_path: Path, admin_url: str) -> bool:
+    """Whether this database should load seed_path. True when it has never been seeded, when it
+    holds a different build of the seed, and when it holds no stamp at all -- an unstamped but
+    populated database was seeded by a release from before stamping, which is every install
+    carrying the v3.65 seed that loaded two tables into shifted columns. An unreadable seed
+    restores nothing rather than wiping what is already there."""
+    bundled = seed_created_at(seed_path)
+    if bundled is None:
+        return False
+    if database_is_empty(admin_url):
+        return True
+    return stamp(admin_url) != bundled
 
 
 class _ZstdReader(io.RawIOBase):
@@ -90,9 +138,15 @@ def restore(seed_path: Path, admin_url: str) -> dict:
     try:
         with tarfile.open(seed_path, "r") as tar:
             manifest = json.loads(tar.extractfile("manifest.json").read().decode("utf-8"))
+            if manifest.get("format") != SEED_FORMAT:
+                raise ValueError(
+                    f"seed format {manifest.get('format')!r} is not {SEED_FORMAT}; rebuild it "
+                    "with db/build_seed_dump.py"
+                )
             tables = manifest["tables"]
             _set(state="restoring", table=None, tables_done=0, tables_total=len(tables),
-                 bytes_done=0, bytes_total=sum(t["compressed_bytes"] for t in tables), error=None)
+                 bytes_done=0, bytes_total=sum(t["compressed_bytes"] for t in tables), error=None,
+                 replaced=not database_is_empty(admin_url), phase="loading")
             conn = psycopg2.connect(admin_url)
             try:
                 conn.autocommit = False
@@ -111,9 +165,28 @@ def restore(seed_path: Path, admin_url: str) -> dict:
                     name = t["name"]
                     _set(table=name)
                     member = tar.extractfile(f"{name}.copy.zst")
-                    cur.copy_expert(f'COPY "{name}" FROM STDIN', _ZstdReader(member, on_bytes))
+                    # Named columns, never positional: the building database's column order is
+                    # its own ALTER TABLE history and need not match this freshly-created
+                    # schema's.
+                    columns = ", ".join(f'"{c}"' for c in t["columns"])
+                    cur.copy_expert(f'COPY "{name}" ({columns}) FROM STDIN',
+                                    _ZstdReader(member, on_bytes))
                     _set(tables_done=i + 1)
+                # Still inside the load's transaction, so a failure here rolls the whole
+                # thing back and leaves an empty database rather than a populated one that
+                # answers questions wrongly.
+                _set(phase="verifying", table=None)
+                problems = (_row_count_violations(cur, tables)
+                            + fk_violations(cur, [t["name"] for t in tables]))
+                if problems:
+                    raise ValueError("seed failed verification: " + "; ".join(problems[:10]))
+
                 _reset_sequences(cur)
+                # Same transaction as the load: a restore that fails leaves no stamp, so the
+                # next startup sees an unstamped database and tries again.
+                cur.execute("DELETE FROM seed_state")
+                cur.execute("INSERT INTO seed_state (seed_created_at) VALUES (%s)",
+                            (manifest.get("created_at"),))
                 conn.commit()
             finally:
                 conn.close()
@@ -124,6 +197,55 @@ def restore(seed_path: Path, admin_url: str) -> dict:
         logger.exception("seed_restore: failed")
         _set(state="error", error=str(e))
         raise
+
+
+_FK_QUERY = """
+    SELECT c.relname,
+           (SELECT array_agg(a.attname ORDER BY k.ord)
+              FROM unnest(con.conkey) WITH ORDINALITY AS k(attnum, ord)
+              JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = k.attnum),
+           p.relname,
+           (SELECT array_agg(a.attname ORDER BY k.ord)
+              FROM unnest(con.confkey) WITH ORDINALITY AS k(attnum, ord)
+              JOIN pg_attribute a ON a.attrelid = con.confrelid AND a.attnum = k.attnum)
+    FROM pg_constraint con
+    JOIN pg_class c ON c.oid = con.conrelid
+    JOIN pg_class p ON p.oid = con.confrelid
+    WHERE con.contype = 'f' AND c.relname = ANY(%s)
+    ORDER BY c.relname, con.conname
+"""
+
+
+def fk_violations(cur, table_names: list) -> list:
+    """One message per foreign key on table_names that has rows with no matching parent, or an
+    empty list. The load suspends FK triggers, so this is the only thing standing between a
+    broken snapshot and a database that answers questions with rows joined to the wrong
+    lookups. Measured at about 6 seconds across all 31 keys of a 4M-row dataset.
+    NULL columns are skipped: a nullable FK holding NULL references nothing, which is legal
+    (MATCH SIMPLE, so a composite key is enforced only when every column is non-NULL)."""
+    cur.execute(_FK_QUERY, (list(table_names),))
+    problems = []
+    for child, columns, parent, parent_columns in cur.fetchall():
+        joined = " AND ".join(f'p."{pc}" = c."{cc}"' for cc, pc in zip(columns, parent_columns))
+        present = " AND ".join(f'c."{cc}" IS NOT NULL' for cc in columns)
+        cur.execute(f'SELECT count(*) FROM "{child}" c LEFT JOIN "{parent}" p ON {joined}'
+                    f' WHERE {present} AND p."{parent_columns[0]}" IS NULL')
+        orphans = cur.fetchone()[0]
+        if orphans:
+            problems.append(f'{child}.{",".join(columns)}: {orphans} row(s) with no matching {parent}')
+    return problems
+
+
+def _row_count_violations(cur, tables: list) -> list:
+    """One message per table that did not load the number of rows the manifest recorded --
+    a truncated or half-consumed stream, which no foreign key would notice."""
+    problems = []
+    for t in tables:
+        cur.execute(f'SELECT count(*) FROM "{t["name"]}"')
+        loaded = cur.fetchone()[0]
+        if loaded != t["rows"]:
+            problems.append(f'{t["name"]}: loaded {loaded} row(s), manifest recorded {t["rows"]}')
+    return problems
 
 
 def _reset_sequences(cur) -> None:
@@ -144,7 +266,7 @@ def start_in_background(seed_path: Path, admin_url: str) -> threading.Thread:
     observe 'idle' in the gap between the caller's empty-database check and the thread
     opening the tar -- the frontend holds its first-run gate on exactly this signal."""
     _set(state="restoring", table=None, tables_done=0, tables_total=0,
-         bytes_done=0, bytes_total=0, error=None)
+         bytes_done=0, bytes_total=0, error=None, replaced=False, phase="loading")
 
     def target():
         try:

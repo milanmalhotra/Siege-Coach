@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isBootstrapping, isBootstrapError, bootstrapProgressPercent, bootstrapLabel, nextBootstrapPoll, MAX_BOOTSTRAP_POLL_FAILURES } from '../../src/utils/bootstrapStatus.js'
+import { isBootstrapping, isBootstrapError, bootstrapProgressPercent, bootstrapLabel, nextBootstrapPoll, MAX_BOOTSTRAP_POLL_FAILURES, shouldReingestAfterRestore } from '../../src/utils/bootstrapStatus.js'
 
 describe('bootstrapStatus', () => {
   it('only holds the form while restoring', () => {
@@ -60,5 +60,43 @@ describe('isBootstrapError', () => {
     expect(isBootstrapError({ state: 'error', error: 'disk full' })).toBe(true)
     expect(isBootstrapError({ state: 'restoring' })).toBe(false)
     expect(isBootstrapError(null)).toBe(false)
+  })
+})
+
+describe('bootstrapLabel during verification', () => {
+  it('says what the restore is doing once loading gives way to checking', () => {
+    expect(bootstrapLabel({ state: 'restoring', phase: 'verifying', tables_done: 28, tables_total: 28 }))
+      .toBe('Checking example data…')
+  })
+
+  it('still counts tables while loading', () => {
+    expect(bootstrapLabel({ state: 'restoring', phase: 'loading', tables_done: 3, tables_total: 28 }))
+      .toBe('Preparing example data (3/28 tables)…')
+  })
+})
+
+describe('shouldReingestAfterRestore', () => {
+  const profile = { gamertag: 'GreasyJam', replayDir: 'C:/replays' }
+
+  it('re-ingests once a restore that replaced data has finished', () => {
+    expect(shouldReingestAfterRestore({ state: 'done', replaced: true }, profile)).toBe(true)
+  })
+
+  it('leaves a first run alone: an empty database discarded nothing', () => {
+    expect(shouldReingestAfterRestore({ state: 'done', replaced: false }, profile)).toBe(false)
+  })
+
+  it('waits for the restore to finish', () => {
+    expect(shouldReingestAfterRestore({ state: 'restoring', replaced: true }, profile)).toBe(false)
+    expect(shouldReingestAfterRestore({ state: 'error', replaced: true }, profile)).toBe(false)
+    expect(shouldReingestAfterRestore(null, profile)).toBe(false)
+  })
+
+  it('has nothing to re-ingest without a replay folder', () => {
+    const replaced = { state: 'done', replaced: true }
+    expect(shouldReingestAfterRestore(replaced, null)).toBe(false)
+    expect(shouldReingestAfterRestore(replaced, { gamertag: 'x', replayDir: '' })).toBe(false)
+    // Example Data's matches ARE the seed, so the restore just put them back.
+    expect(shouldReingestAfterRestore(replaced, { gamertag: 'GreasyJam', replayDir: null, example: true })).toBe(false)
   })
 })

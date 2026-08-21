@@ -66,3 +66,46 @@ def test_data_dir_defaults_to_localappdata(monkeypatch):
     monkeypatch.delenv("SIEGE_COACH_DATA_DIR", raising=False)
     monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\x\AppData\Local")
     assert desktop.data_dir() == Path(r"C:\Users\x\AppData\Local") / "SiegeCoach"
+
+
+class _FakePg:
+    def __init__(self, admin_url="postgresql://fake"):
+        self.admin_url = admin_url
+        self.port = 1
+        self.freshly_initialized = False
+
+    def bring_up(self):
+        pass
+
+
+def _stub_embedded_postgres(monkeypatch, tmp_path, seed):
+    """Replaces the embedded server and the seed lookup so start_embedded_postgres' decision
+    can be exercised without a real Postgres. Returns the list restore calls land in."""
+    pg = _FakePg()
+    monkeypatch.setattr(desktop.embedded_pg, "default_bin_dir", lambda: tmp_path / "bin")
+    monkeypatch.setattr(desktop.embedded_pg, "EmbeddedPostgres", lambda *a, **k: pg)
+    monkeypatch.setattr(desktop.seed_restore, "default_seed_path", lambda: seed)
+    started = []
+    monkeypatch.setattr(desktop.seed_restore, "start_in_background",
+                        lambda path, url: started.append((path, url)))
+    return started
+
+
+def test_start_embedded_postgres_restores_when_the_seed_differs(tmp_path, monkeypatch):
+    seed = tmp_path / "seed.tar"
+    started = _stub_embedded_postgres(monkeypatch, tmp_path, seed)
+    monkeypatch.setattr(desktop.seed_restore, "needs_restore", lambda path, url: True)
+
+    desktop.start_embedded_postgres(tmp_path)
+
+    assert started == [(seed, "postgresql://fake")]
+
+
+def test_start_embedded_postgres_leaves_a_database_holding_the_current_seed_alone(tmp_path, monkeypatch):
+    seed = tmp_path / "seed.tar"
+    started = _stub_embedded_postgres(monkeypatch, tmp_path, seed)
+    monkeypatch.setattr(desktop.seed_restore, "needs_restore", lambda path, url: False)
+
+    desktop.start_embedded_postgres(tmp_path)
+
+    assert started == []

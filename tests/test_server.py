@@ -225,3 +225,40 @@ def test_ask_endpoint_passes_gamertag_as_default_username():
                                       "gamertag": "greasyjam"})
 
     assert captured["default_username"] == "greasyjam"
+
+
+def test_reingest_starts_ingestion_without_revalidating_the_gamertag(monkeypatch, tmp_path):
+    """After a seed restore discards the ingested rows, the UI restarts ingestion for a
+    replay_dir the tester already set up. /api/setup would re-check the gamertag against the
+    live API, spending a call on values validated once already and failing outright offline."""
+    server._reset_ingest_state_for_tests()
+    (tmp_path / "Match-2026-01-01").mkdir()
+    seen = []
+    monkeypatch.setattr(server.replay_ingest, "sync_replays_with_progress",
+                        lambda replay_dir, cb: seen.append(replay_dir))
+    def fail(*a, **k):
+        raise AssertionError("re-ingest must not call the live API")
+    monkeypatch.setattr(server.live_stats, "get_live_stats", fail)
+
+    resp = client.post("/api/reingest", json={"replay_dir": str(tmp_path)})
+
+    assert resp.json() == {"ok": True, "started": True}
+    assert seen == [str(tmp_path)]
+
+
+def test_reingest_does_not_start_a_second_run_while_one_is_going(monkeypatch, tmp_path):
+    server._reset_ingest_state_for_tests()
+    monkeypatch.setattr(server.replay_ingest, "sync_replays_with_progress",
+                        lambda replay_dir, cb: None)
+    with server._INGEST_LOCK:
+        server._INGEST_STATE["state"] = "running"
+
+    resp = client.post("/api/reingest", json={"replay_dir": str(tmp_path)})
+
+    assert resp.json() == {"ok": True, "started": False}
+    server._reset_ingest_state_for_tests()
+
+
+def test_bootstrap_status_reports_whether_the_restore_replaced_data():
+    """The UI restarts ingestion only when a restore discarded rows, never on a first run."""
+    assert "replaced" in client.get("/api/bootstrap-status").json()

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { applyTheme, getInitialTheme } from './utils/theme.js'
-import { postAsk, getAppConfig, getBootstrapStatus } from './utils/api.js'
+import { postAsk, getAppConfig, getBootstrapStatus, postReingest } from './utils/api.js'
 import { renderAnswer, buildHistory } from './utils/chatLogic.js'
 import WelcomeCard from './components/WelcomeCard.jsx'
 import InviteCodeCard from './components/InviteCodeCard.jsx'
@@ -11,7 +11,7 @@ import ChatColumn from './components/ChatColumn.jsx'
 import VizPanel from './components/VizPanel.jsx'
 import { findLatestVizSpec } from './utils/vizspec.js'
 import { isExampleProfile, needsInviteCode } from './utils/exampleProfile.js'
-import { isBootstrapping, isBootstrapError, nextBootstrapPoll } from './utils/bootstrapStatus.js'
+import { isBootstrapping, isBootstrapError, nextBootstrapPoll, shouldReingestAfterRestore } from './utils/bootstrapStatus.js'
 import './styles/app.css'
 
 function loadProfile() {
@@ -74,6 +74,18 @@ export default function App() {
       clearTimeout(timeoutId)
     }
   }, [])
+
+  // A restore that replaced data TRUNCATEd the replay tables, so this tester's ingested
+  // matches are gone. The .rec files are untouched and ingestion is idempotent, so run it
+  // again rather than making them walk the welcome card a second time. The ref keeps it to one
+  // attempt: bootstrap settles on 'done' and stays there, so the effect re-runs on any later
+  // profile change. A failure is left alone -- re-running setup by hand still works.
+  const reingested = useRef(false)
+  useEffect(() => {
+    if (reingested.current || !shouldReingestAfterRestore(bootstrap, profile)) return
+    reingested.current = true
+    postReingest(profile.replayDir).catch(() => {})
+  }, [bootstrap, profile])
 
   // The config decides the invite gate, so it must settle before the gate decision is made;
   // a few retries paper over a backend that is a second behind its own port file.
