@@ -397,3 +397,86 @@ def test_narrate_rows_logs_when_dropping_for_unmatched_number(caplog):
 
 def test_extract_numbers_is_unsigned_so_score_ranges_parse_cleanly():
     assert narration._extract_numbers("went 15-17 with -3 net") == [15.0, 17.0, 3.0]
+
+
+# --- part-of-whole percentages and rhetorical benchmarks (issues #264, #274) ---
+
+def test_narrate_rows_keeps_a_rate_derived_from_two_counts_in_the_same_row():
+    rows = [{"map": "Lair", "matches_played": 58, "matches_won": 28}]
+    prose = "You have won 28 of 58 matches on Lair, a 48.28% win rate."
+    with patch.object(narration, "ask_model", return_value=prose):
+        assert narration.narrate_rows("whats my win rate on lair?", rows) == prose
+
+
+def test_narrate_rows_keeps_a_rate_rounded_to_a_whole_percent():
+    rows = [{"map": "Lair", "matches_played": 58, "matches_won": 28}]
+    prose = "You are winning 48% of your Lair matches."
+    with patch.object(narration, "ask_model", return_value=prose):
+        assert narration.narrate_rows("whats my win rate on lair?", rows) == prose
+
+
+def test_narrate_rows_derives_percentages_within_a_row_not_across_rows():
+    """28/58 is a real rate; 28 wins over the *other* map's 200 matches is not."""
+    rows = [{"map": "Lair", "matches_played": 58, "matches_won": 28},
+            {"map": "Border", "matches_played": 200, "matches_won": 100}]
+    prose = "That is a 14% clip on Lair."  # 28/200
+    with patch.object(narration, "ask_model", return_value=prose):
+        assert narration.narrate_rows("whats my win rate on lair?", rows) is None
+
+
+def test_narrate_rows_does_not_derive_percentages_over_100():
+    rows = [{"matches_played": 58, "matches_won": 28}]
+    prose = "You are winning 207% of your matches."  # 58/28 * 100
+    with patch.object(narration, "ask_model", return_value=prose):
+        assert narration.narrate_rows("hows my form?", rows) is None
+
+
+def test_narrate_rows_keeps_prose_citing_the_50_percent_benchmark():
+    rows = [{"operator": "Jager", "win_rate_pct": 51.96}]
+    prose = "Jager sits at 51.96%, just above 50% -- solid and reliable."
+    with patch.object(narration, "ask_model", return_value=prose):
+        assert narration.narrate_rows("jager win rate on defense?", rows) == prose
+
+
+def test_narrate_rows_keeps_prose_citing_100_percent():
+    rows = [{"round": 4, "headshot_pct": 100.0}]
+    prose = "Round 4 was a perfect 100% headshot rate."
+    with patch.object(narration, "ask_model", return_value=prose):
+        assert narration.narrate_rows("how did round 4 go?", rows) == prose
+
+
+def test_narrate_rows_still_drops_an_invented_statistic_near_a_benchmark():
+    rows = [{"operator": "Jager", "win_rate_pct": 51.96}]
+    prose = "Jager sits at 51.96%, well ahead of the 47% server average."
+    with patch.object(narration, "ask_model", return_value=prose):
+        assert narration.narrate_rows("jager win rate on defense?", rows) is None
+
+
+def test_narrate_rows_keeps_a_rate_derived_from_a_win_loss_split():
+    """Season rows carry wins and losses but no total, so the win rate is wins/(wins+losses)."""
+    rows = [{"season_name": "System Override", "wins": 28, "losses": 30}]
+    prose = "You are at a 48.28% win rate this season, 28 wins against 30 losses."
+    with patch.object(narration, "ask_model", return_value=prose):
+        assert narration.narrate_rows("whats my win rate this season", rows) == prose
+
+
+def test_narrate_rows_still_drops_a_win_rate_computed_across_rows():
+    rows = [{"map": "Lair", "wins": 28, "losses": 30},
+            {"map": "Border", "wins": 3, "losses": 97}]
+    prose = "On Lair you are winning 22.05% of the time."  # 28/(28+99), from neither row
+    with patch.object(narration, "ask_model", return_value=prose):
+        assert narration.narrate_rows("whats my win rate on lair", rows) is None
+
+
+def test_narrate_rows_keeps_a_total_summed_from_two_counts_in_the_same_row():
+    rows = [{"shot_first_engagements": 80, "not_shot_first_engagements": 69}]
+    prose = "Across 149 engagements you shot first in 80 of them."
+    with patch.object(narration, "ask_model", return_value=prose):
+        assert narration.narrate_rows("how often do i get the first kill", rows) == prose
+
+
+def test_narrate_rows_still_drops_a_total_summed_across_rows():
+    rows = [{"map": "Lair", "rounds": 80}, {"map": "Border", "rounds": 69}]
+    prose = "You have played 149 rounds in total."
+    with patch.object(narration, "ask_model", return_value=prose):
+        assert narration.narrate_rows("how many rounds on lair?", rows) is None
