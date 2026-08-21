@@ -7,6 +7,7 @@ else in this file (_ingest_one_folder, sync_replays, get_coaching_signals)
 does real DB/filesystem/API work.
 """
 
+import os
 import logging
 import math
 import re
@@ -1109,6 +1110,28 @@ def _classify_positioning_approach(
     return None
 
 
+# Custom and local lobbies are practice, not results. In the current set they are 14 of 39
+# ingested matches but 10 of the 13 aborted single-round recordings, and a player asking how
+# they did "last match" does not mean a custom game. Excluded from every player-facing read.
+#
+# SIEGE_COACH_INCLUDE_CUSTOM_GAMES=1 brings them back everywhere, for development. Fetching a
+# specific match by id is never filtered -- if you have the id, you asked for that match.
+CUSTOM_MATCH_TYPE_PREFIX = "CustomGame"
+
+
+def include_custom_games() -> bool:
+    return os.getenv("SIEGE_COACH_INCLUDE_CUSTOM_GAMES", "").strip().lower() in ("1", "true", "yes")
+
+
+def _exclude_custom_sql(column: str = "match_type") -> str:
+    """SQL to AND onto a WHERE clause, or empty when custom games are included. NULL
+    match_type is kept: unbackfilled rows are real matches, not custom ones."""
+    if include_custom_games():
+        return ""
+    return (f" AND ({column} IS NULL OR {column} NOT LIKE"
+            f" '{CUSTOM_MATCH_TYPE_PREFIX}%%')")
+
+
 def get_coaching_signals(username: str) -> Optional[dict]:
     """
     Computes replay-derived coaching signals for `username` (Phase 3.5.2). Returns None if
@@ -1142,7 +1165,9 @@ def get_coaching_signals(username: str) -> Optional[dict]:
         try:
             cur = conn.cursor()
             cur.execute(
-                "SELECT COUNT(*) FROM replay_operator_round_stats WHERE LOWER(username) = LOWER(%s)",
+                "SELECT COUNT(*) FROM replay_operator_round_stats ror"
+                " JOIN replay_matches rm ON rm.match_id = ror.match_id"
+                " WHERE LOWER(ror.username) = LOWER(%s)" + _exclude_custom_sql("rm.match_type"),
                 (username,),
             )
             total_rounds = cur.fetchone()[0]
@@ -1155,6 +1180,7 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                 FROM replay_operator_round_stats ror
                 JOIN replay_matches rm ON rm.match_id = ror.match_id
                 WHERE LOWER(ror.username) = LOWER(%s) AND ror.shot_accuracy_pct IS NOT NULL
+                """ + _exclude_custom_sql("rm.match_type") + """
                 ORDER BY rm.played_at NULLS LAST, ror.round_number
                 """,
                 (username,),
@@ -1175,9 +1201,11 @@ def get_coaching_signals(username: str) -> Optional[dict]:
 
             cur.execute(
                 """
-                SELECT player_a, player_b, first_shooter, winner
-                FROM replay_engagements
-                WHERE LOWER(player_a) = LOWER(%s) OR LOWER(player_b) = LOWER(%s)
+                SELECT re.player_a, re.player_b, re.first_shooter, re.winner
+                FROM replay_engagements re
+                JOIN replay_matches rm ON rm.match_id = re.match_id
+                WHERE (LOWER(re.player_a) = LOWER(%s) OR LOWER(re.player_b) = LOWER(%s))
+                """ + _exclude_custom_sql("rm.match_type") + """
                 """,
                 (username, username),
             )
@@ -1220,6 +1248,7 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                 JOIN replay_matches rm ON rm.match_id = ror.match_id
                 WHERE LOWER(ror.username) = LOWER(%s)
                     AND ror.shot_accuracy_pct IS NOT NULL AND rm.map IS NOT NULL
+                """ + _exclude_custom_sql("rm.match_type") + """
                 GROUP BY rm.map
                 HAVING COUNT(*) >= %s
                 ORDER BY AVG(ror.shot_accuracy_pct) ASC
@@ -1243,6 +1272,7 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                 WHERE (LOWER(re.player_a) = LOWER(%s) OR LOWER(re.player_b) = LOWER(%s))
                     AND rm.source = 'rec-parser'
                     AND rm.raw_response IS NOT NULL
+                    """ + _exclude_custom_sql("rm.match_type") + """
                     AND re.time_in_seconds IS NOT NULL
                 """,
                 (username, username),
@@ -1416,6 +1446,7 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str],
                 query += " AND played_at >= %s AND played_at < %s"
                 params.extend([date_range[0], date_range[1]])
 
+            query += _exclude_custom_sql()
             query += " ORDER BY played_at DESC"
 
             if isinstance(n, int) and n > 0:
@@ -1629,6 +1660,7 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
                 if date_range:
                     query += " AND played_at >= %s AND played_at < %s"
                     params.extend([date_range[0], date_range[1]])
+                query += _exclude_custom_sql()
                 query += " ORDER BY played_at DESC LIMIT 1"
                 if offset:
                     query += " OFFSET %s"

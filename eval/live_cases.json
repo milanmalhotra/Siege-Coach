@@ -385,7 +385,7 @@
     "expected_intent": "live_player",
     "expected_source": "replay_coaching_signal",
     "expect_error": false,
-    "seed_sql": "SELECT rm.map, ROUND(AVG(ror.shot_accuracy_pct)::numeric, 2)::float8 AS accuracy, COUNT(*) AS rounds FROM replay_operator_round_stats ror JOIN replay_matches rm ON rm.match_id = ror.match_id WHERE LOWER(ror.username) = LOWER('GreasyJam') AND ror.shot_accuracy_pct IS NOT NULL AND rm.map IS NOT NULL GROUP BY rm.map HAVING COUNT(*) >= 3 ORDER BY AVG(ror.shot_accuracy_pct) ASC",
+    "seed_sql": "SELECT rm.map, ROUND(AVG(ror.shot_accuracy_pct)::numeric, 2)::float8 AS accuracy, COUNT(*) AS rounds FROM replay_operator_round_stats ror JOIN replay_matches rm ON rm.match_id = ror.match_id WHERE LOWER(ror.username) = LOWER('GreasyJam') AND ror.shot_accuracy_pct IS NOT NULL AND rm.map IS NOT NULL AND (rm.match_type IS NULL OR rm.match_type NOT LIKE 'CustomGame%') GROUP BY rm.map HAVING COUNT(*) >= 3 ORDER BY AVG(ror.shot_accuracy_pct) ASC",
     "notes": "2026-07-24 domain/eval review, issue #103: before answer_coaching_signal() existed, this question was misclassified as evaluation intent and returned an unrelated operator's Impact Score breakdown as 'scores' instead of the actual weakest-map signal. Ground truth is an independent re-derivation of get_coaching_signals()'s weakest_map query (not a call into that function itself), computed fresh at eval time like the local_db match_history cases, so it can't go stale as the local replay DB grows. seed_sql's LIMIT 1 was dropped in the 2026-08-10 #206 sweep, which made get_coaching_signals() return every qualifying map instead of just the worst one -- this case's own auto-derived expected_row_count (run_local_db_cases) would otherwise pin the app to the old single-row behavior."
   },
   {
@@ -395,7 +395,7 @@
     "expected_intent": "live_player",
     "expected_source": "replay_coaching_signal",
     "expect_error": false,
-    "seed_sql": "SELECT ror.side AS side, ROUND(AVG(ror.shot_accuracy_pct)::numeric, 2)::float8 AS accuracy, COUNT(*) AS rounds FROM replay_operator_round_stats ror JOIN replay_matches rm ON rm.match_id = ror.match_id WHERE LOWER(ror.username) = LOWER('GreasyJam') AND ror.shot_accuracy_pct IS NOT NULL GROUP BY ror.side",
+    "seed_sql": "SELECT ror.side AS side, ROUND(AVG(ror.shot_accuracy_pct)::numeric, 2)::float8 AS accuracy, COUNT(*) AS rounds FROM replay_operator_round_stats ror JOIN replay_matches rm ON rm.match_id = ror.match_id WHERE LOWER(ror.username) = LOWER('GreasyJam') AND ror.shot_accuracy_pct IS NOT NULL AND (rm.match_type IS NULL OR rm.match_type NOT LIKE 'CustomGame%') GROUP BY ror.side",
     "notes": "Issue #214: shot_accuracy's per-side average plus a computed improving/declining/stable trend already existed in get_coaching_signals() but reached only the evaluation explanation's LLM prompt, never a player-visible answer of its own -- answer_coaching_signal() now shapes it into rows via a new 'accuracy_trend' stat_type. Ground truth checks side/accuracy/rounds only (subset match, per eval_helpers.check_expected_answer) -- trend's chronological half-split logic isn't practically re-derivable as a single SQL aggregate, same rationale as live_positioning_approach_greasyjam's structural-only coverage below."
   },
   {
@@ -405,7 +405,7 @@
     "expected_intent": "live_player",
     "expected_source": "replay_coaching_signal",
     "expect_error": false,
-    "seed_sql": "SELECT ROUND(100.0 * SUM(CASE WHEN was_first AND won THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN was_first THEN 1 ELSE 0 END),0), 2)::float8 AS shot_first_win_rate, SUM(CASE WHEN was_first THEN 1 ELSE 0 END) AS shot_first_engagements, ROUND(100.0 * SUM(CASE WHEN NOT was_first AND won THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN NOT was_first THEN 1 ELSE 0 END),0), 2)::float8 AS not_shot_first_win_rate, SUM(CASE WHEN NOT was_first THEN 1 ELSE 0 END) AS not_shot_first_engagements FROM (SELECT first_shooter, winner, (LOWER(first_shooter) = LOWER('GreasyJam')) AS was_first, (winner IS NOT NULL AND LOWER(winner) = LOWER('GreasyJam')) AS won FROM replay_engagements WHERE (LOWER(player_a) = LOWER('GreasyJam') OR LOWER(player_b) = LOWER('GreasyJam')) AND first_shooter IS NOT NULL) e",
+    "seed_sql": "SELECT ROUND(100.0 * SUM(CASE WHEN was_first AND won THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN was_first THEN 1 ELSE 0 END),0), 2)::float8 AS shot_first_win_rate, SUM(CASE WHEN was_first THEN 1 ELSE 0 END) AS shot_first_engagements, ROUND(100.0 * SUM(CASE WHEN NOT was_first AND won THEN 1 ELSE 0 END) / NULLIF(SUM(CASE WHEN NOT was_first THEN 1 ELSE 0 END),0), 2)::float8 AS not_shot_first_win_rate, SUM(CASE WHEN NOT was_first THEN 1 ELSE 0 END) AS not_shot_first_engagements FROM (SELECT re.first_shooter, re.winner, (LOWER(re.first_shooter) = LOWER('GreasyJam')) AS was_first, (re.winner IS NOT NULL AND LOWER(re.winner) = LOWER('GreasyJam')) AS won FROM replay_engagements re JOIN replay_matches rm ON rm.match_id = re.match_id WHERE (LOWER(re.player_a) = LOWER('GreasyJam') OR LOWER(re.player_b) = LOWER('GreasyJam')) AND re.first_shooter IS NOT NULL AND (rm.match_type IS NULL OR rm.match_type NOT LIKE 'CustomGame%')) e",
     "notes": "2026-07-24 domain/eval review, issue #104: arguably the single most-searched real-player coaching question (Phase 3 research), previously misrouted the same way as live_weakest_map_greasyjam. Ground truth is an independent re-derivation of get_coaching_signals()'s first_shooter_win_rate query, computed fresh at eval time for the same drift-proofing reason."
   },
   {
@@ -499,7 +499,7 @@
     "expected_intent": "live_player",
     "expected_source": "replay_match_history",
     "expect_error": false,
-    "seed_sql": "SELECT map, kills, deaths FROM replay_match_player_summary WHERE LOWER(username) = LOWER('GreasyJam') ORDER BY played_at DESC LIMIT 3",
+    "seed_sql": "SELECT map, kills, deaths FROM replay_match_player_summary WHERE LOWER(username) = LOWER('GreasyJam') AND (match_type IS NULL OR match_type NOT LIKE 'CustomGame%') ORDER BY played_at DESC LIMIT 3",
     "notes": "v3.18: 'last N matches' must route to local replay data (source assertion), return exactly 3 rows, and match the view's ground truth. Rows come straight from get_match_history() with no LLM shaping, so exact matching is safe. expected_answer/expected_row_count are computed fresh from seed_sql at eval time (run_live_smoke.py's run_local_db_cases) rather than frozen here, so this case can't go stale as the local replay DB grows (issue #73)."
   },
   {
@@ -519,7 +519,7 @@
     "expected_intent": "live_player",
     "expected_source": "replay_match_history",
     "expect_error": false,
-    "seed_sql": "SELECT map, kills, deaths FROM replay_match_player_summary WHERE LOWER(username) = LOWER('GreasyJam') ORDER BY played_at DESC",
+    "seed_sql": "SELECT map, kills, deaths FROM replay_match_player_summary WHERE LOWER(username) = LOWER('GreasyJam') AND (match_type IS NULL OR match_type NOT LIKE 'CustomGame%') ORDER BY played_at DESC",
     "notes": "v3.18: no N named -> all ingested matches for the player (12 at seeding time; --seed keeps the count current). expected_answer/expected_row_count are computed fresh from seed_sql at eval time (run_live_smoke.py's run_local_db_cases) rather than frozen here, so this case can't go stale as the local replay DB grows (issue #73)."
   },
   {
