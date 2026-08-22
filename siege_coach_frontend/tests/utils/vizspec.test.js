@@ -74,6 +74,11 @@ describe('answerToVizSpec', () => {
     expect(spec.cards[0].verdict).toContain('0-100')
     expect(spec.cards[0].verdict).toContain('weight')
     expect(spec.cards[0].verdict).not.toContain('roster')
+    // Without roster ranges the plotted value IS the raw stat for every metric but K/D, so
+    // the caption must not claim otherwise.
+    expect(spec.cards[0].verdict).not.toContain('not the raw stat')
+    // The tooltip is item-triggered on the series; radar axis names are not hoverable.
+    expect(spec.cards[0].verdict).not.toContain('Hover an axis')
   })
 
   it('says the axes are roster-scaled only when the backend actually sent ranges', () => {

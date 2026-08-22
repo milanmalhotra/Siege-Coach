@@ -33,9 +33,9 @@ function weightShares(components) {
 function radarCaption(rosterScaled, hasWeights) {
   const scale = rosterScaled
     ? 'Axes run 0-100, each scaled across your roster rather than showing the raw stat.'
-    : 'Axes run 0-100 on the scored value of each metric, not the raw stat.'
+    : 'Axes run 0-100. Every metric except K/D is already a percentage; K/D is scaled onto that range.'
   return hasWeights
-    ? `${scale} Hover an axis for its weight in the score; that percentage is a weight, not your value.`
+    ? `${scale} Hover a point on the polygon for its weight in the score; that percentage is a weight, not your value.`
     : scale
 }
 
