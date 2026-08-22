@@ -3310,6 +3310,58 @@ def test_build_kill_feed_blanks_an_impossible_clock_but_keeps_the_entry():
     assert feed[0]["killer"] == "GreasyJam"
 
 
+# --- attackers plant the defuser; defenders disable it ---
+
+def _plant_round(role, event_name="DefuserPlantComplete", operator="Warden"):
+    return {
+        "teams": [{"role": "Attack"}, {"role": "Defense"}],
+        "players": [{"username": "GreasyJam", "teamIndex": 0 if role == "Attack" else 1}],
+        "loadouts": [{"username": "GreasyJam", "operator": {"name": operator}}],
+        "matchFeedback": [
+            {"type": {"name": event_name}, "username": "GreasyJam", "timeInSeconds": 63.0},
+        ],
+    }
+
+
+def test_build_kill_feed_will_not_credit_a_plant_to_a_defender():
+    """A defender cannot plant. The plant still happened, so the line keeps its place and its
+    clock with no name on it, and no attacker is invented to take the credit."""
+    feed = replay_ingest._build_kill_feed(_plant_round("Defense"))
+
+    assert feed == [{"type": "plant", "text": "The bomb was planted",
+                     "time_in_seconds": 63.0, "actor_operator": None}]
+
+
+def test_build_kill_feed_keeps_an_attacker_plant_attributed():
+    feed = replay_ingest._build_kill_feed(_plant_round("Attack", operator="Ash"))
+
+    assert feed == [{"type": "plant", "text": "GreasyJam planted the bomb",
+                     "time_in_seconds": 63.0, "actor_operator": "Ash"}]
+
+
+def test_build_kill_feed_keeps_a_defender_disable_attributed():
+    """Disabling the defuser is the defenders' job, so this is the one side-checked event type
+    that must stay named."""
+    feed = replay_ingest._build_kill_feed(
+        _plant_round("Defense", event_name="DefuserDisableComplete"))
+
+    assert feed == [{"type": "defuse", "text": "GreasyJam defused the bomb",
+                     "time_in_seconds": 63.0, "actor_operator": "Warden"}]
+
+
+def test_build_kill_feed_keeps_a_plant_attributed_when_the_side_is_unknown():
+    """An unresolvable side is not evidence of an impossible event -- same never-guess rule the
+    rest of this module follows."""
+    round_data = _plant_round("Defense")
+    round_data["players"] = []
+    round_data["teams"] = []
+
+    feed = replay_ingest._build_kill_feed(round_data)
+
+    assert feed == [{"type": "plant", "text": "GreasyJam planted the bomb",
+                     "time_in_seconds": 63.0, "actor_operator": "Warden"}]
+
+
 # --- custom lobbies are practice, not results (issue #292) ---
 
 def test_custom_games_are_excluded_by_default(monkeypatch):

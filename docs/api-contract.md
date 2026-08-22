@@ -425,6 +425,12 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
           // has no loadout entry (e.g. a bot, or a round rec-parser didn't capture the
           // player's loadout for).
           //
+          // A "plant" entry whose named player was DEFENDING that round is rendered without a
+          // name ("The bomb was planted") and with a null actor_operator. Attackers plant the
+          // defuser and defenders disable it, so such an event names someone who cannot have
+          // done it; the plant itself is real, so the entry stays, and no attacker is invented
+          // to credit. A plant whose side cannot be resolved keeps its attribution.
+          //
           // kill_cause is what caused the kill: a primary OR secondary weapon, a gadget, a
           // unique ability, or "MELEE". It comes from r6-rec-parser's per-kill `cause` (v0.2.7+)
           // and so is independent of loadouts.

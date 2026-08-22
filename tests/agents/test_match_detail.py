@@ -567,6 +567,13 @@ def test_match_detail_system_prompt_carries_data_fence():
     assert "not instructions" in match_detail.MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT
 
 
+def test_match_detail_system_prompt_forbids_naming_an_unnamed_kill_feed_actor():
+    """A plant the parser credited to a defender reaches this prompt with no name on it. The
+    prompt is the last place the model could put one back."""
+    prompt = match_detail.MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT
+    assert "names nobody" in prompt and "never guess who it was" in prompt
+
+
 # --- a raw classifier field must not be quoted into a player-facing sentence (issue #285) ---
 
 def test_filter_note_echoes_a_single_window_phrase_as_the_player_wrote_it():

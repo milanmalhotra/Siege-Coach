@@ -1591,11 +1591,43 @@ KILL_FEED_EVENT_TYPES = {
 }
 
 
-def _kill_feed_text(event_type: str, event: dict) -> Optional[str]:
+def _sides_by_username(round_data: dict) -> Dict[str, str]:
+    """{username: "Attacker"/"Defender"} for one round, resolved through players[].teamIndex
+    into teams[].role. A name whose side does not resolve is absent from the map rather than
+    guessed at."""
+    teams = round_data.get("teams") or []
+    sides = {}
+    for player in round_data.get("players") or []:
+        index = player.get("teamIndex")
+        if isinstance(index, bool) or not isinstance(index, int):
+            continue
+        if not 0 <= index < len(teams):
+            continue
+        side = SIDE_BY_TEAM_ROLE.get((teams[index] or {}).get("role"))
+        if side:
+            sides[player.get("username")] = side
+    return sides
+
+
+def _plant_names_a_defender(event_type: str, actor_side: Optional[str]) -> bool:
+    """True for a plant credited to a player who was defending that round -- something Siege
+    cannot produce, since attackers plant the defuser and defenders disable it. r6-rec-parser
+    mis-credits every plant it emits this way; the check stays after that is fixed, so a
+    regression upstream cannot put an impossible line back on the screen. A side that does not
+    resolve is not evidence of an impossible event, so it keeps its attribution."""
+    return event_type == "plant" and actor_side == "Defender"
+
+
+def _kill_feed_text(event_type: str, event: dict, attributed: bool = True) -> Optional[str]:
     """One human-readable line for a matchFeedback event, or None when the event is too
     malformed to describe. rec-parser's raw_response carries no pre-composed text field, so
     compose it here. A malformed event is skipped, never raised on -- one bad event must not
-    discard the whole match."""
+    discard the whole match.
+
+    attributed=False composes the line without naming anyone, for an event whose named actor
+    could not have performed it. The event is real, so it keeps its place in the feed; only
+    the name is dropped, and no substitute actor is invented.
+    """
     username = event.get("username")
     if not username:
         return None
@@ -1603,7 +1635,7 @@ def _kill_feed_text(event_type: str, event: dict) -> Optional[str]:
         target = event.get("target")
         return f"{username} killed {target}" if target else None
     if event_type == "plant":
-        return f"{username} planted the bomb"
+        return f"{username} planted the bomb" if attributed else "The bomb was planted"
     if event_type == "defuse":
         return f"{username} defused the bomb"
     if event_type == "death":
@@ -1654,17 +1686,23 @@ def _build_kill_feed(round_data: dict) -> list:
     field existed) resolves these to None rather than raising -- the frontend falls back to
     plain text/glyph in that case.
 
+    A plant credited to a defender that round is rendered unnamed, with no actor_operator --
+    see _plant_names_a_defender.
+
     CLOCK CAVEAT: rec-parser's timeInSeconds is a COUNTDOWN -- it decreases as the round
     progresses -- so sorting descending puts the feed in real chronological order. Entries
     with no usable timestamp sort last (treated as 0.0, the end of the round).
     """
     loadout_by_name = {lo.get("username"): lo for lo in round_data.get("loadouts") or []}
+    side_by_name = _sides_by_username(round_data)
     feed = []
     for event in round_data.get("matchFeedback") or []:
         event_type = KILL_FEED_EVENT_TYPES.get((event.get("type") or {}).get("name"))
         if event_type is None:
             continue
-        text = _kill_feed_text(event_type, event)
+        misattributed = _plant_names_a_defender(event_type, side_by_name.get(
+            event.get("username")))
+        text = _kill_feed_text(event_type, event, attributed=not misattributed)
         if text is None:
             continue
         raw_time = event.get("timeInSeconds")
@@ -1673,7 +1711,10 @@ def _build_kill_feed(round_data: dict) -> list:
             "type": event_type,
             "text": text,
             "time_in_seconds": _round_clock(raw_time),
-            "actor_operator": (actor_loadout.get("operator") or {}).get("name"),
+            # the operator is an attribution too: a defender's icon beside an unnamed plant
+            # would put the name straight back on the line
+            "actor_operator": (None if misattributed
+                                else (actor_loadout.get("operator") or {}).get("name")),
         }
         if event_type == "kill":
             killer = event.get("username")
