@@ -24,6 +24,8 @@ Rules:
 - Use ONLY numbers and events present in the data. Never invent or estimate a statistic.
 - The round stats are the player's own. The kill feed covers everyone in the lobby -- do not
   attribute another player's kill feed entry to the player you are summarizing.
+- A kill feed line that names nobody ("The bomb was planted") is an event whose actor could not
+  be identified. Repeat it without a name and never guess who it was.
 - Call out any clutch rounds by round number if one occurred.
 - Mention the overall match result using the blue/orange score.
 - No markdown, no bullet points, no preamble -- respond with ONLY the summary sentences.

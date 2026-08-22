@@ -433,8 +433,31 @@ describe('replay_match_history', () => {
     expect(table.tones).toEqual(['good', 'bad', null])
     const tiles = cards.find((c) => c.kind === 'tiles')
     expect(tiles.tiles[1]).toEqual({ label: 'RECORD', value: '1–1', tone: undefined })
+    // This fixture's third match has no result, so the record covers 2 of the 3 shown and
+    // says so, on the tile strip and in the verdict.
+    expect(tiles.tiles[2]).toEqual({ label: 'NO RESULT', value: '1', tone: undefined })
     // Issue #218: the deterministic verdict-line pattern generalized to match-history tiles.
-    expect(tiles.verdict).toBe('Won 1 of 2, 1.29 K/D.')
+    expect(tiles.verdict).toBe('Won 1 of 2 with a recorded result, 1 without, 1.29 K/D.')
+  })
+
+  // Issue #304: a single-round fragment has no result, so it counts toward MATCHES but not
+  // toward RECORD. The panel has to account for the gap rather than show two denominators
+  // side by side and let the player work out which one is missing a match.
+  it('accounts for matches with no recorded result beside the record', () => {
+    const calypso = [
+      { match_id: 'f', played_at: '2026-07-18T16:35:20Z', map: 'Calypso Casino', mode: 'Bomb', blue_score: 0, orange_score: 0, rounds_played: 1, kills: 0, deaths: 0, won: null },
+      { match_id: 'b', played_at: '2026-07-17T23:48:57Z', map: 'Calypso Casino', mode: 'Bomb', blue_score: 3, orange_score: 5, rounds_played: 8, kills: 7, deaths: 7, shot_accuracy_pct: 13.25, won: false },
+      { match_id: 'a', played_at: '2026-07-17T21:38:10Z', map: 'Calypso Casino', mode: 'QuickMatchBomb', blue_score: 1, orange_score: 3, rounds_played: 4, kills: 1, deaths: 3, shot_accuracy_pct: 14.29, won: false },
+    ]
+    const tiles = structuredCards('how do I do on Calypso Casino?', {
+      source: 'replay_match_history', rows: calypso, error: null,
+    }).find((c) => c.kind === 'tiles')
+    expect(tiles.tiles.slice(0, 3)).toEqual([
+      { label: 'MATCHES', value: '3', tone: undefined },
+      { label: 'RECORD', value: '0–2', tone: undefined },
+      { label: 'NO RESULT', value: '1', tone: undefined },
+    ])
+    expect(tiles.verdict).toBe('Won 0 of 2 with a recorded result, 1 without, 0.80 K/D.')
   })
 
   it('omits the RECORD tile and the verdict when no match has a known result', () => {

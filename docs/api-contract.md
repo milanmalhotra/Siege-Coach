@@ -354,9 +354,13 @@ the LLM only writes `explanation`.
 }
 ```
 
-Viz: summary tiles (matches/record/kills/deaths/K/D, plus a verdict line — "Won N of M,
-X.XX K/D" — when at least one shown match has a known result, issue #218) + a per-match
+Viz: summary tiles (matches/record/no result/kills/deaths/K/D, plus a verdict line — "Won N
+of M, X.XX K/D" — when at least one shown match has a known result, issue #218) + a per-match
 table with a toned W/L RESULT column (issue #140; rows with `won: null` show an em dash).
+A shown match with `won: null` is a match the player played, so it counts toward MATCHES, the
+table and the K/D, but it has no result for the record. The number of those is shown as its own
+NO RESULT tile whenever a record is shown, and the verdict names it ("Won 1 of 2 with a recorded
+result, 1 without, 1.29 K/D."), so MATCHES always equals RECORD plus NO RESULT (issue #304).
 The tiles aggregate exactly the rows the table shows (the 8 most recent when truncated), and
 `history_meta` supplies the scope label ("LAST 8 OF 38 MATCHES · RANKED") so tiles, table,
 and narration can't silently describe three different sets (issue #210). The table's rows
@@ -412,7 +416,10 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
                       "kills": 2, "deaths": 1, "shots_fired": 74, "shots_hit": 21,
                       "shot_accuracy_pct": 28.4, "headshots": 1, "headshot_pct": 50.0,
                       "primary_weapon": "R4-C", "secondary_weapon": "M45 MEUSOC",
-                      "is_clutch": false,
+                      "is_clutch": false,  // sole survivor who then survived AND won; the
+                                          // round winner comes from the same cumulative
+                                          // teams[].score deltas as round_won (issue #306),
+                                          // so an unresolvable round is never a clutch
                       "rank_points_at_match": 3100 },  // null if unresolved (most rows today)
                     ],   // no "side" key -- the grouping is the side
         "defense": [ /* same shape; empty on solo/local recordings */ ],
@@ -436,6 +443,12 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
           // name regardless of event type). Any operator field can be null when the username
           // has no loadout entry (e.g. a bot, or a round rec-parser didn't capture the
           // player's loadout for).
+          //
+          // A "plant" entry whose named player was DEFENDING that round is rendered without a
+          // name ("The bomb was planted") and with a null actor_operator. Attackers plant the
+          // defuser and defenders disable it, so such an event names someone who cannot have
+          // done it; the plant itself is real, so the entry stays, and no attacker is invented
+          // to credit. A plant whose side cannot be resolved keeps its attribution.
           //
           // kill_cause is what caused the kill: a primary OR secondary weapon, a gadget, a
           // unique ability, or "MELEE". It comes from r6-rec-parser's per-kill `cause` (v0.2.7+)

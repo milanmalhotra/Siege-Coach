@@ -131,13 +131,39 @@ def resolve_replay_map(
     return None, _prettify_map_code(code)
 
 
-def _derive_local_clutches(round_json: dict) -> Dict[str, bool]:
+def _round_winner(teams: List[dict], prev_scores: Tuple) -> Optional[int]:
+    """Index of the team that won one round, or None when it can't be resolved honestly.
+
+    The winner is the team whose cumulative teams[].score increased against the previous
+    round's scores (round 0 baselines at 0-0). teams[].won is deliberately not used: it is
+    unreliable, with both teams reporting won=true on 20 of the 148 live rounds (see
+    _final_score). A real round moves the total by exactly 1, so anything else -- missing
+    scores, a recording that starts mid-match so the 0-0 baseline is wrong, a double
+    increment -- resolves to None rather than a guess.
+    """
+    scores = [t.get("score") for t in teams]
+    if len(scores) != 2 or not all(isinstance(s, int) for s in scores):
+        return None
+    if len(prev_scores) != 2 or not all(isinstance(s, int) for s in prev_scores):
+        return None
+    deltas = [scores[i] - prev_scores[i] for i in range(2)]
+    winners = [i for i, d in enumerate(deltas) if d > 0]
+    if sum(deltas) == 1 and len(winners) == 1:
+        return winners[0]
+    return None
+
+
+def _derive_local_clutches(round_json: dict, prev_scores: Tuple = (0, 0)) -> Dict[str, bool]:
     """Local-parser equivalent of derive_clutches(): {username: is_clutch} for every player
     who was ever the sole living member of their team during the round -- True only if they
     were also alive at the round's end AND their team won. Ported from r6data's
     deathTimings/outcome.winningTeam shape to r6-rec-parser's matchFeedback Kill events
-    (target=victim, timeInSeconds=death time) and teams[].won (a boolean per team here,
-    not an index) -- otherwise identical logic to derive_clutches().
+    (target=victim, timeInSeconds=death time) -- otherwise identical logic to
+    derive_clutches().
+
+    prev_scores is the cumulative teams[].score at the END of the previous round, which is
+    what _round_winner needs to name this round's winner. It defaults to the round 0
+    baseline, so a single-round call still resolves.
 
     COUNTDOWN CLOCK: matchFeedback's timeInSeconds decreases as the round progresses, so real
     chronological order is DESCENDING timeInSeconds -- the opposite of derive_clutches()'s
@@ -151,10 +177,10 @@ def _derive_local_clutches(round_json: dict) -> Dict[str, bool]:
     players = round_json["players"]
     team_of = {p["username"]: p["teamIndex"] for p in players}
     team_size = Counter(team_of.values())
-    # A truncated/corrupt .rec or abandoned match can leave NO team with won=True (issue
+    # A truncated/corrupt .rec or abandoned match can leave the winner unresolvable (issue
     # #116). A clutch requires the survivor's team to have won, so no winner means every
     # candidate resolves False below (team == None is never true) -- not a failed match.
-    winning_team = next((i for i, t in enumerate(round_json["teams"]) if t["won"]), None)
+    winning_team = _round_winner(round_json["teams"], prev_scores)
 
     deaths_in_order = sorted(
         (u for u in round_json["matchFeedback"]
@@ -350,29 +376,24 @@ def _player_won(match_json: dict, username: str) -> Optional[bool]:
 def _round_results(match_json: dict, username: str) -> dict:
     """Per-round win/loss for `username`'s OWN team, keyed by round index (issue #143), or
     None for any round it can't honestly resolve -- same never-guess convention as
-    _player_won. A round's winner is the team whose cumulative teams[].score increased vs
-    the previous round (round 0 baselines at 0-0); teams[].won is deliberately not used --
-    it is unreliable, with both teams reporting won=true on some rounds (see _final_score).
-    A real round increments the total score by exactly 1, so anything else (missing scores,
-    a double increment after an unresolvable round) resolves to None."""
+    _player_won. The round winner comes from _round_winner, so teams[].won is never read."""
     results = {}
-    prev = [0, 0]
+    prev = (0, 0)
     for idx, rnd in enumerate(match_json.get("rounds") or []):
         teams = rnd.get("teams") or []
-        scores = [t.get("score") for t in teams]
+        winner = _round_winner(teams, prev)
         result = None
+        if winner is not None:
+            player = next(
+                (p for p in (rnd.get("players") or [])
+                 if str(p.get("username") or "").lower() == username.lower()),
+                None,
+            )
+            team_index = player.get("teamIndex") if player else None
+            if isinstance(team_index, int) and 0 <= team_index < 2:
+                result = winner == team_index
+        scores = tuple(t.get("score") for t in teams)
         if len(scores) == 2 and all(isinstance(s, int) for s in scores):
-            deltas = [scores[i] - prev[i] for i in range(2)]
-            winners = [i for i, d in enumerate(deltas) if d > 0]
-            if sum(deltas) == 1 and len(winners) == 1:
-                player = next(
-                    (p for p in (rnd.get("players") or [])
-                     if str(p.get("username") or "").lower() == username.lower()),
-                    None,
-                )
-                team_index = player.get("teamIndex") if player else None
-                if isinstance(team_index, int) and 0 <= team_index < 2:
-                    result = winners[0] == team_index
             prev = scores
         results[idx] = result
     return results
@@ -407,7 +428,7 @@ def _same_team_predicate(round_json: dict):
     return is_teamkill
 
 
-def derive_local_round_stats(round_json: dict) -> List[dict]:
+def derive_local_round_stats(round_json: dict, prev_scores: Tuple = (0, 0)) -> List[dict]:
     """
     Issue #66 (r6-rec-parser ingestion). Given one round's r6-rec-parser dict (matchFeedback,
     hits, shots, loadouts, players, teams all required), returns one row per player, the SAME
@@ -430,6 +451,9 @@ def derive_local_round_stats(round_json: dict) -> List[dict]:
 
     primary_weapon/secondary_weapon come straight from loadouts[] as-is (no name
     normalization -- see the design spec's weapon-name casing caveat).
+
+    prev_scores is the cumulative teams[].score at the end of the previous round; only
+    is_clutch reads it, via _derive_local_clutches. It defaults to the round 0 baseline.
     """
     match_feedback = round_json["matchFeedback"]
     kills = [u for u in match_feedback if u["type"]["name"] == "Kill"]
@@ -456,7 +480,7 @@ def derive_local_round_stats(round_json: dict) -> List[dict]:
 
     loadout_by_name = {lo["username"]: lo for lo in round_json["loadouts"]}
     teams = round_json["teams"]
-    clutches = _derive_local_clutches(round_json)
+    clutches = _derive_local_clutches(round_json, prev_scores)
 
     rows = []
     for p in round_json["players"]:
@@ -613,8 +637,9 @@ def _insert_derived_rows_local(cur, match_id: str, match_json: dict) -> int:
     callers own commit/rollback. Returns the number of replay_operator_round_stats rows
     inserted."""
     inserted = 0
+    prev_scores = (0, 0)
     for round_number, round_data in enumerate(match_json["rounds"]):
-        for row in derive_local_round_stats(round_data):
+        for row in derive_local_round_stats(round_data, prev_scores):
             cur.execute(
                 """
                 INSERT INTO replay_operator_round_stats
@@ -641,6 +666,7 @@ def _insert_derived_rows_local(cur, match_id: str, match_json: dict) -> int:
                  eng["first_shooter"], eng["winner"], eng["outcome"], eng["headshot"],
                  eng["is_trade"], eng["time_in_seconds"], eng["kill_sequence"]),
             )
+        prev_scores = tuple(t.get("score") for t in (round_data.get("teams") or []))
     return inserted
 
 
@@ -1565,11 +1591,43 @@ KILL_FEED_EVENT_TYPES = {
 }
 
 
-def _kill_feed_text(event_type: str, event: dict) -> Optional[str]:
+def _sides_by_username(round_data: dict) -> Dict[str, str]:
+    """{username: "Attacker"/"Defender"} for one round, resolved through players[].teamIndex
+    into teams[].role. A name whose side does not resolve is absent from the map rather than
+    guessed at."""
+    teams = round_data.get("teams") or []
+    sides = {}
+    for player in round_data.get("players") or []:
+        index = player.get("teamIndex")
+        if isinstance(index, bool) or not isinstance(index, int):
+            continue
+        if not 0 <= index < len(teams):
+            continue
+        side = SIDE_BY_TEAM_ROLE.get((teams[index] or {}).get("role"))
+        if side:
+            sides[player.get("username")] = side
+    return sides
+
+
+def _plant_names_a_defender(event_type: str, actor_side: Optional[str]) -> bool:
+    """True for a plant credited to a player who was defending that round -- something Siege
+    cannot produce, since attackers plant the defuser and defenders disable it. r6-rec-parser
+    mis-credits every plant it emits this way; the check stays after that is fixed, so a
+    regression upstream cannot put an impossible line back on the screen. A side that does not
+    resolve is not evidence of an impossible event, so it keeps its attribution."""
+    return event_type == "plant" and actor_side == "Defender"
+
+
+def _kill_feed_text(event_type: str, event: dict, attributed: bool = True) -> Optional[str]:
     """One human-readable line for a matchFeedback event, or None when the event is too
     malformed to describe. rec-parser's raw_response carries no pre-composed text field, so
     compose it here. A malformed event is skipped, never raised on -- one bad event must not
-    discard the whole match."""
+    discard the whole match.
+
+    attributed=False composes the line without naming anyone, for an event whose named actor
+    could not have performed it. The event is real, so it keeps its place in the feed; only
+    the name is dropped, and no substitute actor is invented.
+    """
     username = event.get("username")
     if not username:
         return None
@@ -1577,7 +1635,7 @@ def _kill_feed_text(event_type: str, event: dict) -> Optional[str]:
         target = event.get("target")
         return f"{username} killed {target}" if target else None
     if event_type == "plant":
-        return f"{username} planted the bomb"
+        return f"{username} planted the bomb" if attributed else "The bomb was planted"
     if event_type == "defuse":
         return f"{username} defused the bomb"
     if event_type == "death":
@@ -1628,17 +1686,23 @@ def _build_kill_feed(round_data: dict) -> list:
     field existed) resolves these to None rather than raising -- the frontend falls back to
     plain text/glyph in that case.
 
+    A plant credited to a defender that round is rendered unnamed, with no actor_operator --
+    see _plant_names_a_defender.
+
     CLOCK CAVEAT: rec-parser's timeInSeconds is a COUNTDOWN -- it decreases as the round
     progresses -- so sorting descending puts the feed in real chronological order. Entries
     with no usable timestamp sort last (treated as 0.0, the end of the round).
     """
     loadout_by_name = {lo.get("username"): lo for lo in round_data.get("loadouts") or []}
+    side_by_name = _sides_by_username(round_data)
     feed = []
     for event in round_data.get("matchFeedback") or []:
         event_type = KILL_FEED_EVENT_TYPES.get((event.get("type") or {}).get("name"))
         if event_type is None:
             continue
-        text = _kill_feed_text(event_type, event)
+        misattributed = _plant_names_a_defender(event_type, side_by_name.get(
+            event.get("username")))
+        text = _kill_feed_text(event_type, event, attributed=not misattributed)
         if text is None:
             continue
         raw_time = event.get("timeInSeconds")
@@ -1647,7 +1711,10 @@ def _build_kill_feed(round_data: dict) -> list:
             "type": event_type,
             "text": text,
             "time_in_seconds": _round_clock(raw_time),
-            "actor_operator": (actor_loadout.get("operator") or {}).get("name"),
+            # the operator is an attribution too: a defender's icon beside an unnamed plant
+            # would put the name straight back on the line
+            "actor_operator": (None if misattributed
+                                else (actor_loadout.get("operator") or {}).get("name")),
         }
         if event_type == "kill":
             killer = event.get("username")
