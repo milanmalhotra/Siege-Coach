@@ -1,5 +1,65 @@
 # Changelog
 
+## v3.68 — Seven Fixes From a Tester That Could Only See the Screen
+
+**SQL eval 52/52. Live smoke 46/46. Narration eval 9/9 (+1 case). pytest 1244 passed, 1 skipped
+(+20). vitest 354/354 (+27). eslint clean. Retrieval, router and API evals not re-run: none of
+their surfaces changed. Epic #297, issues #298, #299, #301, #303, #304, #305, #306.**
+
+Every finding here came from `player-review`, a new skill whose tester drives the running app as
+an avid Siege player with no access to the repo, the database, the network tab or the console. It
+judges only what is rendered, against knowledge of the game. Nothing in this release was found by
+reading code, and the static reviewers had already read all of it.
+
+**The theme is that the numbers were right and the labels lied.** Five of the seven fixes change
+no computation at all. The panel rendered `win_percent` while the prose quoted
+`match_win_percent`, both correct, both called "win rate", so the written recommendation and the
+table beside it named opposite operators. The Impact Score radar labeled each axis with the
+component's weight share, sitting beside the metric name where it read as the player's own value:
+38/77 renormalizes to the 49% the tester saw. The replay panel called headshots-per-shot-hit
+"HS%", which every player reads as headshots per kill, making 25% on two kills arithmetically
+impossible. The SQL agent multiplied a per-round rate by 100 and aliased it `_pct`, turning 0.82
+kills per round into "82.07%". And no answer anywhere said which of the three data sources it
+came from, so eight-year-old population data read as current meta advice.
+
+**Two fixes are real wrongness.** Clutch detection was the last call site reading `teams[].won`,
+which the same file rejects twice as unreliable; 20 of 148 rounds report `won: true` for both
+teams, so the flag was decided by list order. Re-deriving the stored matches moved 4 of 23 clutch
+rows, correcting two false positives and one false negative. And the kill feed credited bomb
+plants to defenders, which the game cannot produce.
+
+**That last one is not ours.** All 22 `DefuserPlantComplete` events in the data name a defender.
+The attribution is already wrong in `raw_response`, so it is filed as `r6-rec-parser#24`, along
+with the finding that the parser also stamps the `DefusedBomb` win condition onto the defending
+team 20 times. The arithmetic closes: 22 plants are 20 that completed plus 2 that were disabled.
+We keep a render guard, which drops the attribution rather than the event, because the plant
+really happened and only the name is wrong.
+
+**The terminology is why it survived.** Attackers plant the defuser, it defuses the bomb, and the
+attackers win. Defenders stop it by disabling the defuser. Casual speech has defenders "defusing",
+and read that way the parser output looks correct. Our own kill feed says "X defused the bomb" for
+a defender, which is the same reversal, filed as #310.
+
+**What the tester got wrong matters as much as what it got right.** Of twelve claims verified,
+eight were confirmed, two were the tester being wrong about Siege, one was not reproducible and
+one could not be settled. It reported "SolidSnake" as a player handle leaking into the operator
+column; Solid Snake is a real operator, id 1 in our own table, and the issue was drafted against
+r6-rec-parser before the operators table was checked. Chasing that mistake found a genuine defect
+the tester never saw, the `Operator(<numeric id>)` placeholder, now `r6-rec-parser#25`. The
+tester also claimed a rank-tier error that remains unresolved: our table and r6data agree with
+each other and public sources contradict both, so nothing was filed.
+
+**A prompt fix that cost three eval points before it earned them back.** #301's first wording used
+`kills_per_round` as its worked example and took the SQL eval to 49/52, priming the model toward
+per-round averages on unrelated questions. Two more wordings failed the same way. The shipped rule
+names no metric and holds 52/52. No defensive formatter check was added: 81.74 sits inside every
+plausible percentage bound, so a value guard would not have caught this one and would misfire on a
+legitimate percentage.
+
+**Also found while verifying, not fixed here.** `eval/api_cases.json` pins `rank: 15`, r6data's
+internal tier ID, which `docs/api-contract.md` explicitly says is deliberately not what the API
+returns. The API eval has been 10/11 for some time and the README still advertises 11/11 (#309).
+
 ## v3.67 — A Sixth Eval Suite, and the Scope Boundary It Was Built to Measure
 
 **SQL eval 52/52, recovering the point #289 cost. Router eval 65/65, a new sixth suite. Live

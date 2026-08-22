@@ -8,18 +8,19 @@ actual numbers plus a short coach-voice explanation.
 The LLM classifies the question, picks rows, and phrases prose. It never computes a value.
 Every number in an answer comes from deterministic Python or a SQL view.
 
-**Current status (v3.65):**
+**Current status (v3.68):**
 
-| Check | Result |
-|-------|--------|
-| Historical eval (`eval/cases.json`) | 52/52 (100%) |
-| Live-player smoke eval (`eval/live_cases.json`) | 46/46 fixtures, 48/48 including `--live` API canaries |
-| Narration eval (`eval/narration_cases.json`) | 8/8 (100%) |
-| Retrieval eval (`eval/retrieval_cases.json`) | 13/13 (100%) |
-| API eval (`eval/api_cases.json`) | 11/11 (100%) |
-| pytest | 1068 passed, 1 skipped |
-| vitest | 318/318 |
-| ESLint | clean |
+| Check | Result | Last run |
+|-------|--------|----------|
+| Historical eval (`eval/cases.json`) | 52/52 (100%) | v3.68 |
+| Live-player smoke eval (`eval/live_cases.json`) | 46/46 fixtures (`--live` canaries not re-run) | v3.68 |
+| Narration eval (`eval/narration_cases.json`) | 9/9 (100%) | v3.68 |
+| Router eval (`eval/router_cases.json`) | 65/65 (100%) | v3.67 |
+| Retrieval eval (`eval/retrieval_cases.json`) | 13/13 (100%) | v3.67 |
+| API eval (`eval/api_cases.json`) | 10/11, one stale expectation (#309) | v3.68 |
+| pytest | 1244 passed, 1 skipped | v3.68 |
+| vitest | 354/354 | v3.68 |
+| ESLint | clean | v3.68 |
 
 Each eval suite is re-run when the surface it covers changes, and the version that ran it is
 recorded. `CHANGELOG.md` has the full version-by-version progression from the v1 baseline
