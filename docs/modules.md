@@ -189,6 +189,9 @@ no code with the backend beyond conventions.
 
 ## 5. Supporting directories
 
+- **`brand/`** — the Inkscape logo sources. Nothing at runtime reads them; they are the
+  input to `scripts/build_brand_assets.py`, which derives every committed mark from them.
+  Edit these, never the derived SVGs.
 - **`db/`** — `schema.sql` (idempotent, re-runnable in full — the project's "migration
   framework", see ADR-0008) and `load.py` (CSV → Postgres loader for the encyclopedia +
   ranked dump).
@@ -216,7 +219,10 @@ no code with the backend beyond conventions.
   apply issue #169's map-name resolution and rank-tier bridge to existing rows;
   `normalize_round_performance.py` performs issue #170's rebuild-and-swap of
   `round_performance` into a normalized table behind a view, per ADR-0013). All three
-  are safely re-runnable and no-op once applied.
+  are safely re-runnable and no-op once applied. Separately, `build_brand_assets.py`
+  derives the committed logo SVGs from the Inkscape sources in `brand/`, and
+  `build_app_icons.py` rasterizes the Windows app icons from those SVGs with headless
+  Chrome; both overwrite their outputs and are run only when the artwork changes.
 - **`tests/`** — pytest; mirrors `siege_coach_backend/`'s package structure
   (`tests/agents/`, `tests/clients/`, `tests/data/`, ...). Frontend logic tests are
   vitest, colocated as `*.test.js` next to their modules.

@@ -1,8 +1,10 @@
+import mark from '../assets/logo-mark.svg'
+
 export default function TopBar({ theme, onToggleTheme, onBrandClick, example = false, onChangeInviteCode = null }) {
   return (
     <header className="topbar">
       <button className="brand" onClick={onBrandClick} title="Back to setup" aria-label="Siege Coach — back to setup">
-        <span className="brand-tick" />
+        <img className="brand-mark" src={mark} alt="" />
         <span className="rajdhani brand-text">Siege Coach</span>
       </button>
       {example && (
