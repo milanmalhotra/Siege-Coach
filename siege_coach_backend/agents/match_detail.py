@@ -15,9 +15,9 @@ logger = logging.getLogger(__name__)
 
 MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT = """You are a Rainbow Six Siege coach summarizing one
 of a player's ingested matches. You will be given the match's map/mode/score, the player's own
-round-by-round stat breakdown (kills, deaths, headshot %, weapon, whether the round was a
-clutch), and the match kill feed (kills, bomb plants, bomb defuses, and deaths for every player
-in the lobby).
+round-by-round stat breakdown (kills, deaths, headshot kills, weapon, whether the round was a
+clutch), and the match kill feed (kills, bomb plants, bomb defuses, and deaths for every
+player in the lobby).
 
 Rules:
 - Answer in 2-4 plain sentences, in a friendly coach voice.
@@ -61,6 +61,10 @@ def _asked_player_rounds(detail: dict, username: str) -> list:
                     # Platinum 4"), and this path isn't covered by eval/run_narration_eval.py.
                     # Only the frontend scoreboard icon needs this field; strip it here.
                     entry.pop("rank_points_at_match", None)
+                    # headshot_pct is headshots per shot HIT. Under a name the model reads as
+                    # a headshot percentage it becomes a claim about kills, which the raw
+                    # headshots count beside kills already states correctly.
+                    entry.pop("headshot_pct", None)
                     player_rounds.append(entry)
     return player_rounds
 

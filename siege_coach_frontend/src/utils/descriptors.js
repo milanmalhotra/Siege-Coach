@@ -416,12 +416,20 @@ function matchHistoryCards(question, result) {
 
 const SCOREBOARD_COLUMNS = ['PLAYER', 'OPERATOR', 'K/D', 'HS%', 'ACC%', 'WEAPON']
 
+// Beside K/D, HS% means headshots per kill to every Siege player. The stored headshot_pct is
+// per shot hit instead, so it is not what this column can show. No kills is no rate at all,
+// which is not the same claim as a rate of zero.
+function headshotsPerKill(p) {
+  if (p.headshots == null || !p.kills) return '—'
+  return `${Math.round((p.headshots / p.kills) * 100)}%`
+}
+
 function scoreboardRow(p) {
   return [
     String(p.username ?? '—'),
     String(p.operator ?? '—'),
     `${p.kills ?? 0}/${p.deaths ?? 0}`,
-    p.headshot_pct != null ? `${Math.round(p.headshot_pct)}%` : '—',
+    headshotsPerKill(p),
     p.shot_accuracy_pct != null ? `${p.shot_accuracy_pct}%` : '—',
     String(p.primary_weapon ?? '—'),
   ]

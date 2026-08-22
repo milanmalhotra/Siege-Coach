@@ -254,6 +254,30 @@ def test_asked_player_rounds_strips_rank_points_at_match():
     assert "rank_points_at_match" not in rounds[0]
 
 
+def test_asked_player_rounds_strips_headshot_pct():
+    # headshot_pct is headshots per shot HIT, but the prompt calls the field a headshot
+    # percentage and a coach reads that as headshots per kill -- 25% of two kills is half a
+    # kill. The raw headshots count and kills both stay, so the prose can still be specific.
+    detail = {
+        "map": "Bank", "mode": "QuickMatchBomb", "blue_score": 5, "orange_score": 2,
+        "rounds": [
+            {
+                "round_number": 0,
+                "attack": [
+                    {"username": "GreasyJam", "operator": "Ash", "kills": 3, "deaths": 0,
+                     "shots_hit": 11, "headshots": 1, "headshot_pct": 9.09},
+                ],
+                "defense": [],
+                "kill_feed": [],
+            },
+        ],
+    }
+    rounds = match_detail._asked_player_rounds(detail, "GreasyJam")
+    assert "headshot_pct" not in rounds[0]
+    assert rounds[0]["headshots"] == 1
+    assert rounds[0]["kills"] == 3
+
+
 def _round_row(round_number, username="GreasyJam", kills=0, is_clutch=False, side="attack"):
     other_side = "defense" if side == "attack" else "attack"
     return {
