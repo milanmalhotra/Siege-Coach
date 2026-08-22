@@ -339,9 +339,13 @@ the LLM only writes `explanation`.
 }
 ```
 
-Viz: summary tiles (matches/record/kills/deaths/K/D, plus a verdict line — "Won N of M,
-X.XX K/D" — when at least one shown match has a known result, issue #218) + a per-match
+Viz: summary tiles (matches/record/no result/kills/deaths/K/D, plus a verdict line — "Won N
+of M, X.XX K/D" — when at least one shown match has a known result, issue #218) + a per-match
 table with a toned W/L RESULT column (issue #140; rows with `won: null` show an em dash).
+A shown match with `won: null` is a match the player played, so it counts toward MATCHES, the
+table and the K/D, but it has no result for the record. The number of those is shown as its own
+NO RESULT tile whenever a record is shown, and the verdict names it ("Won 1 of 2 with a recorded
+result, 1 without, 1.29 K/D."), so MATCHES always equals RECORD plus NO RESULT (issue #304).
 The tiles aggregate exactly the rows the table shows (the 8 most recent when truncated), and
 `history_meta` supplies the scope label ("LAST 8 OF 38 MATCHES · RANKED") so tiles, table,
 and narration can't silently describe three different sets (issue #210). The table's rows

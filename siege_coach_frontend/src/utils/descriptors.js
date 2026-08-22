@@ -356,9 +356,15 @@ function matchHistoryCards(question, result) {
   // resolve it -- rendered as an em dash, never guessed from blue/orange scores.
   const wins = shown.filter((r) => r.won === true).length
   const losses = shown.filter((r) => r.won === false).length
+  // A single-round fragment is still a match the player played, so it counts in MATCHES, in
+  // the table and in the K/D. It has no result to put in the record, so the shortfall gets a
+  // tile of its own and MATCHES always equals RECORD plus NO RESULT.
+  const noResult = shown.length - wins - losses
+  const hasRecord = wins + losses > 0
   const summaryTiles = tilesCard(historyScopeTitle(result.history_meta, shown.length, rows.length), [
     tile('MATCHES', fmtNumber(shown.length)),
-    wins + losses > 0 ? tile('RECORD', `${wins}–${losses}`) : null,
+    hasRecord ? tile('RECORD', `${wins}–${losses}`) : null,
+    hasRecord && noResult > 0 ? tile('NO RESULT', fmtNumber(noResult)) : null,
     tile('KILLS', fmtNumber(kills)),
     tile('DEATHS', fmtNumber(deaths)),
     tile('K/D', kdRatio(kills, deaths).toFixed(2)),
@@ -366,8 +372,11 @@ function matchHistoryCards(question, result) {
   // Only when at least one shown match has a known result -- the deterministic verdict
   // pattern, generalized beyond rate-comparison (issue #218). Never fabricated when won is
   // unresolvable for every shown match.
-  if (summaryTiles && wins + losses > 0) {
-    summaryTiles.verdict = `Won ${wins} of ${wins + losses}, ${kdRatio(kills, deaths).toFixed(2)} K/D.`
+  if (summaryTiles && hasRecord) {
+    const record = noResult > 0
+      ? `Won ${wins} of ${wins + losses} with a recorded result, ${noResult} without`
+      : `Won ${wins} of ${wins + losses}`
+    summaryTiles.verdict = `${record}, ${kdRatio(kills, deaths).toFixed(2)} K/D.`
   }
   const cards = [summaryTiles]
   const formattedRows = shown.map((r) => [
