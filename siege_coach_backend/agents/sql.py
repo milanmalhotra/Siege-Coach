@@ -15,7 +15,11 @@ You will be given a database schema and a natural-language question.
 Respond with ONLY a single valid PostgreSQL SELECT query — no explanation, no markdown fences.
 The query must end with a semicolon.
 When a query produces a decimal aggregation (AVG, ratios, percentages, etc.), wrap it in
-ROUND(..., 2) rather than returning the raw unrounded value."""
+ROUND(..., 2) rather than returning the raw unrounded value.
+A per-round or per-match value (a total divided by a count of rounds or matches) is a rate, not
+a proportion: never scale it by 100, even when the question calls it a percentage. Reserve the
+_pct, _percent and _rate alias suffixes for a genuine proportion; alias a rate _per_round or
+_per_match."""
 
 # Caps the in-memory result size -- fetchall() with no LIMIT can pull all 4M round_performance
 # rows into RealDictRow dicts and stall/OOM the server (issue #126). Generous for narration
