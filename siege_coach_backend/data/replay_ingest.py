@@ -1586,7 +1586,9 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str],
 KILL_FEED_EVENT_TYPES = {
     "Kill": "kill",
     "DefuserPlantComplete": "plant",
-    "DefuserDisableComplete": "defuse",
+    # a disable is NOT a defuse: the defuser defuses the bomb and the attackers win, so
+    # "defuse" on a defender's event names the opposite outcome
+    "DefuserDisableComplete": "disable",
     "Death": "death",
 }
 
@@ -1636,8 +1638,8 @@ def _kill_feed_text(event_type: str, event: dict, attributed: bool = True) -> Op
         return f"{username} killed {target}" if target else None
     if event_type == "plant":
         return f"{username} planted the bomb" if attributed else "The bomb was planted"
-    if event_type == "defuse":
-        return f"{username} defused the bomb"
+    if event_type == "disable":
+        return f"{username} disabled the defuser"
     if event_type == "death":
         return f"{username} died"
     return None
@@ -1678,13 +1680,13 @@ def _build_kill_feed(round_data: dict) -> list:
     plus, for "kill"-type entries only, {"killer", "target", "killer_operator", "kill_cause",
     "kill_cause_confirmed", "target_operator"}. Operators resolve from this round's loadouts[]
     by username; the cause comes from the Kill event itself (see _resolve_kill_cause).
-    "actor_operator" is the acting player's operator (the killer for a kill, the planter/
-    defuser for those events, the player who died for a death) on every entry, kill included
-    -- a plain duplicate of killer_operator there, kept universal so the frontend has one
-    field name to read regardless of event type. Any name with no loadout entry (a bot, a
-    round rec-parser didn't capture the player's loadout for, or a match ingested before this
-    field existed) resolves these to None rather than raising -- the frontend falls back to
-    plain text/glyph in that case.
+    "actor_operator" is the acting player's operator (the killer for a kill, the planter or the
+    player who disabled the defuser for those events, the player who died for a death) on every
+    entry, kill included -- a plain duplicate of killer_operator there, kept universal so the
+    frontend has one field name to read regardless of event type. Any name with no loadout
+    entry (a bot, a round rec-parser didn't capture the player's loadout for, or a match
+    ingested before this field existed) resolves these to None rather than raising -- the
+    frontend falls back to plain text/glyph in that case.
 
     A plant credited to a defender that round is rendered unnamed, with no actor_operator --
     see _plant_names_a_defender.

@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT = """You are a Rainbow Six Siege coach summarizing one
 of a player's ingested matches. You will be given the match's map/mode/score, the player's own
 round-by-round stat breakdown (kills, deaths, headshot kills, weapon, whether the round was a
-clutch), and the match kill feed (kills, bomb plants, bomb defuses, and deaths for every
+clutch), and the match kill feed (kills, bomb plants, defuser disables, and deaths for every
 player in the lobby).
 
 Rules:
@@ -26,6 +26,9 @@ Rules:
   attribute another player's kill feed entry to the player you are summarizing.
 - A kill feed line that names nobody ("The bomb was planted") is an event whose actor could not
   be identified. Repeat it without a name and never guess who it was.
+- Attackers plant the defuser and it defuses the bomb, which wins the round for the attackers.
+  Defenders disable it, which wins the round for the defenders. Never write that a defender
+  defused anything.
 - Call out any clutch rounds by round number if one occurred.
 - Mention the overall match result using the blue/orange score.
 - No markdown, no bullet points, no preamble -- respond with ONLY the summary sentences.

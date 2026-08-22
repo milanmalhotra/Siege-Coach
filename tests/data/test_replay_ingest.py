@@ -2453,7 +2453,7 @@ def test_get_match_detail_kill_feed_covers_all_four_event_types_in_clock_order(
          "killer_operator": None, "kill_cause": None,
          "kill_cause_confirmed": False, "target_operator": None},
         {"type": "plant", "text": "GreasyJam planted the bomb", "time_in_seconds": 63.0, "actor_operator": None},
-        {"type": "defuse", "text": "MeanBarrel defused the bomb", "time_in_seconds": 20.0, "actor_operator": None},
+        {"type": "disable", "text": "MeanBarrel disabled the defuser", "time_in_seconds": 20.0, "actor_operator": None},
     ]
 
 
@@ -3345,8 +3345,18 @@ def test_build_kill_feed_keeps_a_defender_disable_attributed():
     feed = replay_ingest._build_kill_feed(
         _plant_round("Defense", event_name="DefuserDisableComplete"))
 
-    assert feed == [{"type": "defuse", "text": "GreasyJam defused the bomb",
+    assert feed == [{"type": "disable", "text": "GreasyJam disabled the defuser",
                      "time_in_seconds": 63.0, "actor_operator": "Warden"}]
+
+
+def test_build_kill_feed_never_calls_a_disable_a_defuse():
+    """In Siege the defuser defuses the bomb and the ATTACKERS win, so describing a defender's
+    disable as a defuse tells the player they did the opposite of what they did."""
+    feed = replay_ingest._build_kill_feed(
+        _plant_round("Defense", event_name="DefuserDisableComplete"))
+
+    assert "defused" not in feed[0]["text"]
+    assert replay_ingest.KILL_FEED_EVENT_TYPES["DefuserDisableComplete"] == "disable"
 
 
 def test_build_kill_feed_keeps_a_plant_attributed_when_the_side_is_unknown():
