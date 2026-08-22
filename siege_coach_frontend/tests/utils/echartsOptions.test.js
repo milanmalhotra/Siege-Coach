@@ -14,8 +14,8 @@ describe('buildOption', () => {
       kind: 'radar', title: 'X', total: 72,
       axes: [{ label: 'WIN RATE', value: 61 }, { label: 'KD', value: 70 }],
     }, palette)
-    expect(opt.radar.indicator).toEqual([
-      { name: 'WIN RATE', max: 100 }, { name: 'KD', max: 100 },
+    expect(opt.radar.indicator.map((i) => [i.name, i.max])).toEqual([
+      ['WIN RATE', 100], ['KD', 100],
     ])
     expect(opt.series[0].data[0].value).toEqual([61, 70])
     expect(opt.tooltip).toBeDefined()
@@ -64,6 +64,74 @@ describe('buildOption', () => {
     expect(text).toContain('61')
     expect(text).toContain('ROSTER AVG')
     expect(text).toContain('50')
+  })
+
+  // Two polygons were drawn with nothing on the chart saying which was which.
+  it('radar: legend names both polygons, and the player series takes the seriesLabel', () => {
+    const opt = buildOption({
+      kind: 'radar', title: 'IMPACT SCORE — ACE', seriesLabel: 'ACE', total: 72,
+      axes: [{ label: 'WIN RATE', value: 61 }, { label: 'KD', value: 70 }],
+      reference: { label: 'ROSTER AVG', values: [50, 62] },
+    }, palette)
+    expect(opt.legend.data).toEqual(['ACE', 'ROSTER AVG'])
+    expect(opt.series[0].data[0].name).toBe('ACE')
+  })
+
+  it('radar: legend lists the player polygon alone when there is no reference', () => {
+    const opt = buildOption({
+      kind: 'radar', title: 'IMPACT SCORE — ACE', seriesLabel: 'ACE', total: 72,
+      axes: [{ label: 'WIN RATE', value: 61 }, { label: 'KD', value: 70 }],
+    }, palette)
+    expect(opt.legend.data).toEqual(['ACE'])
+  })
+
+  it('radar: falls back to the card title when no seriesLabel is set', () => {
+    const opt = buildOption({
+      kind: 'radar', title: 'X', total: 72,
+      axes: [{ label: 'WIN RATE', value: 61 }, { label: 'KD', value: 70 }],
+    }, palette)
+    expect(opt.legend.data).toEqual(['X'])
+  })
+
+  // The rings were unlabeled, so a vertex halfway out meant nothing. Labeled on one axis
+  // only: repeated on every axis they bury the polygon.
+  it('radar: ticks the first axis alone so the rings carry a scale', () => {
+    const opt = buildOption({
+      kind: 'radar', title: 'X', total: 72,
+      axes: [{ label: 'WIN RATE', value: 61 }, { label: 'KD', value: 70 }],
+    }, palette)
+    expect(opt.radar.splitNumber).toBe(4)
+    expect(opt.radar.axisLabel.show).toBe(false)
+    expect(opt.radar.indicator[0].axisLabel.show).toBe(true)
+    expect(opt.radar.indicator[1].axisLabel).toBeUndefined()
+  })
+
+  // The share used to ride on the axis name, where it read as the player's own value.
+  it('radar: tooltip names the weight share as a weight', () => {
+    const opt = buildOption({
+      kind: 'radar', title: 'X', total: 72,
+      axes: [{ label: 'WIN RATE', value: 61, weightShare: 38 },
+        { label: 'KD', value: 70, weightShare: 15 }],
+    }, palette)
+    const text = opt.tooltip.formatter({})
+    expect(text).toContain('weight 38% of the score')
+    expect(text).toContain('weight 15% of the score')
+  })
+
+  it('radar: tooltip states the axis value out of 100 so it does not read as a raw stat', () => {
+    const opt = buildOption({
+      kind: 'radar', title: 'X', total: 72,
+      axes: [{ label: 'WIN RATE', value: 61 }],
+    }, palette)
+    expect(opt.tooltip.formatter({})).toContain('61 / 100')
+  })
+
+  it('radar: tooltip omits the weight clause for an axis with no weight share', () => {
+    const opt = buildOption({
+      kind: 'radar', title: 'X', total: 72,
+      axes: [{ label: 'WIN RATE', value: 61 }],
+    }, palette)
+    expect(opt.tooltip.formatter({})).not.toContain('weight')
   })
 
   it('bars rows-variant: horizontal, category y-axis reversed so #1 is on top', () => {

@@ -9,11 +9,15 @@ function clamp(n) {
   return Math.min(100, Math.max(0, n))
 }
 
+function round2(n) {
+  return Math.round(n * 100) / 100
+}
+
 // Weights (e.g. win_rate: 38) sum to 100 across the full component set, but an excluded
 // component (entry_success_rate for a Defender, clutch_rate with no clutch situations)
 // shrinks that sum -- share is computed against the INCLUDED components' own total, not a
-// fixed /100, so the label reflects each axis's real contribution to the total actually
-// shown, not an understated one (issue #146).
+// fixed /100, so it reflects each axis's real contribution to the total actually shown,
+// not an understated one (issue #146).
 function weightShares(components) {
   const totalWeight = Object.values(components).reduce((s, c) => s + (c.weight ?? 0), 0)
   const shares = {}
@@ -24,6 +28,17 @@ function weightShares(components) {
   return shares
 }
 
+// Rendered under the chart by VizPanel. The axes carry no printed unit, so a vertex halfway
+// out means nothing without this, and nothing else says the tooltip percentages are weights.
+function radarCaption(rosterScaled, hasWeights) {
+  const scale = rosterScaled
+    ? 'Axes run 0-100, each scaled across your roster rather than showing the raw stat.'
+    : 'Axes run 0-100 on the scored value of each metric, not the raw stat.'
+  return hasWeights
+    ? `${scale} Hover an axis for its weight in the score; that percentage is a weight, not your value.`
+    : scale
+}
+
 function radarCard(flat, title) {
   const keys = Object.keys(flat.components)
   const shares = weightShares(flat.components)
@@ -32,21 +47,29 @@ function radarCard(flat, title) {
   // and "100%" on another, and the polygon's shape reads as something it isn't (issue #287).
   // Scaling each axis against the player's own roster fixes the shape without inventing
   // quality thresholds the evaluation knowledge base does not define. Absent ranges (a roster
-  // under two, or an older response) fall back to the raw values.
+  // under two, or an older response) fall back to the raw values. Rounded because the
+  // tooltip prints the scaled value verbatim, and unrounded it lands on 55.00000000000001.
   const scale = (key, value) => {
     const range = flat.roster_ranges && flat.roster_ranges[key]
     if (!range || range.max === range.min) return clamp(value)
-    return clamp(((value - range.min) / (range.max - range.min)) * 100)
+    return round2(clamp(((value - range.min) / (range.max - range.min)) * 100))
   }
   const card = {
     kind: 'radar',
     title,
     titleIcon: operatorIconUrl(flat.operator),
     total: flat.total,
+    // The weight share stays off the label. Sitting beside the metric name it reads as the
+    // player's own value for that metric and contradicts the prose, so it is carried as a
+    // field and shown only in the tooltip, where the word "weight" travels with it.
     axes: keys.map((key) => ({
-      label: shares[key] != null ? `${prettyLabel(key)} · ${shares[key]}%` : prettyLabel(key),
+      label: prettyLabel(key),
       value: scale(key, flat.components[key].value),
+      ...(shares[key] != null ? { weightShare: shares[key] } : {}),
     })),
+    // Names the player's polygon for the legend; the reference polygon names itself below.
+    seriesLabel: String(flat.operator).toUpperCase(),
+    verdict: radarCaption(Boolean(flat.roster_ranges), keys.some((key) => shares[key] != null)),
     // low_sample already flowed through the score payload but was never rendered -- a
     // radar off a handful of rounds looked identical to one off hundreds (issue #141).
     ...(flat.low_sample ? { badge: { text: 'LOW SAMPLE', tone: 'warn' } } : {}),
