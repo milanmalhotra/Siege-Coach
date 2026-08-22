@@ -115,3 +115,14 @@ def test_all_values_null_is_false_for_a_genuinely_empty_result():
 
 def test_all_values_null_needs_every_row_null():
     assert not sql.all_values_null([{"a": None}, {"a": 3}])
+
+
+# --- generated column aliases must not turn a rate into a percentage (issue #301) ---
+
+def test_system_prompt_reserves_percent_aliases_for_proportions():
+    """The frontend formats by column-name convention, so a per-round rate aliased _pct is
+    rendered with a % sign: 0.82 kills per round reads as 82%."""
+    prompt = sql.SYSTEM_PROMPT
+    assert "_pct" in prompt
+    assert "proportion" in prompt
+    assert "_per_round" in prompt
