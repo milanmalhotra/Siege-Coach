@@ -263,6 +263,12 @@ Row fields vary by `stat_type` (they're normalized r6data responses — see
 field (`str | None`), resolved locally from the numeric `season_id` via the `seasons`
 table — no extra live-API call (issue #153).
 
+**`"operator_stats"` rows carry two win rates and two play counts** (issue #299):
+`round_win_percent` / `rounds_played` are round-scoped, `match_win_percent` /
+`matches_played` are match-scoped, and the two routinely disagree. Every consumer must name
+which one it is showing. `round_win_percent` was previously called `win_percent`, a name that
+let the narration and the panel present two different numbers as "win rate".
+
 **`"stats"` rows carry a `scope` field** (issue #154): `"current_season"` on rows from the
 `stats` fetcher (rank/MMR only exists here — an r6data limitation, not a choice), or
 `"career"` on supplemental rows from the `career_stats` fetcher (all-time/lifetime totals,

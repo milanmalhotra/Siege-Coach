@@ -1,6 +1,15 @@
 // src/vizFormat.js
+
+// Fields whose de-underscored name is not what a player would recognize. Only the two win
+// rates so far: an operator row carries both and they disagree, so each label has to name its
+// denominator in the same words the prose uses.
+const LABEL_OVERRIDES = {
+  round_win_percent: 'ROUND WIN RATE',
+  match_win_percent: 'MATCH WIN RATE',
+}
+
 export function prettyLabel(key) {
-  return key.replaceAll('_', ' ').toUpperCase()
+  return LABEL_OVERRIDES[key] ?? key.replaceAll('_', ' ').toUpperCase()
 }
 
 export function fmtNumber(n) {

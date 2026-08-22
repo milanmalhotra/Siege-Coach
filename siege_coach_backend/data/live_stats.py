@@ -113,7 +113,9 @@ def normalize_live_rows(stat_type: str, raw_json: dict) -> List[Dict]:
                 "operator": _clean(op.get("operator")),
                 "side": _clean(op.get("side")),
                 "kd": op.get("kd"),
-                "win_percent": op.get("winPercent"),
+                # Named for its denominator: the row also carries match_win_percent, the two
+                # disagree freely, and a bare "win_percent" reads as either to any consumer.
+                "round_win_percent": op.get("winPercent"),
                 "headshot_percent": op.get("headshotPercent"),
                 "kills": op.get("kills"),
                 "deaths": op.get("deaths"),

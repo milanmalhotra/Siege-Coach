@@ -233,20 +233,20 @@ describe('matchMetrics', () => {
       expect(matchMetrics(q)).toEqual(['kd'])
     }
   })
-  it('win phrasings pick win_percent only', () => {
+  it('win phrasings pick both win rates, never one unlabeled "win rate"', () => {
     for (const q of ['best win rate operator', 'winrate per op', 'which op wins most']) {
-      expect(matchMetrics(q)).toEqual(['win_percent'])
+      expect(matchMetrics(q)).toEqual(['round_win_percent', 'match_win_percent'])
     }
   })
-  it('both or neither picks both', () => {
-    expect(matchMetrics('kd and win rate per op')).toEqual(['kd', 'win_percent'])
-    expect(matchMetrics('who is my best operator?')).toEqual(['kd', 'win_percent'])
+  it('both or neither picks every metric', () => {
+    expect(matchMetrics('kd and win rate per op')).toEqual(['kd', 'round_win_percent', 'match_win_percent'])
+    expect(matchMetrics('who is my best operator?')).toEqual(['kd', 'round_win_percent', 'match_win_percent'])
   })
   it('"skill" phrasings do not falsely trigger kd (bounded kill regex)', () => {
     // 'skill' must not match the kill alternative; bare 'rank' must not match win either,
-    // so this stays ambiguous -> both metrics.
-    expect(matchMetrics('what about my skill rank')).toEqual(['kd', 'win_percent'])
-    expect(matchMetrics('how skilled am I with Ace')).toEqual(['kd', 'win_percent'])
+    // so this stays ambiguous -> every metric.
+    expect(matchMetrics('what about my skill rank')).toEqual(['kd', 'round_win_percent', 'match_win_percent'])
+    expect(matchMetrics('how skilled am I with Ace')).toEqual(['kd', 'round_win_percent', 'match_win_percent'])
   })
   it('"killed" still matches the bounded kill regex', () => {
     expect(matchMetrics('who killed me most')).toEqual(['kd'])
@@ -255,9 +255,9 @@ describe('matchMetrics', () => {
 
 describe('live:operator_stats', () => {
   const rows = [
-    { operator: 'Osa', side: 'Attacker', kd: 1.06, win_percent: 50.0, headshot_percent: 29.4, kills: 17, deaths: 16, matches_played: 24 },
-    { operator: 'Kaid', side: 'Defender', kd: 1.5, win_percent: 73.7, headshot_percent: 46.7, kills: 15, deaths: 10, matches_played: 19 },
-    { operator: 'Twitch', side: 'Attacker', kd: 0.62, win_percent: 56.3, headshot_percent: 0.0, kills: 8, deaths: 13, matches_played: 16 },
+    { operator: 'Osa', side: 'Attacker', kd: 1.06, round_win_percent: 50.0, match_win_percent: 44.1, headshot_percent: 29.4, kills: 17, deaths: 16, rounds_played: 31, matches_played: 24 },
+    { operator: 'Kaid', side: 'Defender', kd: 1.5, round_win_percent: 73.7, match_win_percent: 68.4, headshot_percent: 46.7, kills: 15, deaths: 10, rounds_played: 26, matches_played: 19 },
+    { operator: 'Twitch', side: 'Attacker', kd: 0.62, round_win_percent: 56.3, match_win_percent: 50.0, headshot_percent: 0.0, kills: 8, deaths: 13, rounds_played: 21, matches_played: 16 },
   ]
   const result = { source: 'live', rows, error: null, live_meta: { stat_type: 'operator_stats' } }
 
@@ -276,28 +276,48 @@ describe('live:operator_stats', () => {
     expect(table.columns[table.iconColumn]).toBe('OPERATOR')
     expect(table.icons[0]).toMatch(/osa\.svg/) // rows[0] in the fixture is Osa (table isn't sorted)
   })
-  it('formats win_percent/headshot_percent with % but leaves kd (not a percentage) alone (issue #145)', () => {
+  it('formats the percent columns with % but leaves kd (not a percentage) alone (issue #145)', () => {
     const cards = structuredCards('kd by operator?', result)
     const table = cards.find((c) => c.kind === 'table')
-    // columns: OPERATOR, SIDE, KD, WIN PERCENT, HEADSHOT PERCENT, MATCHES PLAYED
-    expect(table.rows[0]).toEqual(['Osa', 'Attacker', '1.06', '50%', '29.4%', '24'])
+    expect(table.columns).toEqual([
+      'OPERATOR', 'SIDE', 'KD', 'ROUND WIN RATE', 'MATCH WIN RATE',
+      'HEADSHOT PERCENT', 'ROUNDS PLAYED', 'MATCHES PLAYED',
+    ])
+    expect(table.rows[0]).toEqual(['Osa', 'Attacker', '1.06', '50%', '44.1%', '29.4%', '31', '24'])
   })
-  it('ambiguous question → both bars cards', () => {
+  it('table carries both win rates and both play counts so any quoted number is reconcilable (issue #299)', () => {
+    const cards = structuredCards('compare my Osa and my Kaid side by side', result)
+    const table = cards.find((c) => c.kind === 'table')
+    expect(table.columns).toContain('ROUND WIN RATE')
+    expect(table.columns).toContain('MATCH WIN RATE')
+    expect(table.columns).toContain('ROUNDS PLAYED')
+    expect(table.columns).toContain('MATCHES PLAYED')
+    expect(table.columns).not.toContain('WIN RATE')
+  })
+  it('ambiguous question → one bars card per metric, each naming its denominator', () => {
     const cards = structuredCards('best operator?', result)
-    expect(cards.filter((c) => c.kind === 'bars').map((c) => c.title)).toEqual(['K/D', 'WIN RATE'])
+    expect(cards.filter((c) => c.kind === 'bars').map((c) => c.title))
+      .toEqual(['K/D', 'ROUND WIN RATE', 'MATCH WIN RATE'])
+  })
+  it('bar values carry the same units as the table cell for the same number', () => {
+    const bars = structuredCards('best operator?', result).filter((c) => c.kind === 'bars')
+    expect(bars.find((c) => c.title === 'ROUND WIN RATE').rows[0].display).toBe('73.7%')
+    expect(bars.find((c) => c.title === 'MATCH WIN RATE').rows[0].display).toBe('68.4%')
+    expect(bars.find((c) => c.title === 'K/D').rows[0].display).toBe('1.5')
   })
   it('caps bars at top 10 by metric', () => {
     const many = Array.from({ length: 30 }, (_, i) => ({
-      operator: `Op${i}`, side: 'Attacker', kd: i / 10, win_percent: 50,
-      headshot_percent: 10, kills: i, deaths: 10, matches_played: 5,
+      operator: `Op${i}`, side: 'Attacker', kd: i / 10, round_win_percent: 50,
+      match_win_percent: 50, headshot_percent: 10, kills: i, deaths: 10,
+      rounds_played: 7, matches_played: 5,
     }))
     const cards = structuredCards('kd?', { ...result, rows: many })
     expect(cards.find((c) => c.kind === 'bars').rows).toHaveLength(10)
   })
   it('two-player comparison: qualifies bar labels and adds a player table column when operators overlap', () => {
     const comparisonRows = [
-      { operator: 'Kaid', side: 'Defender', kd: 1.5, win_percent: 73.7, headshot_percent: 46.7, kills: 15, deaths: 10, matches_played: 19, player: 'GreasyJam' },
-      { operator: 'Kaid', side: 'Defender', kd: 0.8, win_percent: 40.0, headshot_percent: 20.0, kills: 8, deaths: 10, matches_played: 12, player: 'Xquiset' },
+      { operator: 'Kaid', side: 'Defender', kd: 1.5, round_win_percent: 73.7, match_win_percent: 68.4, headshot_percent: 46.7, kills: 15, deaths: 10, rounds_played: 26, matches_played: 19, player: 'GreasyJam' },
+      { operator: 'Kaid', side: 'Defender', kd: 0.8, round_win_percent: 40.0, match_win_percent: 33.3, headshot_percent: 20.0, kills: 8, deaths: 10, rounds_played: 15, matches_played: 12, player: 'Xquiset' },
     ]
     const cards = structuredCards('kd by operator, GreasyJam vs Xquiset?', { ...result, rows: comparisonRows })
     const bars = cards.find((c) => c.kind === 'bars')
