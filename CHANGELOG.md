@@ -3,9 +3,9 @@
 ## v3.68 — Seven Fixes From a Tester That Could Only See the Screen
 
 **SQL eval 52/52. Live smoke 46/46. Narration eval 9/9. API eval 11/11, recovering a stale
-expectation that had held it at 10/11 for several versions. pytest 1247 passed, 1 skipped (+23).
+expectation that had held it at 10/11 for several versions. pytest 1250 passed, 1 skipped (+26).
 vitest 357/357 (+30). eslint clean. Retrieval and router evals not re-run: neither surface
-changed. Epic #297, issues #298, #299, #300, #301, #303, #304, #305, #306, #309, #310.**
+changed. Epic #297, issues #298, #299, #300, #301, #303, #304, #305, #306, #309, #310, #319.**
 
 Every finding here came from `player-review`, a new skill whose tester drives the running app as
 an avid Siege player with no access to the repo, the database, the network tab or the console. It
@@ -20,9 +20,24 @@ component's weight share, sitting beside the metric name where it read as the pl
 38/77 renormalizes to the 49% the tester saw. The replay panel called headshots-per-shot-hit
 "HS%", which every player reads as headshots per kill, making 25% on two kills arithmetically
 impossible; #300 makes it headshots per kill, and profiling 1103 rows first confirmed the stored
-`headshots` column counts headshot kills, never hits, so the metric is computable. The SQL agent multiplied a per-round rate by 100 and aliased it `_pct`, turning 0.82
+`headshots` column counts headshot kills, never hits, so the metric is computable. That profiling
+was right about what the column counts and wrong about whether it counts all of them, which #319
+then fixed. The SQL agent multiplied a per-round rate by 100 and aliased it `_pct`, turning 0.82
 kills per round into "82.07%". And no answer anywhere said which of the three data sources it
 came from, so eight-year-old population data read as current meta advice.
+
+**Putting HS% on screen exposed its numerator.** `headshots` was counted out of the `hits[]`
+telemetry, joined on shooter, victim and timestamp, and some kills have no matching hit record.
+Across the 443 player-rounds where the stored count was comparable to the kill feed it agreed 364
+times, was low 79 times and was never high: 254 headshot kills recorded against 343 the feed
+reports, a 26% undercount that #300 had just promoted into a displayed rate. #319 counts
+headshots off the same teamkill-filtered kill feed as `kills`, which both fixes the total and
+makes `headshots <= kills` true by construction rather than by observation. A further 84 rows
+read NULL because shot telemetry was missing for them; headshot kills are knowable without it, so
+those become real counts too. Re-deriving the stored matches moves 163 rows and raises the stored
+total from 254 to 382. `headshot_pct` keeps its old definition, headshots per shot hit, and now
+mixes a kill-feed numerator with a telemetry denominator, so it can exceed 100 on a handful of
+rows. It has had no read consumers since #300 and is tracked in #320.
 
 **Two fixes are real wrongness.** Clutch detection was the last call site reading `teams[].won`,
 which the same file rejects twice as unreliable; 20 of 148 rounds report `won: true` for both

@@ -436,18 +436,26 @@ def derive_local_round_stats(round_json: dict, prev_scores: Tuple = (0, 0)) -> L
     "shots_hit", "shot_accuracy_pct", "kills", "deaths", "headshots", "headshot_pct",
     "primary_weapon", "secondary_weapon", "is_clutch"}.
 
-    Kills/deaths come from matchFeedback Kill events (r6-rec-parser's 100%-eval-parity kill
-    feed, independently decoded and validated against r6-dissect) -- NEVER from hits[]/shots[],
-    whose "shooter" field can be None (r6-rec-parser issue #4, no kill anchor that match) or,
-    rarely, wrong in a cross-firefight edge case (issue #6). Neither issue touches
-    matchFeedback.
+    Kills/deaths/headshots come from matchFeedback Kill events (r6-rec-parser's
+    100%-eval-parity kill feed, independently decoded and validated against r6-dissect) --
+    NEVER from hits[]/shots[], whose "shooter" field can be None (r6-rec-parser issue #4, no
+    kill anchor that match) or, rarely, wrong in a cross-firefight edge case (issue #6).
+    Neither issue touches matchFeedback.
 
-    shots_fired/shots_hit/headshots come from shots[]/hits[] by shooter username, with the same
-    telemetry-missing-vs-genuinely-zero guard as derive_operator_round_stats: a player with
-    >=1 kill (from matchFeedback) but zero shots ever attributed to them by name gets an
-    unknown accuracy family (None), not a false zero. Here that's r6-rec-parser's
-    no_kill_anchor case surfacing, not literally-missing data -- same NULL convention either
-    way, so no consumer-visible difference.
+    headshots counts the SAME teamkill-filtered kill list as kills, so headshots <= kills
+    always holds -- the bound that makes headshots/kills safe to display as HS%.
+
+    shots_fired/shots_hit come from shots[]/hits[] by shooter username, with a
+    telemetry-missing-vs-genuinely-zero guard: a player with >=1 kill (from matchFeedback)
+    but zero shots ever attributed to them by name gets an unknown accuracy family (None),
+    not a false zero. Here that's r6-rec-parser's no_kill_anchor case surfacing, not
+    literally-missing data -- same NULL convention either way, so no consumer-visible
+    difference. headshots is outside that guard: it reads the kill feed, which is present
+    whenever kills is.
+
+    headshot_pct stays headshots per shot HIT, so its kill-feed numerator and its hits[]
+    denominator come from different sources and it can exceed 100. It has no read consumers
+    and is not the scoreboard's HS%, which is headshots/kills.
 
     primary_weapon/secondary_weapon come straight from loadouts[] as-is (no name
     normalization -- see the design spec's weapon-name casing caveat).
@@ -461,10 +469,13 @@ def derive_local_round_stats(round_json: dict, prev_scores: Tuple = (0, 0)) -> L
     # death -- the victim did die -- so deaths_by_name and _derive_local_clutches' aliveness
     # tracking both stay over the unfiltered kill list.
     is_teamkill = _same_team_predicate(round_json)
-    kills_by_name = Counter(
-        u["username"] for u in kills
+    credited_kills = [
+        u for u in kills
         if u.get("username") and not is_teamkill(u.get("username"), u.get("target"))
-    )
+    ]
+    kills_by_name = Counter(u["username"] for u in credited_kills)
+    # Counted off the same list as kills, which is what keeps headshots <= kills.
+    headshots = Counter(u["username"] for u in credited_kills if u.get("headshot"))
     deaths_by_name = Counter(u["target"] for u in kills if u.get("target"))
 
     shots_fired = Counter(s["shooter"] for s in round_json["shots"] if s["shooter"])
@@ -472,11 +483,6 @@ def derive_local_round_stats(round_json: dict, prev_scores: Tuple = (0, 0)) -> L
         (h["shooter"], h["victim"], h["timeSecs"]) for h in round_json["hits"] if h["shooter"]
     }
     shots_hit = Counter(shooter for shooter, _, _ in distinct_hits)
-    headshot_by_hit = {
-        (h["shooter"], h["victim"], h["timeSecs"]): h["headshot"]
-        for h in round_json["hits"] if h["shooter"]
-    }
-    headshots = Counter(shooter for (shooter, _, _), is_hs in headshot_by_hit.items() if is_hs)
 
     loadout_by_name = {lo["username"]: lo for lo in round_json["loadouts"]}
     teams = round_json["teams"]
@@ -502,7 +508,7 @@ def derive_local_round_stats(round_json: dict, prev_scores: Tuple = (0, 0)) -> L
                                    else round(hit / fired * 100, 2)),
             "kills": kills_n,
             "deaths": deaths_by_name.get(name, 0),
-            "headshots": None if telemetry_missing else hs,
+            "headshots": hs,
             "headshot_pct": (None if telemetry_missing or hit == 0
                               else round(hs / hit * 100, 2)),
             "primary_weapon": loadout.get("primaryWeapon"),

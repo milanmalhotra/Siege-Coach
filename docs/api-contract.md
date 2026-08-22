@@ -414,10 +414,16 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
                                           // null when unresolvable. Tones the round tab strip.
         "attack": [ { "username": "GreasyJam", "operator": "Ace",
                       "kills": 2, "deaths": 1, "shots_fired": 74, "shots_hit": 21,
-                      "shot_accuracy_pct": 28.4, "headshots": 1,
+                      "shot_accuracy_pct": 28.4,
+                      "headshots": 1,      // headshot KILLS, off the same kill feed as `kills`,
+                                          // so never greater than `kills`. Null only on legacy
+                                          // rows derived before that source change.
                       "headshot_pct": 4.76,  // headshots per shot HIT, not per kill; null when
-                                          // shots_hit is 0. The scoreboard's HS% column is
-                                          // headshots/kills instead, computed client-side.
+                                          // shots_hit is 0. Numerator and denominator come from
+                                          // different sources (kill feed vs hits telemetry), so
+                                          // this can exceed 100 and has no read consumers. The
+                                          // scoreboard's HS% column is headshots/kills instead,
+                                          // computed client-side.
                       "primary_weapon": "R4-C", "secondary_weapon": "M45 MEUSOC",
                       "is_clutch": false,  // sole survivor who then survived AND won; the
                                           // round winner comes from the same cumulative

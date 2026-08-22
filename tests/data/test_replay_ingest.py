@@ -345,6 +345,37 @@ def test_derive_local_round_stats_shots_and_accuracy():
     assert alice["headshot_pct"] == 100.0
 
 
+def test_derive_local_round_stats_counts_headshot_kill_with_no_matching_hit():
+    # The kill feed flags the headshot; hits[] has no record of that shot landing. Counting
+    # headshots out of hits[] loses the kill entirely.
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "matchFeedback": [_kill_event("alice", "bob", 140.0, headshot=True)],
+        "hits": [_hit("alice", "bob", 155.0)],
+        "shots": [_shot("alice", 155.0), _shot("alice", 140.0)],
+    }
+    rows = replay_ingest.derive_local_round_stats(round_json)
+    alice = {r["username"]: r for r in rows}["alice"]
+    assert alice["kills"] == 1
+    assert alice["headshots"] == 1
+
+
+def test_derive_local_round_stats_headshots_never_exceed_kills():
+    # A teamkill earns no kill credit, so it must earn no headshot credit either, or
+    # headshots/kills reads over 100%.
+    round_json = {
+        **LOCAL_ROUND_TEAMKILL,
+        "matchFeedback": [
+            _kill_event("alice", "carol", 150.0, headshot=True),
+            _kill_event("alice", "bob", 140.0, headshot=True),
+        ],
+    }
+    rows = replay_ingest.derive_local_round_stats(round_json)
+    alice = {r["username"]: r for r in rows}["alice"]
+    assert alice["kills"] == 1
+    assert alice["headshots"] == 1
+
+
 def test_derive_local_round_stats_telemetry_missing_guard():
     # bob's killer (alice) has real shots/hits, but bob himself never fires -- this is the
     # ordinary "genuinely fired nothing" case, not telemetry-missing. To test the guard we
@@ -362,8 +393,23 @@ def test_derive_local_round_stats_telemetry_missing_guard():
     assert bob["shots_fired"] is None
     assert bob["shots_hit"] is None
     assert bob["shot_accuracy_pct"] is None
-    assert bob["headshots"] is None
+    # headshots comes off the same kill feed as kills, so missing shot telemetry cannot
+    # make it unknowable: bob's one kill was not a headshot.
+    assert bob["headshots"] == 0
     assert bob["headshot_pct"] is None
+
+
+def test_derive_local_round_stats_counts_headshots_with_no_shot_telemetry():
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "matchFeedback": [_kill_event("bob", "alice", 140.0, headshot=True)],
+        "shots": [_shot(None, 140.0)],
+        "hits": [],
+    }
+    rows = replay_ingest.derive_local_round_stats(round_json)
+    bob = {r["username"]: r for r in rows}["bob"]
+    assert bob["shots_hit"] is None
+    assert bob["headshots"] == 1
 
 
 def test_derive_local_round_stats_zero_shots_without_kills_stays_zero():

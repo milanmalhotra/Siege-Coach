@@ -303,12 +303,15 @@ CREATE TABLE IF NOT EXISTS replay_operator_round_stats (
 CREATE INDEX IF NOT EXISTS idx_rors_match_id ON replay_operator_round_stats(match_id);
 CREATE INDEX IF NOT EXISTS idx_rors_username ON replay_operator_round_stats(username);
 
--- Match-detail replay derivation: headshots/headshot_pct follow the same precompute-and-store
--- convention as the existing shot_accuracy_pct (NULL when shots_hit is 0, not 0 -- "landed zero
--- shots" is not the same as "landed shots, none to the head"). primary_weapon/secondary_weapon
--- are plain nullable TEXT (no undefined-denominator case, but also nothing to default to when
--- a round's loadout data is missing). is_clutch has no undefined-denominator case either, so it
--- gets a hard default (FALSE) rather than NULL.
+-- Match-detail replay derivation: headshots counts headshot KILLS off the same kill feed as
+-- `kills`, so it is never greater than `kills`. headshot_pct follows the same
+-- precompute-and-store convention as the existing shot_accuracy_pct (NULL when shots_hit is 0,
+-- not 0 -- "landed zero shots" is not the same as "landed shots, none to the head"), but its
+-- numerator is that kill-feed count against a shots_hit denominator from hits telemetry, so it
+-- can exceed 100, and nothing reads it. primary_weapon/secondary_weapon are plain nullable TEXT
+-- (no undefined-denominator case, but also nothing to default to when a round's loadout data is
+-- missing). is_clutch has no undefined-denominator case either, so it gets a hard default
+-- (FALSE) rather than NULL.
 ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS headshots INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS headshot_pct NUMERIC(5,2);
 ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS primary_weapon TEXT;
@@ -344,6 +347,8 @@ ALTER TABLE replay_matches ADD COLUMN IF NOT EXISTS parser_version TEXT;
 -- (a player with a recorded kill but zero shots rows). For those rows the whole accuracy
 -- family is NULL ("telemetry missing"), distinct from 0 ("genuinely fired nothing").
 -- ALTER COLUMN ... DROP NOT NULL is idempotent, matching this file's re-runnable convention.
+-- headshots stays nullable only for rows derived before it moved to the kill feed; the
+-- derivation no longer emits NULL for it, since the kill feed is present whenever kills is.
 ALTER TABLE replay_operator_round_stats ALTER COLUMN shots_fired DROP NOT NULL;
 ALTER TABLE replay_operator_round_stats ALTER COLUMN shots_hit DROP NOT NULL;
 ALTER TABLE replay_operator_round_stats ALTER COLUMN headshots DROP NOT NULL;
