@@ -9,6 +9,7 @@ import MatchReplayLaunch from './charts/MatchReplayLaunch.jsx'
 import EmptyCard from './charts/EmptyCard.jsx'
 import ComparePanel from './charts/ComparePanel.jsx'
 import MatchReplayView from './MatchReplayView.jsx'
+import SourceBadge from './SourceBadge.jsx'
 
 export const RENDERERS = {
   radar: EChart,
@@ -52,6 +53,7 @@ export default function VizPanel({ spec, onAsk }) {
   return (
     <>
       <p className="rajdhani viz-header">{spec.title}</p>
+      <SourceBadge source={spec.source} />
       <div className="viz-grid">
         {spec.cards.map((card, i) => {
           const Renderer = RENDERERS[card.kind]

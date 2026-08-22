@@ -187,6 +187,15 @@ How the frontend consumes any variant (`chatLogic.js` → the chat bubble,
   branch's own text for the narration/visuals-pointer/no-data branch AND the `scores`
   branch (issue #114); `error` and `match_detail` results never carry a `warning` —
   data is never silently dropped in favor of a bare warning message.
+- **Source badge** (`describeSource()`, `dataSource.js`): `source` is also rendered as a
+  one-line provenance caption under the chat bubble and under the viz panel's header, so a
+  player can tell which of the three populations an answer came from (issue #298). The
+  mapping is frontend-only, with no field added to the payload. `sql` → "Season 5 ranked,
+  2017"; `live` (including the `scores` variant) → "Live account stats"; the three
+  `replay_*` sources → "Your local replays". `out_of_scope`, `proxy`, a result carrying an
+  `error`, and a payload with no `source` at all get no badge, since none of them has a
+  population to name. Any other `source` value falls back to an explicit "Source unknown"
+  rather than an empty badge, so a new backend source ships visibly rather than silently.
 - **Viz panel** (`answerToVizSpec()`): errored and out-of-scope results produce nothing;
   `scores` → radar card(s); otherwise a descriptor keyed by
   `live:{live_meta.stat_type}` or by `source`; any rows-shaped result with no

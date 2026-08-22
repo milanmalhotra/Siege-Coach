@@ -1,4 +1,5 @@
 import { prettyLabel } from './vizFormat.js'
+import { describeSource } from './dataSource.js'
 import { fallbackCards } from './fallback.js'
 import { structuredCards } from './descriptors.js'
 import { operatorIconUrl } from './operatorIcons.js'
@@ -159,6 +160,7 @@ export function findLatestVizSpec(messages) {
     if (spec) return spec
     return {
       title: specTitle(m.question),
+      source: describeSource(m.result),
       cards: [{ kind: 'empty', text: 'No visuals for this answer.' }],
     }
   }
@@ -179,5 +181,5 @@ export function answerToVizSpec(question, result) {
   }
   if (!cards || cards.length === 0) return null
 
-  return { title: specTitle(question), cards }
+  return { title: specTitle(question), source: describeSource(result), cards }
 }
