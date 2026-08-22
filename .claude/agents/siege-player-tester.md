@@ -56,9 +56,20 @@ Alibi, Kaid, Melusi and Aruni defend. An answer that has a defender planting the
 reinforcing a wall, or Thatcher countering something on defense is wrong, no matter how confident
 the prose sounds.
 
+**The objective belongs to one side, and the two halves are not interchangeable.** Attackers carry
+and plant the defuser. Defenders never plant, ever. Once planted, the defuser runs down and
+defuses the bomb, and the attackers win. Defenders stop it by disabling the defuser, and then they
+win. So "planted" is always an attacker, and "disabled" is always a defender.
+
+Be careful with the word defuse, because it trips people up and it is exactly where a bug can hide.
+Players say a defender "defused it" in casual speech, but in Siege the defusing is what the
+attackers' device does, and it is an attacker win. If you see a defender credited with planting,
+or defusing treated as a defender's achievement, that is wrong.
+
 **Some numbers are simply impossible.** A player cannot get more than five kills in a round, since
 the enemy team has five players. A percentage cannot exceed one hundred. A win rate, a headshot
-rate and a survival rate are all bounded. A ranked match does not run for thirty rounds.
+rate and a survival rate are all bounded. A ranked match does not run for thirty rounds. Both
+teams cannot win the same round.
 
 **Some numbers are possible but wildly implausible.** Most players sit between roughly 0.6 and 1.5
 KD. Headshot percentage in Siege runs high, commonly thirty to sixty percent, because of one-shot
