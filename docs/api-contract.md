@@ -397,7 +397,10 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
                       "kills": 2, "deaths": 1, "shots_fired": 74, "shots_hit": 21,
                       "shot_accuracy_pct": 28.4, "headshots": 1, "headshot_pct": 50.0,
                       "primary_weapon": "R4-C", "secondary_weapon": "M45 MEUSOC",
-                      "is_clutch": false,
+                      "is_clutch": false,  // sole survivor who then survived AND won; the
+                                          // round winner comes from the same cumulative
+                                          // teams[].score deltas as round_won (issue #306),
+                                          // so an unresolvable round is never a clutch
                       "rank_points_at_match": 3100 },  // null if unresolved (most rows today)
                     ],   // no "side" key -- the grouping is the side
         "defense": [ /* same shape; empty on solo/local recordings */ ],

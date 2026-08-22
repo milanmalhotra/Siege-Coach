@@ -454,10 +454,11 @@ def test_derive_local_round_stats_clutch_skips_kill_with_victim_not_in_players()
 
 
 def test_derive_local_round_stats_no_winner_round_ingests_with_no_clutches():
-    # Issue #116: a truncated/corrupt .rec or abandoned match can produce a round where NO
-    # team has won=True. That must be a handled case (a clutch requires the survivor's team
-    # to have won, so no winner simply means nobody clutched) -- not a StopIteration that
-    # fails the whole match and poisons its folder into a parse-and-fail loop.
+    # Issue #116: a truncated/corrupt .rec or abandoned match can produce a round whose
+    # winner is unresolvable -- here neither cumulative score moved off the 0-0 baseline.
+    # That must be a handled case (a clutch requires the survivor's team to have won, so no
+    # winner simply means nobody clutched) -- not a crash that fails the whole match and
+    # poisons its folder into a parse-and-fail loop.
     no_winner = {
         **LOCAL_CLUTCH_ROUND,
         "teams": [
@@ -471,6 +472,81 @@ def test_derive_local_round_stats_no_winner_round_ingests_with_no_clutches():
     # alice is still the sole survivor while enemies live, but with no winning team she
     # cannot have clutched.
     assert by_username["alice"]["is_clutch"] is False
+
+
+# --- issue #306: clutch detection must not read teams[].won ----------------------------------
+
+def _double_winner_round(your_score, enemy_score):
+    # 20 of 148 live rounds report won=true for BOTH teams (r6-rec-parser issue #24 stamps the
+    # DefusedBomb condition onto Defense as well). teams[].score stays coherent, so it decides.
+    return {
+        **LOCAL_CLUTCH_ROUND,
+        "teams": [
+            {"name": "YOUR TEAM", "startingScore": 0, "score": your_score, "won": True,
+             "role": "Attack"},
+            {"name": "ENEMY TEAM", "startingScore": 0, "score": enemy_score, "won": True,
+             "role": "Defense"},
+        ],
+    }
+
+
+def test_derive_local_round_stats_clutch_ignores_won_when_both_teams_claim_the_round():
+    # alice is the sole survivor with an enemy alive, but the score says her team (index 0)
+    # did not take the round, so it is not a clutch. Reading teams[].won resolves the winner
+    # to whichever team is listed first, which would call this True.
+    rows = replay_ingest.derive_local_round_stats(_double_winner_round(0, 1))
+    assert {r["username"]: r for r in rows}["alice"]["is_clutch"] is False
+
+
+def test_derive_local_round_stats_clutch_true_when_the_score_says_the_survivor_won():
+    rows = replay_ingest.derive_local_round_stats(_double_winner_round(1, 0))
+    assert {r["username"]: r for r in rows}["alice"]["is_clutch"] is True
+
+
+def test_derive_local_round_stats_clutch_resolves_the_winner_against_the_previous_round():
+    # teams[].score is cumulative, so a mid-match round only names a winner relative to the
+    # round before it: 2-3 is a win for team 0 after 1-3, and a loss after 2-2.
+    mid_match = {
+        **LOCAL_CLUTCH_ROUND,
+        "teams": [
+            {"name": "YOUR TEAM", "startingScore": 0, "score": 2, "won": True, "role": "Attack"},
+            {"name": "ENEMY TEAM", "startingScore": 0, "score": 3, "won": True, "role": "Defense"},
+        ],
+    }
+    won = replay_ingest.derive_local_round_stats(mid_match, prev_scores=(1, 3))
+    assert {r["username"]: r for r in won}["alice"]["is_clutch"] is True
+
+    lost = replay_ingest.derive_local_round_stats(mid_match, prev_scores=(2, 2))
+    assert {r["username"]: r for r in lost}["alice"]["is_clutch"] is False
+
+
+def test_insert_derived_rows_local_carries_cumulative_scores_between_rounds():
+    # The per-round derive is pure, so the cumulative baseline has to come from the caller.
+    # Round 1 is 1-1 after a 1-0 round 0: the enemy took it and alice did not clutch.
+    class _StubCursor:
+        def __init__(self):
+            self.clutches = []
+
+        def execute(self, sql, params):
+            if "replay_operator_round_stats" in sql and params[2] == "alice":
+                self.clutches.append((params[1], params[-1]))
+
+    def _round(your_score, enemy_score):
+        return {
+            **LOCAL_CLUTCH_ROUND,
+            "teams": [
+                {"name": "YOUR TEAM", "startingScore": 0, "score": your_score, "won": True,
+                 "role": "Attack"},
+                {"name": "ENEMY TEAM", "startingScore": 0, "score": enemy_score, "won": True,
+                 "role": "Defense"},
+            ],
+        }
+
+    cur = _StubCursor()
+    replay_ingest._insert_derived_rows_local(
+        cur, "m", {"rounds": [_round(1, 0), _round(1, 1)]}
+    )
+    assert cur.clutches == [(0, True), (1, False)]
 
 
 # --- derive_local_engagements (issue #66) ------------------------------------------------
