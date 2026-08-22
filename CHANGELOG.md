@@ -1,5 +1,65 @@
 # Changelog
 
+## v3.67 — A Sixth Eval Suite, and the Scope Boundary It Was Built to Measure
+
+**SQL eval 52/52, recovering the point #289 cost. Router eval 65/65, a new sixth suite. Live
+smoke 46/46. Narration eval 8/8. Retrieval eval 13/13. pytest 1224 passed, 1 skipped (+15).
+vitest 327/327. Issues #289 and #294.**
+
+`classify_intent()` decides every question's fate and nothing measured it directly. The SQL
+suite caught a misrouted historical question only because the SQL never ran, live smoke caught
+live_player routing as a side effect of calling the real `answer()`, and `out_of_scope` had two
+cases, both trivially off-topic, so the scope boundary went untested in either direction. That
+is the gap #289 fell through: the classifier prompt grew by 30 lines of live_player routing
+detail, an answerable historical question started being refused, and the only signal was the SQL
+eval slipping from 52/52 to 51/52 with no case or data change to explain it. It took a bug bash
+to notice and a bisect to attribute.
+
+**The suite.** `eval/router_cases.json` and `eval/run_router_eval.py` call `classify_intent()`
+directly, before any SQL generation or live API call. 65 cases: 23 historical, 34 live_player, 8
+out_of_scope. Each case pins a subset of the returned dict rather than the whole of it,
+following the retrieval eval's must-include convention. Every case pins `intent`, live_player
+cases also pin `stat_type`, and a case written to exercise one filter pins that field alone. So
+a case fails on what it was written to test rather than on an unrelated null, and adding a field
+to the classifier does not invalidate the file. The score also breaks out by expected intent,
+because an aggregate hides the group that matters most: `out_of_scope` is the smallest and the
+only one whose errors refuse real data.
+
+Ground truth was not read off current behavior, which would have recorded #289 as correct. The
+integrity tests derive the set of pinnable fields from `classify_intent()`'s own fallback path,
+so the case file cannot drift from the code without failing loudly.
+
+**The bug was not what the issue said it was.** #289 concluded that "the added bulk alone
+appears to have shifted the boundary." Ablation refutes that. Removing the largest block added
+since the last good commit, the `evaluation_polarity` rule at 693 chars, leaves the bug in
+place, while removing either of the two smallest, the `map` rule at 458 and the `accuracy_trend`
+bullet at 349, clears it. If size were the mechanism that ordering would be impossible. The
+vocabulary theory was wrong too: the same construction failed with *killed*, *dying* and
+*downed*, so the word "eliminated" was never the trigger.
+
+What actually happened is that `historical` was defined only negatively, as "otherwise" and
+"any question that doesn't name or refer to a specific live player". A question whose subject is
+generic, "the player", had no positive anchor to land on and fell through to refusal. Prefixing
+the question with "In the dataset" fixed it unaided, which is the direct evidence.
+
+**The fix is four lines.** `out_of_scope` is now scoped to the question's *subject*, and states
+that a question about Siege rounds, matches, operators, weapons, maps, seasons or ranks is never
+out of scope even when vaguely worded. That scores 12/12 across repeats on the four failing
+phrasings where the unmodified prompt scores 2/12, with all 8 refusal cases and all 34 live
+cases unchanged. A positive anchor on the `historical` rule scores identically, so only one of
+the two is applied. Deleting the `map` rule would also have "fixed" it, incidentally, by nudging
+a marginal decision while removing something the live path needs.
+
+**What the instrument caught that the bug report did not.** #289 filed one phrasing. Three more
+fail the same way, and the suite now pins them. The classifier is also not fully deterministic
+here: the *downed* phrasing scored 2/3 historical on the unmodified prompt across repeats, which
+is worth knowing before reading any single router-eval run as gospel.
+
+**Still open from the two bug bashes:** #280, #281, #284, #286, #288, #291, #293. #289's caution
+about the classifier prompt being at a size where additions cost accuracy is now measurable
+rather than a hunch, so a new classifier field should be landed with a router-eval run on either
+side of it.
+
 ## v3.66 — Bug Bash Remediation: 22 Issues From Two Same-Day Bashes
 **pytest 1209 passed, 1 skipped (+140). vitest 327/327 (+16). Live smoke 46/46. Narration eval
 8/8 (twice back-to-back). Retrieval eval 13/13. SQL eval 51/52 — the one failure, `dead_ratio`,

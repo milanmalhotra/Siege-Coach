@@ -192,13 +192,16 @@ no code with the backend beyond conventions.
 - **`db/`** — `schema.sql` (idempotent, re-runnable in full — the project's "migration
   framework", see ADR-0008) and `load.py` (CSV → Postgres loader for the encyclopedia +
   ranked dump).
-- **`eval/`** — five scored suites: `cases.json`/`run_eval.py` (historical),
+- **`eval/`** — six scored suites: `cases.json`/`run_eval.py` (historical),
   `live_cases.json`/`run_live_smoke.py` (live, frozen fixtures + `--live` canaries),
   `narration_cases.json`/`run_narration_eval.py` (narration prose, real `ask_model` calls
   against frozen inline rows -- no DB, no fixtures dir), and `retrieval_cases.json`/
   `run_retrieval_eval.py` (schema-chunk retrieval quality, real Voyage embed calls against
   `schema_embeddings` -- pins question -> must-include `chunk_id`(s), checked before the
-  SQL-generation step runs at all; issue #17) all run per-version; `api_cases.json`/
+  SQL-generation step runs at all; issue #17), and `router_cases.json`/`run_router_eval.py`
+  (intent classification, real `classify_intent()` calls -- pins question -> expected `intent`
+  and, on live cases, `stat_type`, as a subset of the returned dict rather than the whole of it;
+  issue #294) all run per-version; `api_cases.json`/
   `run_api_eval.py` (FastAPI endpoints, fully mocked) is on-demand, run when `server.py` or
   its cases change (issue #159). Plus fixture capture tooling. Per-version scores are
   recorded in CHANGELOG.md.
