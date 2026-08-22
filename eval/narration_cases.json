@@ -349,7 +349,8 @@
     "context_note": "Note: each operator row carries TWO different win rates and TWO different play counts. round_win_percent is the share of ROUNDS won and rounds_played counts rounds; match_win_percent is the share of MATCHES won and matches_played counts matches. They measure different things and often disagree. Whenever you state one, say which it is (\"round win rate\", \"match win rate\", \"rounds played\", \"matches played\"). Never write just \"win rate\" or \"games\", and never compare one operator's round win rate against another operator's match win rate.",
     "must_mention": [
       "Ash",
-      "match"
-    ]
+      "Jager"
+    ],
+    "notes": "Checks a two-operator comparison narrates both operators and survives the #121 number guard while carrying two win rates that disagree. It does NOT assert which rate the model quotes: the earlier ['Ash', 'match'] pinned the model's choice rather than the app's behavior and failed about one run in three. That a stated rate carries its qualifier is pinned deterministically by the #299 unit tests on the row keys and the context note, which is where an invariant belongs."
   }
 ]
