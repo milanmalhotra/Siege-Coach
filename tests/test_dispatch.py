@@ -1,6 +1,8 @@
+import logging
 from unittest.mock import patch
 
 import siege_coach_backend.dispatch as dispatch
+from siege_coach_backend.agents import sql as sql_agent
 
 
 def test_resolve_followup_returns_question_unchanged_when_history_empty():
@@ -134,7 +136,7 @@ def test_default_username_does_not_touch_historical_intent(monkeypatch):
     monkeypatch.setattr(dispatch, "classify_intent", lambda q: {
         "intent": "historical", "usernames": [], "platform": None, "stat_type": None})
     monkeypatch.setattr(dispatch, "get_schema_context", lambda q: "schema")
-    monkeypatch.setattr(dispatch, "ask_model", lambda *a, **k: "SELECT 1")
+    monkeypatch.setattr(dispatch, "ask_model", lambda *a, **k: "SELECT 1 FROM maps")
     monkeypatch.setattr(dispatch, "run_query", lambda sql: [{"one": 1}])
 
     result = dispatch.answer("which map has the most rounds?", narrate=False,
@@ -197,7 +199,7 @@ def _sql_classification():
 def test_answer_retries_when_the_aggregate_comes_back_all_null(monkeypatch):
     monkeypatch.setattr(dispatch, "classify_intent", lambda q: _sql_classification())
     monkeypatch.setattr(dispatch, "get_schema_context", lambda q: "SCHEMA")
-    monkeypatch.setattr(dispatch, "ask_model", lambda *a, **k: "SELECT 1;")
+    monkeypatch.setattr(dispatch, "ask_model", lambda *a, **k: "SELECT 1 FROM maps;")
     results = [[{"win_rate_pct": None}], [{"win_rate_pct": 51.2}]]
     monkeypatch.setattr(dispatch, "run_query", lambda sql: results.pop(0))
     monkeypatch.setattr(dispatch, "_attach_narration", lambda q, r: r)
@@ -212,7 +214,7 @@ def test_answer_retries_when_the_aggregate_comes_back_all_null(monkeypatch):
 def test_answer_reports_a_persistent_all_null_result_as_no_match(monkeypatch):
     monkeypatch.setattr(dispatch, "classify_intent", lambda q: _sql_classification())
     monkeypatch.setattr(dispatch, "get_schema_context", lambda q: "SCHEMA")
-    monkeypatch.setattr(dispatch, "ask_model", lambda *a, **k: "SELECT 1;")
+    monkeypatch.setattr(dispatch, "ask_model", lambda *a, **k: "SELECT 1 FROM maps;")
     monkeypatch.setattr(dispatch, "run_query", lambda sql: [{"a": None, "b": None}])
     monkeypatch.setattr(dispatch, "_attach_narration", lambda q, r: r)
 
@@ -227,7 +229,7 @@ def test_answer_reports_a_persistent_all_null_result_as_no_match(monkeypatch):
 def test_answer_still_returns_a_row_that_has_any_real_value(monkeypatch):
     monkeypatch.setattr(dispatch, "classify_intent", lambda q: _sql_classification())
     monkeypatch.setattr(dispatch, "get_schema_context", lambda q: "SCHEMA")
-    monkeypatch.setattr(dispatch, "ask_model", lambda *a, **k: "SELECT 1;")
+    monkeypatch.setattr(dispatch, "ask_model", lambda *a, **k: "SELECT 1 FROM maps;")
     monkeypatch.setattr(dispatch, "run_query", lambda sql: [{"map": "Kafe", "pct": None}])
     monkeypatch.setattr(dispatch, "_attach_narration", lambda q, r: r)
 
@@ -235,6 +237,68 @@ def test_answer_still_returns_a_row_that_has_any_real_value(monkeypatch):
 
     assert result["error"] is None
     assert result["retries"] == 0
+
+
+# --- a fabricated constant SELECT is a refusal, not data (issue #312) ---
+
+def test_answer_refuses_a_constant_select_instead_of_returning_it_as_a_row(monkeypatch):
+    monkeypatch.setattr(dispatch, "classify_intent", lambda q: _sql_classification())
+    monkeypatch.setattr(dispatch, "get_schema_context", lambda q: "SCHEMA")
+    monkeypatch.setattr(
+        dispatch, "ask_model",
+        lambda *a, **k: "SELECT 'No headshot data available in the schema' AS note;")
+
+    def run_query_must_not_run(sql):
+        raise AssertionError("a query with nothing to read must never reach the database")
+    monkeypatch.setattr(dispatch, "run_query", run_query_must_not_run)
+
+    result = dispatch.answer("which weapon has the highest headshot percentage?", narrate=False)
+
+    assert result["rows"] == []
+    assert result["error"] == dispatch.NOT_IN_DATASET_ANSWER
+    assert result["source"] == "sql"
+    assert result["retries"] == 0
+
+
+def test_answer_does_not_retry_a_constant_select(monkeypatch):
+    """The schema will not have grown a column between attempts, so a second generation only
+    costs an LLM call."""
+    monkeypatch.setattr(dispatch, "classify_intent", lambda q: _sql_classification())
+    monkeypatch.setattr(dispatch, "get_schema_context", lambda q: "SCHEMA")
+    calls = {"n": 0}
+
+    def counted(*a, **k):
+        calls["n"] += 1
+        return "SELECT 'not tracked' AS note;"
+    monkeypatch.setattr(dispatch, "ask_model", counted)
+    monkeypatch.setattr(dispatch, "run_query", lambda sql: [{"note": "not tracked"}])
+
+    dispatch.answer("which weapon has the highest headshot percentage?", narrate=False)
+
+    assert calls["n"] == 1
+
+
+def test_answer_counts_a_prose_response_in_its_summary_line(monkeypatch, caplog):
+    """A model that answers in prose must not read as a transient database failure."""
+    monkeypatch.setattr(dispatch, "classify_intent", lambda q: _sql_classification())
+    monkeypatch.setattr(dispatch, "get_schema_context", lambda q: "SCHEMA")
+    replies = ["There is no headshot column in the schema.", "SELECT 1 FROM maps;"]
+    monkeypatch.setattr(dispatch, "ask_model", lambda *a, **k: replies.pop(0))
+
+    def run_query_with_the_real_guardrail(sql):
+        sql_agent.validate_generated_sql(sql)
+        return [{"one": 1}]
+    monkeypatch.setattr(dispatch, "run_query", run_query_with_the_real_guardrail)
+
+    with caplog.at_level(logging.INFO):
+        result = dispatch.answer("which weapon has the highest headshot percentage?",
+                                 narrate=False)
+
+    assert result["error"] is None
+    assert result["retries"] == 1
+    summary = [r.message for r in caplog.records if r.message.startswith("answer ")]
+    assert any("non_sql_attempts=1" in line for line in summary)
+    assert any("returned prose, not SQL" in r.getMessage() for r in caplog.records)
 
 
 # --- a first-person comparison must not lose the signed-in player (issue #271) ---
@@ -333,7 +397,7 @@ def test_historical_success_names_its_source(monkeypatch):
     monkeypatch.setattr(dispatch, "classify_intent", lambda q: {
         "intent": "historical", "usernames": [], "platform": None, "stat_type": None})
     monkeypatch.setattr(dispatch, "get_schema_context", lambda q: "schema")
-    monkeypatch.setattr(dispatch, "ask_model", lambda *a, **k: "SELECT 1")
+    monkeypatch.setattr(dispatch, "ask_model", lambda *a, **k: "SELECT 1 FROM maps")
     monkeypatch.setattr(dispatch, "run_query", lambda sql: [{"one": 1}])
 
     result = dispatch.answer("which map has the most rounds?", narrate=False)

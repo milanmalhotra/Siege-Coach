@@ -105,7 +105,7 @@ def test_answer_attaches_narration_for_sql_rows_result():
     with patch.object(dispatch, "classify_intent",
                       return_value={"intent": "historical", "usernames": [],
                                     "platform": None, "stat_type": None}), \
-         patch.object(dispatch, "ask_model", return_value="SELECT 1;"), \
+         patch.object(dispatch, "ask_model", return_value="SELECT 1 FROM maps;"), \
          patch.object(dispatch, "run_query", return_value=sql_rows), \
          patch.object(narration, "narrate_rows", return_value="Ash prose.") as mock_narrate:
         result = dispatch.answer("most played operator?")

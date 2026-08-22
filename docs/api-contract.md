@@ -219,6 +219,11 @@ Consumers: narration → chat bubble; rows → viz panel via the generic fallbac
 (there is no `sql` descriptor). The `sql` and `retries` fields are **ignored by the UI**
 — only the CLI's verbose mode surfaces them.
 
+A `sql` answer can also carry `rows: []` plus a plain-English `error`, which the UI renders as
+the answer text with no viz. Two cases produce it: an aggregate whose filters matched nothing,
+and a question the dataset has no column for, which the model tends to answer with a `FROM`-less
+SELECT of a literal sentence. Both are refusals, so neither is allowed to reach the UI as a row.
+
 `fallbackCards()` reuses the `rate-comparison` card for a two-row result only when a real
 detection heuristic confirms a genuine rate: the metric column's name matches `_pct`/
 `_percent`/`_rate` AND its values are numeric and fall in \[0, 100\] (or \[0, 1\], rescaled the

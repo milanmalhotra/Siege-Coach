@@ -40,6 +40,12 @@ def extract_sql(text: str) -> str:
 _ALLOWED_SQL_STARTS = ("select", "with")
 
 
+class NonSqlResponse(ValueError):
+    """The model answered in prose instead of returning a query. A ValueError subclass so the
+    caller's retry loop still catches it, but distinguishable from a database failure, which
+    would otherwise make the two indistinguishable in the logs."""
+
+
 def validate_generated_sql(sql: str) -> None:
     """Guardrail layer 3 (issue #24): reject anything that isn't exactly one
     SELECT/WITH statement before it reaches the database. Deliberately naive
@@ -59,7 +65,7 @@ def validate_generated_sql(sql: str) -> None:
         raise ValueError("Generated SQL was rejected: it contains no statement.")
     first_word = body.split(None, 1)[0].lower()
     if first_word not in _ALLOWED_SQL_STARTS:
-        raise ValueError(
+        raise NonSqlResponse(
             "Generated SQL was rejected: only a single SELECT/WITH query is "
             f"allowed, got a statement starting with {first_word!r}."
         )
@@ -88,6 +94,27 @@ def all_values_null(rows: List[Dict]) -> bool:
     clause matched nothing returns one row of NULLs rather than zero rows, so a wrong literal
     (a map safename that does not exist) reads as a successful answer to every caller."""
     return bool(rows) and all(v is None for row in rows for v in row.values())
+
+
+_STRING_LITERAL_RE = re.compile(r"'(?:''|[^'])*'")
+_FROM_RE = re.compile(r"\bfrom\b", re.IGNORECASE)
+
+
+def selects_only_literals(sql: str) -> bool:
+    """True when a query is a SELECT with no FROM clause, so every value it returns is a literal
+    the model typed. Same family as all_values_null: syntactically a result, carrying no data.
+    A model that cannot answer from the schema sometimes writes its refusal as
+    SELECT 'no headshot data in the schema' AS note, which executes fine and reaches narration
+    and the viz layer as if it were a measurement.
+
+    String literals are blanked first so a sentence containing the word "from" cannot pass the
+    query off as a read. Errs toward calling a query real: a FROM anywhere, even inside a
+    subquery or a quoted identifier, means no rejection. Text that is not a query at all is
+    validate_generated_sql's case, not this one."""
+    stripped = sql.strip()
+    if not stripped or stripped.split(None, 1)[0].lower() not in _ALLOWED_SQL_STARTS:
+        return False
+    return not _FROM_RE.search(_STRING_LITERAL_RE.sub("''", stripped))
 
 
 def build_retry_prompt(question: str, schema: str, failed_sql: str, error: str) -> str:
