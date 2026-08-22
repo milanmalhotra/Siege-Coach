@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import SourceBadge from './SourceBadge.jsx'
+import { describeSource } from '../utils/dataSource.js'
 
 export default function ChatColumn({ messages, loading, onSubmit }) {
   const [input, setInput] = useState('')
@@ -31,7 +33,12 @@ export default function ChatColumn({ messages, loading, onSubmit }) {
           <div key={m.id} className="turn">
             <div className="msg msg-user"><div className="bubble bubble-user">{m.question}</div></div>
             {m.answer !== null && (
-              <div className="msg msg-coach"><div className="bubble bubble-coach">{m.answer}</div></div>
+              <div className="msg msg-coach">
+                <div className="coach-answer">
+                  <div className="bubble bubble-coach">{m.answer}</div>
+                  <SourceBadge source={describeSource(m.result)} />
+                </div>
+              </div>
             )}
           </div>
         ))}

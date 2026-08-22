@@ -303,3 +303,76 @@ def test_followup_prompt_treats_a_new_name_as_a_replacement():
 def test_followup_prompt_forbids_reading_a_name_as_a_place():
     """"What about Twitch" was rewritten to "on Twitch", which produced map='Twitch'."""
     assert "never \"on Thorn\"" in dispatch.FOLLOWUP_RESOLUTION_SYSTEM_PROMPT
+
+
+# --- every answer() path names its data source ---
+
+# The chat UI derives its on-screen provenance badge from `source` alone, so a return path
+# that omits it silently drops the badge and the answer reads as if it came from nowhere.
+DOCUMENTED_SOURCES = {"sql", "live", "replay_match_history", "replay_match_detail",
+                      "replay_coaching_signal", "out_of_scope", "proxy"}
+
+
+def test_out_of_scope_refusal_names_its_source(monkeypatch):
+    monkeypatch.setattr(dispatch, "classify_intent", lambda q: {
+        "intent": "out_of_scope", "usernames": [], "platform": None, "stat_type": None})
+
+    result = dispatch.answer("what is the capital of France?", narrate=False)
+    assert result["source"] == "out_of_scope"
+
+
+def test_a_proxy_block_names_its_source(monkeypatch):
+    monkeypatch.setattr(dispatch.proxy_client, "blocked_reason",
+                        lambda scope: "Invite code rejected")
+
+    result = dispatch.answer("how am I doing?", narrate=False)
+    assert result["source"] == "proxy"
+
+
+def test_historical_success_names_its_source(monkeypatch):
+    monkeypatch.setattr(dispatch, "classify_intent", lambda q: {
+        "intent": "historical", "usernames": [], "platform": None, "stat_type": None})
+    monkeypatch.setattr(dispatch, "get_schema_context", lambda q: "schema")
+    monkeypatch.setattr(dispatch, "ask_model", lambda *a, **k: "SELECT 1")
+    monkeypatch.setattr(dispatch, "run_query", lambda sql: [{"one": 1}])
+
+    result = dispatch.answer("which map has the most rounds?", narrate=False)
+    assert result["source"] == "sql"
+
+
+def test_historical_generation_failure_still_names_its_source(monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("API down")
+    monkeypatch.setattr(dispatch, "classify_intent", lambda q: {
+        "intent": "historical", "usernames": [], "platform": None, "stat_type": None})
+    monkeypatch.setattr(dispatch, "get_schema_context", lambda q: "schema")
+    monkeypatch.setattr(dispatch, "ask_model", boom)
+
+    result = dispatch.answer("which map has the most rounds?", narrate=False)
+    assert result["error"]
+    assert result["source"] == "sql"
+
+
+def test_historical_query_failure_still_names_its_source(monkeypatch):
+    def boom(sql):
+        raise RuntimeError("relation does not exist")
+    monkeypatch.setattr(dispatch, "classify_intent", lambda q: {
+        "intent": "historical", "usernames": [], "platform": None, "stat_type": None})
+    monkeypatch.setattr(dispatch, "get_schema_context", lambda q: "schema")
+    monkeypatch.setattr(dispatch, "ask_model", lambda *a, **k: "SELECT nope")
+    monkeypatch.setattr(dispatch, "run_query", boom)
+
+    result = dispatch.answer("which map has the most rounds?", narrate=False, max_retries=0)
+    assert result["error"]
+    assert result["source"] == "sql"
+
+
+def test_a_live_answers_source_is_one_the_ui_knows_about(monkeypatch):
+    monkeypatch.setattr(dispatch, "classify_intent", lambda q: {
+        "intent": "live_player", "usernames": ["greasyjam"], "platform": None,
+        "stat_type": "stats"})
+    monkeypatch.setattr(dispatch, "answer_live", lambda q, c: {
+        "sql": None, "rows": [], "error": None, "retries": 0, "source": "live"})
+
+    result = dispatch.answer("how am I doing?", narrate=False)
+    assert result["source"] in DOCUMENTED_SOURCES

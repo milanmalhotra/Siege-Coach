@@ -312,6 +312,28 @@ describe('findLatestVizSpec', () => {
     expect(findLatestVizSpec([noResultYet])).toBeNull()
   })
 
+  // The cards a player actually reads live in this panel, so the spec has to carry the
+  // population they were built from, not just the chat bubble beside it.
+  it('carries the data-source badge for the answer it built cards from', () => {
+    expect(findLatestVizSpec([vizWorthy]).source.label).toBe('Season 5 ranked, 2017')
+    const live = { question: 'my kd?', result: { rows: [{ player: 'GreasyJam', kd: 1.1 }], error: null, source: 'live' } }
+    expect(findLatestVizSpec([live]).source.label).toBe('Live account stats')
+  })
+
+  it('carries the badge on the empty-state spec too, so a text-only answer is still attributed', () => {
+    const spec = findLatestVizSpec([vizWorthy, notVizWorthy])
+    expect(spec.cards[0].kind).toBe('empty')
+    expect(spec.source.label).toBe('Season 5 ranked, 2017')
+  })
+
+  it('leaves source null when there is no population to name', () => {
+    const refusal = {
+      question: 'what is the weather',
+      result: { source: 'out_of_scope', rows: [], error: 'x' },
+    }
+    expect(findLatestVizSpec([refusal]).source).toBeNull()
+  })
+
   it('stops at the first hit without evaluating older messages', () => {
     const poison = {
       question: 'q',
