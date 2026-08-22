@@ -1,5 +1,81 @@
 # Changelog
 
+## v3.66 — Bug Bash Remediation: 22 Issues From Two Same-Day Bashes
+**pytest 1209 passed, 1 skipped (+140). vitest 327/327 (+16). Live smoke 46/46. Narration eval
+8/8 (twice back-to-back). Retrieval eval 13/13. SQL eval 51/52 — the one failure, `dead_ratio`,
+is a pre-existing regression filed as #289, not caused by this work. Epics #262 and #266.**
+
+Two bug bashes on 2026-08-21 filed 25 issues against the running app. This version closes 22 of
+them, plus #290 and #292 filed during the work. Every fix was verified in the running app before
+merge, not by tests alone. Four of them needed a product decision and got one.
+
+**The one that changed what an answer means: #292.** Custom and local lobbies are excluded from
+match history, match detail and all four coaching signals by default. They were 14 of 39
+ingested matches but 10 of the 13 aborted single-round recordings, and the app had been
+answering "how did I do in my last match" with an Aug 10 CustomGameOnline that had one player
+per round and 29-minute clocks. It now answers with the real Aug 4 ranked match, full 5v5
+rosters. `SIEGE_COACH_INCLUDE_CUSTOM_GAMES=1` brings them back for development. Both broken-clock
+matches behind #278 turned out to be custom games.
+
+**Wrong output, now right.** #267 (P0): Postgres NUMERIC serialized as JSON strings, so
+`isNumericColumn` discarded every rate column before #209's question-aware chart selection could
+see it — "top 5 defenders by win rate" charted TOTAL ROUNDS with the *lowest*-win-rate operator
+as the longest bar. #269: weakness detection was gated on three substrings, so "what am I bad at"
+returned the player's **best** operators; it is classifier-driven now, and fixing the pick
+exposed that the ranking chart still showed the top 5 beside prose naming the worst. #270: the
+`table_maps` schema chunk literally listed `'kafe'` as an example safename (the real one is
+`kafedostoyevsky`), so a quarter-million rounds were invisible, and the all-NULL result was
+reported as success. #282: "worst map" was decided on shot accuracy, which was not merely
+imprecise but inverted — it named the map the player wins two thirds of; it is now a composite of
+win rate and accuracy, each shrunk toward the player's own baseline by how much data backs it.
+
+**Prose that claimed more than the data supported.** #268/#275/#276 all had the same shape: the
+question's wording reached the model but the filter it named never reached the query, so global
+figures were narrated under a map, side or operator scope, and "am I better than average?" was
+answered from a peer population the app does not have. #279: an upstream timeout was narrated as
+"there's no data recorded for your account just yet... make sure your account is linked" — false,
+and something a player would act on. #265: the rank card read PLATINUM 4 while the prose read
+"rank 22", r6data's internal tier ID; `docs/api-contract.md` had documented a tier name all along,
+so the code was the side that had drifted.
+
+**#264/#274, the guard that was deleting correct answers.** The #121 number guard admitted only
+numbers literally present in the rows, so any rate derived from counts — arguably the most common
+question shape there is — lost its entire narration. It now also admits a share and a total
+derived within a single row, plus 0/50/100 as rhetorical anchors.
+
+**Traps that would have shipped silently, all caught by measuring rather than reasoning:**
+fixing #265 *caused* a new guard drop, because "Platinum 4" in the rows invites the model to
+reach for "Platinum 3" and that digit traced back to nothing (2 of 6 answers blanked, fixed by
+adding `next_rank`/`rp_to_next_rank`); #292's first-shooter query had no join and an
+unparenthesized `OR`, so appending `AND ...` without wrapping it would have quietly changed
+which engagements it counted; and #282/#287 each produced a prose-versus-chart contradiction
+when only the backend was fixed — the chart is part of the fix, not a follow-up.
+
+**#287 corrected a false premise.** "Normalize all axes" is not groundable:
+`docs/R6S_Player_Evaluation_Knowledge_Base.md` defines bands for win rate and K/D only, which is
+exactly why `impact_score.py` sets `tier: None` for the other four and says twice that it returns
+None "rather than an invented label". The radar scales each axis against the player's own roster
+instead — no thresholds the data does not have, and the scores themselves are untouched.
+
+**#280 is deliberately NOT fixed, and that is the honest result.** The mechanism was found
+exactly: the explanation prompt received the kill feed as bare text with no operator names and no
+round numbers, so the only operator names anywhere in the prompt were on the player's own round
+rows — hence "your round 6 kill on Zero" when they were playing Fuze and Zero was not in that
+round. But every attempted fix measured no better than master (5/21 vs 3/21), a validate-and-retry
+guard measured identically with and without it (4/18), and the enriched prompt made the model four
+times more specific with 20% of those claims wrong where the sparse original made five and got all
+five right. All reverted; the evidence is on the issue.
+
+**Eval note:** five live-smoke cases re-derive ground truth from their own `seed_sql` at eval time,
+and #292 changed what the agent counts, so those five queries had to change with it. Also worth
+recording: the `eval` skill documents `run_live_smoke.py --seed`, which does not exist — `--seed`
+is on `run_eval.py` only.
+
+**Filed during the work, still open:** #289 (router prompt growth flipped an answerable question
+to `out_of_scope` — the entire SQL eval gap), #291 ("what's my headshot percentage" has no correct
+route: one branch lacks the column, the other answers per-operator), #293 (an operator follow-up
+immediately after a match answer still scopes into that match).
+
 ## v3.65 — Desktop Distribution: Tauri Installer, Hosted Proxy, Example Data
 **pytest full suite green (1053 passed, 1 skipped). vitest 311/311, lint clean. Retrieval eval
 13/13 (identical rankings across the pgvector removal). Live smoke 46/46 (fixtures; 48/48 with
