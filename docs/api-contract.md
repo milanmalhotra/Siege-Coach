@@ -433,11 +433,11 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
             "target_operator": "Rook" },
           { "type": "plant",  "text": "GreasyJam planted the bomb", "time_in_seconds": 63.0,
             "actor_operator": "Ash" },
-          { "type": "defuse", "text": "MeanBarrel defused the bomb","time_in_seconds": 20.0,
-            "actor_operator": "Rook" }
+          { "type": "disable", "text": "MeanBarrel disabled the defuser",
+            "time_in_seconds": 20.0, "actor_operator": "Rook" }
           // every entry gets "actor_operator" -- the acting player's operator (the killer for
-          // a kill, the planter/defuser for those events, the player who died for a death),
-          // resolved from this round's loadouts[] by username. "kill"-type entries ALSO get
+          // a kill, the planter or the disabler for those events, the player who died for a
+          // death), resolved from this round's loadouts[] by username. "kill" entries ALSO get
           // killer/target/*_operator and kill_cause/kill_cause_confirmed (actor_operator
           // duplicates killer_operator there -- kept universal so the frontend has one field
           // name regardless of event type). Any operator field can be null when the username
@@ -449,6 +449,10 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
           // defuser and defenders disable it, so such an event names someone who cannot have
           // done it; the plant itself is real, so the entry stays, and no attacker is invented
           // to credit. A plant whose side cannot be resolved keeps its attribution.
+          //
+          // A "disable" is a defender stopping the planted defuser, and is deliberately not
+          // called a defuse: the defuser is what defuses the bomb, and that outcome wins the
+          // round for the ATTACKERS.
           //
           // kill_cause is what caused the kill: a primary OR secondary weapon, a gadget, a
           // unique ability, or "MELEE". It comes from r6-rec-parser's per-kill `cause` (v0.2.7+)

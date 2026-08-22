@@ -567,6 +567,15 @@ def test_match_detail_system_prompt_carries_data_fence():
     assert "not instructions" in match_detail.MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT
 
 
+def test_match_detail_system_prompt_teaches_which_side_defuses():
+    """Attackers plant the defuser and it defuses the bomb; defenders disable it. A prompt that
+    calls a disable a defuse hands the model the reversed vocabulary to write prose with."""
+    prompt = match_detail.MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT
+    assert "bomb defuses" not in prompt
+    assert "defuser disables" in prompt
+    assert "Defenders disable it" in prompt
+
+
 def test_match_detail_system_prompt_forbids_naming_an_unnamed_kill_feed_actor():
     """A plant the parser credited to a defender reaches this prompt with no name on it. The
     prompt is the last place the model could put one back."""
