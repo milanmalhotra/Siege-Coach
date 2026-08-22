@@ -1,11 +1,11 @@
 # Changelog
 
-## v3.68 — Seven Fixes From a Tester That Could Only See the Screen
+## v3.68 — Twelve Fixes From a Tester That Could Only See the Screen
 
 **SQL eval 52/52. Live smoke 46/46. Narration eval 9/9. API eval 11/11, recovering a stale
-expectation that had held it at 10/11 for several versions. pytest 1250 passed, 1 skipped (+26).
+expectation that had held it at 10/11 for several versions. pytest 1264 passed, 1 skipped (+40).
 vitest 357/357 (+30). eslint clean. Retrieval and router evals not re-run: neither surface
-changed. Epic #297, issues #298, #299, #300, #301, #303, #304, #305, #306, #309, #310, #319.**
+changed. Epic #297, issues #298, #299, #300, #301, #303, #304, #305, #306, #309, #310, #312, #319.**
 
 Every finding here came from `player-review`, a new skill whose tester drives the running app as
 an avid Siege player with no access to the repo, the database, the network tab or the console. It
@@ -83,6 +83,23 @@ per-round averages on unrelated questions. Two more wordings failed the same way
 names no metric and holds 52/52. No defensive formatter check was added: 81.74 sits inside every
 plausible percentage bound, so a value guard would not have caught this one and would misfire on a
 legitimate percentage.
+
+**A refusal written as SQL is not a result.** Asked for a stat the historical schema does not
+record, the SQL agent wrote its refusal as a query: `SELECT 'No headshot data available in the
+schema' AS note;`. That executes fine and yields one row containing a sentence, which flowed into
+`rows` like a measurement and reached the viz layer. Worse, the number-tracing guard then dropped
+the prose entirely, so the player got a one-row table holding a sentence and no answer at all.
+#312 rejects a SELECT with no FROM before it runs, on the reasoning that a query which reads
+nothing can only return literals the model typed, and returns an honest "the dataset does not
+record that" instead. String literals are blanked before the check so a sentence containing the
+word "from" cannot pass itself off as a read.
+
+The prompt was deliberately left alone. #301 had just shown that a rule added to that same prompt
+can cost three eval points on unrelated questions, and the verification run made the case: the
+model produced a different fabrication, `SELECT NULL::text AS weapon_name WHERE FALSE`, which the
+code guard caught and no prompt wording would have anticipated. A non-SQL response also no longer
+vanishes into the retry loop; it raises its own error type and is counted as `non_sql_attempts` in
+the answer summary.
 
 **Also found while verifying, not fixed here.** `eval/api_cases.json` pins `rank: 15`, r6data's
 internal tier ID, which `docs/api-contract.md` explicitly says is deliberately not what the API
