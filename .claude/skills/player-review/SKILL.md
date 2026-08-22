@@ -35,17 +35,34 @@ largest part of your job in this skill.
 
 ### Phase 1: Make the app testable
 
-1. **Connect to Chrome.** Load the `claude-in-chrome` skill, then call
-   `mcp__claude-in-chrome__list_connected_browsers`. If more than one browser is connected, ask
-   the user which to use and note its identifier so you can pass it to the agent.
+1. **Connect to Chrome, and do this before anything else,** because the entire run is browser
+   driven and nothing else in this skill is worth doing if it fails. Load the `claude-in-chrome`
+   skill, then call `mcp__claude-in-chrome__list_connected_browsers`.
+   - If it returns an empty list, stop immediately. The Chrome extension is not connected, and
+     only the user can fix it. Tell them to open Chrome with the Claude extension installed from
+     `https://claude.ai/chrome`, signed in to the same account as Claude Code, restarting Chrome
+     if it was installed just now. Do not start the dev servers first and discover this
+     afterwards.
+   - If more than one browser is connected, ask the user which to use and note its identifier so
+     you can pass it to the agent.
 2. **Check the servers.** `curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/api/app-config`
    and the same against `http://localhost:5173`. If either is down, start both with
    `powershell -File scripts/dev.ps1` from the repo root, run in the background, and wait for the
    backend to answer on 8000 before continuing. Note that `dev.ps1` holds the terminal, since the
    Vite dev server runs in the foreground.
-3. **Confirm the app has data.** `curl -s http://localhost:8000/api/ingest-status`. If nothing has
-   been ingested, stop and tell the user, because a tester asking about matches that do not exist
-   produces a report full of false findings.
+3. **Confirm the app has data**, by querying Postgres rather than by asking the API. Do not use
+   `/api/ingest-status` for this. It reports the progress of an ingestion that is currently
+   running, so it returns `state: idle` with `matches_done: 0` on a perfectly well-stocked
+   database, and Example Data mode skips `/api/setup` altogether. From the repo root:
+
+   ```
+   venv/Scripts/python -c "from dotenv import load_dotenv; load_dotenv(); from siege_coach_backend.data.connection import get_conn; c = get_conn().cursor(); [ (c.execute(q), print(n, c.fetchone()[0])) for n, q in [('replay_matches', 'select count(*) from replay_matches'), ('round_performance', 'select count(*) from round_performance')] ]"
+   ```
+
+   `load_dotenv()` is required. `get_conn()` reads `DATABASE_URL` from the environment and falls
+   back to a passwordless local URL that will not authenticate. Stop and tell the user only if
+   both counts are zero, because a tester asking about matches that do not exist produces a
+   report full of false findings.
 
 ### Phase 2: Work out what to tell the agent
 
