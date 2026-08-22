@@ -84,11 +84,11 @@
   "expected_source": "live",
   "expected_answer": [
    {
-    "rank": 15,
+    "rank": "Silver 1",
     "rank_points": 2418
    }
   ],
-  "notes": "Named player must beat the signed-in gamertag through the endpoint too -- exact values are Xquiset's fixture (GreasyJam's would be 22/3117)."
+  "notes": "Named player must beat the signed-in gamertag through the endpoint too. rank is the tier name the API returns, deliberately not r6data's internal tier ID (see docs/api-contract.md); this case pinned the ID 15 until v3.68. Exact values are Xquiset's fixture; GreasyJam's would be Platinum 4 / 3117."
  },
  {
   "id": "api_replay_unknown_match_returns_unavailable",

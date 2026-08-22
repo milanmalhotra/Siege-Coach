@@ -17,7 +17,7 @@ Every number in an answer comes from deterministic Python or a SQL view.
 | Narration eval (`eval/narration_cases.json`) | 9/9 (100%) | v3.68 |
 | Router eval (`eval/router_cases.json`) | 65/65 (100%) | v3.67 |
 | Retrieval eval (`eval/retrieval_cases.json`) | 13/13 (100%) | v3.67 |
-| API eval (`eval/api_cases.json`) | 10/11, one stale expectation (#309) | v3.68 |
+| API eval (`eval/api_cases.json`) | 11/11 (100%) | v3.68 |
 | pytest | 1244 passed, 1 skipped | v3.68 |
 | vitest | 354/354 | v3.68 |
 | ESLint | clean | v3.68 |
