@@ -2,9 +2,10 @@
 
 ## v3.68 — Seven Fixes From a Tester That Could Only See the Screen
 
-**SQL eval 52/52. Live smoke 46/46. Narration eval 9/9 (+1 case). pytest 1244 passed, 1 skipped
-(+20). vitest 354/354 (+27). eslint clean. Retrieval, router and API evals not re-run: none of
-their surfaces changed. Epic #297, issues #298, #299, #301, #303, #304, #305, #306.**
+**SQL eval 52/52. Live smoke 46/46. Narration eval 9/9. API eval 11/11, recovering a stale
+expectation that had held it at 10/11 for several versions. pytest 1247 passed, 1 skipped (+23).
+vitest 357/357 (+30). eslint clean. Retrieval and router evals not re-run: neither surface
+changed. Epic #297, issues #298, #299, #300, #301, #303, #304, #305, #306, #309, #310.**
 
 Every finding here came from `player-review`, a new skill whose tester drives the running app as
 an avid Siege player with no access to the repo, the database, the network tab or the console. It
@@ -18,7 +19,8 @@ table beside it named opposite operators. The Impact Score radar labeled each ax
 component's weight share, sitting beside the metric name where it read as the player's own value:
 38/77 renormalizes to the 49% the tester saw. The replay panel called headshots-per-shot-hit
 "HS%", which every player reads as headshots per kill, making 25% on two kills arithmetically
-impossible. The SQL agent multiplied a per-round rate by 100 and aliased it `_pct`, turning 0.82
+impossible; #300 makes it headshots per kill, and profiling 1103 rows first confirmed the stored
+`headshots` column counts headshot kills, never hits, so the metric is computable. The SQL agent multiplied a per-round rate by 100 and aliased it `_pct`, turning 0.82
 kills per round into "82.07%". And no answer anywhere said which of the three data sources it
 came from, so eight-year-old population data read as current meta advice.
 
@@ -37,8 +39,19 @@ really happened and only the name is wrong.
 
 **The terminology is why it survived.** Attackers plant the defuser, it defuses the bomb, and the
 attackers win. Defenders stop it by disabling the defuser. Casual speech has defenders "defusing",
-and read that way the parser output looks correct. Our own kill feed says "X defused the bomb" for
-a defender, which is the same reversal, filed as #310.
+and read that way the parser output looks correct. Our own kill feed carried the same reversal,
+rendering "X defused the bomb" for a defender. #310 fixes it: the internal event type is now
+`disable`, the line reads "X disabled the defuser", and the match-detail prompt teaches which side
+does which so the coach voice cannot reintroduce it.
+
+**Two eval cases were lying, in opposite directions.** #309 fixes `api_cases.json`, which pinned
+`rank: 15`, r6data's internal tier ID, when the contract states explicitly that `rank` is the tier
+name a player would say out loud. That case had been red since the rank-tier-name work landed, so
+the suite sat at 10/11 while the README advertised 11/11. Separately, the narration case #299 added
+turned out to assert which win rate the model chose to quote rather than whether the app named it,
+and failed about one run in three; it now asserts what an LLM eval can hold the app to, with the
+disambiguation itself pinned by unit tests. A third case, `season_history_two_seasons`, is
+intermittently rejected by the number guard for reasons that predate this release (#321).
 
 **What the tester got wrong matters as much as what it got right.** Of twelve claims verified,
 eight were confirmed, two were the tester being wrong about Siege, one was not reproducible and
