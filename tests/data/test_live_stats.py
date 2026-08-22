@@ -31,9 +31,18 @@ def test_operator_stats_existing_fields_unchanged():
     assert row["operator"] == "Ace"
     assert row["side"] == "Attacker"
     assert row["kd"] == 1.15
-    assert row["win_percent"] == 49
+    assert row["round_win_percent"] == 49
     assert row["headshot_percent"] == 57.05
     assert row["rounds_played"] == 849
+
+
+def test_operator_stats_win_rates_name_their_own_denominator():
+    # Both win rates ride the same row, so a field called plain "win_percent" left the
+    # narration model and the panel free to call two different numbers "win rate".
+    row = _load_ace_row()
+    assert "win_percent" not in row
+    assert row["round_win_percent"] == 49
+    assert row["match_win_percent"] == 53.43
 
 
 SEASON_HISTORY_FIXTURE_PATH = os.path.join(

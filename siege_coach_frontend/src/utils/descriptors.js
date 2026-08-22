@@ -166,15 +166,23 @@ function banStatusCards(question, result) {
 }
 
 const MAX_BAR_ROWS = 10
-const METRIC_TITLES = { kd: 'K/D', win_percent: 'WIN RATE' }
+const METRIC_TITLES = {
+  kd: 'K/D',
+  round_win_percent: 'ROUND WIN RATE',
+  match_win_percent: 'MATCH WIN RATE',
+}
+
+// Both win rates, never one alone: an operator can win more rounds and fewer matches, so a
+// single card titled "WIN RATE" claims more than the data supports.
+const WIN_METRICS = ['round_win_percent', 'match_win_percent']
 
 export function matchMetrics(question) {
   const q = question.toLowerCase()
   const wantsKd = /\bk\/?d\b|\bkills?\b|\bkilled\b/.test(q)
   const wantsWr = /win\s?-?rate|win\s?%|win\s?percent|\bwins?\b/.test(q)
   if (wantsKd && !wantsWr) return ['kd']
-  if (wantsWr && !wantsKd) return ['win_percent']
-  return ['kd', 'win_percent']
+  if (wantsWr && !wantsKd) return [...WIN_METRICS]
+  return ['kd', ...WIN_METRICS]
 }
 
 function descriptorTable(rows, columns, { iconColumn, iconFor } = {}) {
@@ -209,6 +217,8 @@ function operatorStatsCards(question, result) {
     const withMetric = rows.filter((r) => typeof r[metric] === 'number')
     if (withMetric.length < 2) continue
     if (new Set(withMetric.map((r) => r[metric])).size < 2) continue
+    // Same formatter as the table below, so a bar and its table cell state one number one way.
+    const metricValues = withMetric.map((r) => r[metric])
     cards.push({
       kind: 'bars',
       title: METRIC_TITLES[metric],
@@ -216,16 +226,18 @@ function operatorStatsCards(question, result) {
         .map((r) => ({
           label: multiPlayer && r.player ? `${r.operator} (${r.player})` : r.operator,
           value: r[metric],
-          display: String(r[metric]),
+          display: fmtCell(metric, r[metric], metricValues),
           icon: operatorIconUrl(r.operator),
         }))
         .sort((a, b) => b.value - a.value)
         .slice(0, MAX_BAR_ROWS),
     })
   }
+  // Both win rates and both play counts, so whichever pair the prose quotes is on screen.
   cards.push(descriptorTable(rows, [
     ...(multiPlayer ? ['player'] : []),
-    'operator', 'side', 'kd', 'win_percent', 'headshot_percent', 'matches_played',
+    'operator', 'side', 'kd', 'round_win_percent', 'match_win_percent', 'headshot_percent',
+    'rounds_played', 'matches_played',
   ], { iconColumn: 'operator', iconFor: (r) => operatorIconUrl(r.operator) }))
   return cards
 }
@@ -356,9 +368,15 @@ function matchHistoryCards(question, result) {
   // resolve it -- rendered as an em dash, never guessed from blue/orange scores.
   const wins = shown.filter((r) => r.won === true).length
   const losses = shown.filter((r) => r.won === false).length
+  // A single-round fragment is still a match the player played, so it counts in MATCHES, in
+  // the table and in the K/D. It has no result to put in the record, so the shortfall gets a
+  // tile of its own and MATCHES always equals RECORD plus NO RESULT.
+  const noResult = shown.length - wins - losses
+  const hasRecord = wins + losses > 0
   const summaryTiles = tilesCard(historyScopeTitle(result.history_meta, shown.length, rows.length), [
     tile('MATCHES', fmtNumber(shown.length)),
-    wins + losses > 0 ? tile('RECORD', `${wins}–${losses}`) : null,
+    hasRecord ? tile('RECORD', `${wins}–${losses}`) : null,
+    hasRecord && noResult > 0 ? tile('NO RESULT', fmtNumber(noResult)) : null,
     tile('KILLS', fmtNumber(kills)),
     tile('DEATHS', fmtNumber(deaths)),
     tile('K/D', kdRatio(kills, deaths).toFixed(2)),
@@ -366,8 +384,11 @@ function matchHistoryCards(question, result) {
   // Only when at least one shown match has a known result -- the deterministic verdict
   // pattern, generalized beyond rate-comparison (issue #218). Never fabricated when won is
   // unresolvable for every shown match.
-  if (summaryTiles && wins + losses > 0) {
-    summaryTiles.verdict = `Won ${wins} of ${wins + losses}, ${kdRatio(kills, deaths).toFixed(2)} K/D.`
+  if (summaryTiles && hasRecord) {
+    const record = noResult > 0
+      ? `Won ${wins} of ${wins + losses} with a recorded result, ${noResult} without`
+      : `Won ${wins} of ${wins + losses}`
+    summaryTiles.verdict = `${record}, ${kdRatio(kills, deaths).toFixed(2)} K/D.`
   }
   const cards = [summaryTiles]
   const formattedRows = shown.map((r) => [
@@ -395,12 +416,20 @@ function matchHistoryCards(question, result) {
 
 const SCOREBOARD_COLUMNS = ['PLAYER', 'OPERATOR', 'K/D', 'HS%', 'ACC%', 'WEAPON']
 
+// Beside K/D, HS% means headshots per kill to every Siege player. The stored headshot_pct is
+// per shot hit instead, so it is not what this column can show. No kills is no rate at all,
+// which is not the same claim as a rate of zero.
+function headshotsPerKill(p) {
+  if (p.headshots == null || !p.kills) return '—'
+  return `${Math.round((p.headshots / p.kills) * 100)}%`
+}
+
 function scoreboardRow(p) {
   return [
     String(p.username ?? '—'),
     String(p.operator ?? '—'),
     `${p.kills ?? 0}/${p.deaths ?? 0}`,
-    p.headshot_pct != null ? `${Math.round(p.headshot_pct)}%` : '—',
+    headshotsPerKill(p),
     p.shot_accuracy_pct != null ? `${p.shot_accuracy_pct}%` : '—',
     String(p.primary_weapon ?? '—'),
   ]

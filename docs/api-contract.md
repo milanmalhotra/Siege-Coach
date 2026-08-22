@@ -187,6 +187,15 @@ How the frontend consumes any variant (`chatLogic.js` → the chat bubble,
   branch's own text for the narration/visuals-pointer/no-data branch AND the `scores`
   branch (issue #114); `error` and `match_detail` results never carry a `warning` —
   data is never silently dropped in favor of a bare warning message.
+- **Source badge** (`describeSource()`, `dataSource.js`): `source` is also rendered as a
+  one-line provenance caption under the chat bubble and under the viz panel's header, so a
+  player can tell which of the three populations an answer came from (issue #298). The
+  mapping is frontend-only, with no field added to the payload. `sql` → "Season 5 ranked,
+  2017"; `live` (including the `scores` variant) → "Live account stats"; the three
+  `replay_*` sources → "Your local replays". `out_of_scope`, `proxy`, a result carrying an
+  `error`, and a payload with no `source` at all get no badge, since none of them has a
+  population to name. Any other `source` value falls back to an explicit "Source unknown"
+  rather than an empty badge, so a new backend source ships visibly rather than silently.
 - **Viz panel** (`answerToVizSpec()`): errored and out-of-scope results produce nothing;
   `scores` → radar card(s); otherwise a descriptor keyed by
   `live:{live_meta.stat_type}` or by `source`; any rows-shaped result with no
@@ -209,6 +218,11 @@ How the frontend consumes any variant (`chatLogic.js` → the chat bubble,
 Consumers: narration → chat bubble; rows → viz panel via the generic fallback cards
 (there is no `sql` descriptor). The `sql` and `retries` fields are **ignored by the UI**
 — only the CLI's verbose mode surfaces them.
+
+A `sql` answer can also carry `rows: []` plus a plain-English `error`, which the UI renders as
+the answer text with no viz. Two cases produce it: an aggregate whose filters matched nothing,
+and a question the dataset has no column for, which the model tends to answer with a `FROM`-less
+SELECT of a literal sentence. Both are refusals, so neither is allowed to reach the UI as a row.
 
 `fallbackCards()` reuses the `rate-comparison` card for a two-row result only when a real
 detection heuristic confirms a genuine rate: the metric column's name matches `_pct`/
@@ -262,6 +276,12 @@ Row fields vary by `stat_type` (they're normalized r6data responses — see
 `data/live_stats.py`). The `"stats"` stat_type's rows additionally carry a `season_name`
 field (`str | None`), resolved locally from the numeric `season_id` via the `seasons`
 table — no extra live-API call (issue #153).
+
+**`"operator_stats"` rows carry two win rates and two play counts** (issue #299):
+`round_win_percent` / `rounds_played` are round-scoped, `match_win_percent` /
+`matches_played` are match-scoped, and the two routinely disagree. Every consumer must name
+which one it is showing. `round_win_percent` was previously called `win_percent`, a name that
+let the narration and the panel present two different numbers as "win rate".
 
 **`"stats"` rows carry a `scope` field** (issue #154): `"current_season"` on rows from the
 `stats` fetcher (rank/MMR only exists here — an r6data limitation, not a choice), or
@@ -339,9 +359,13 @@ the LLM only writes `explanation`.
 }
 ```
 
-Viz: summary tiles (matches/record/kills/deaths/K/D, plus a verdict line — "Won N of M,
-X.XX K/D" — when at least one shown match has a known result, issue #218) + a per-match
+Viz: summary tiles (matches/record/no result/kills/deaths/K/D, plus a verdict line — "Won N
+of M, X.XX K/D" — when at least one shown match has a known result, issue #218) + a per-match
 table with a toned W/L RESULT column (issue #140; rows with `won: null` show an em dash).
+A shown match with `won: null` is a match the player played, so it counts toward MATCHES, the
+table and the K/D, but it has no result for the record. The number of those is shown as its own
+NO RESULT tile whenever a record is shown, and the verdict names it ("Won 1 of 2 with a recorded
+result, 1 without, 1.29 K/D."), so MATCHES always equals RECORD plus NO RESULT (issue #304).
 The tiles aggregate exactly the rows the table shows (the 8 most recent when truncated), and
 `history_meta` supplies the scope label ("LAST 8 OF 38 MATCHES · RANKED") so tiles, table,
 and narration can't silently describe three different sets (issue #210). The table's rows
@@ -395,9 +419,21 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
                                           // null when unresolvable. Tones the round tab strip.
         "attack": [ { "username": "GreasyJam", "operator": "Ace",
                       "kills": 2, "deaths": 1, "shots_fired": 74, "shots_hit": 21,
-                      "shot_accuracy_pct": 28.4, "headshots": 1, "headshot_pct": 50.0,
+                      "shot_accuracy_pct": 28.4,
+                      "headshots": 1,      // headshot KILLS, off the same kill feed as `kills`,
+                                          // so never greater than `kills`. Null only on legacy
+                                          // rows derived before that source change.
+                      "headshot_pct": 4.76,  // headshots per shot HIT, not per kill; null when
+                                          // shots_hit is 0. Numerator and denominator come from
+                                          // different sources (kill feed vs hits telemetry), so
+                                          // this can exceed 100 and has no read consumers. The
+                                          // scoreboard's HS% column is headshots/kills instead,
+                                          // computed client-side.
                       "primary_weapon": "R4-C", "secondary_weapon": "M45 MEUSOC",
-                      "is_clutch": false,
+                      "is_clutch": false,  // sole survivor who then survived AND won; the
+                                          // round winner comes from the same cumulative
+                                          // teams[].score deltas as round_won (issue #306),
+                                          // so an unresolvable round is never a clutch
                       "rank_points_at_match": 3100 },  // null if unresolved (most rows today)
                     ],   // no "side" key -- the grouping is the side
         "defense": [ /* same shape; empty on solo/local recordings */ ],
@@ -411,16 +447,26 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
             "target_operator": "Rook" },
           { "type": "plant",  "text": "GreasyJam planted the bomb", "time_in_seconds": 63.0,
             "actor_operator": "Ash" },
-          { "type": "defuse", "text": "MeanBarrel defused the bomb","time_in_seconds": 20.0,
-            "actor_operator": "Rook" }
+          { "type": "disable", "text": "MeanBarrel disabled the defuser",
+            "time_in_seconds": 20.0, "actor_operator": "Rook" }
           // every entry gets "actor_operator" -- the acting player's operator (the killer for
-          // a kill, the planter/defuser for those events, the player who died for a death),
-          // resolved from this round's loadouts[] by username. "kill"-type entries ALSO get
+          // a kill, the planter or the disabler for those events, the player who died for a
+          // death), resolved from this round's loadouts[] by username. "kill" entries ALSO get
           // killer/target/*_operator and kill_cause/kill_cause_confirmed (actor_operator
           // duplicates killer_operator there -- kept universal so the frontend has one field
           // name regardless of event type). Any operator field can be null when the username
           // has no loadout entry (e.g. a bot, or a round rec-parser didn't capture the
           // player's loadout for).
+          //
+          // A "plant" entry whose named player was DEFENDING that round is rendered without a
+          // name ("The bomb was planted") and with a null actor_operator. Attackers plant the
+          // defuser and defenders disable it, so such an event names someone who cannot have
+          // done it; the plant itself is real, so the entry stays, and no attacker is invented
+          // to credit. A plant whose side cannot be resolved keeps its attribution.
+          //
+          // A "disable" is a defender stopping the planted defuser, and is deliberately not
+          // called a defuse: the defuser is what defuses the bomb, and that outcome wins the
+          // round for the ATTACKERS.
           //
           // kill_cause is what caused the kill: a primary OR secondary weapon, a gadget, a
           // unique ability, or "MELEE". It comes from r6-rec-parser's per-kill `cause` (v0.2.7+)

@@ -164,7 +164,9 @@ Notes the diagram can't carry:
   actually cover. `_attach_narration()` pops it, so it shapes the prompt and never reaches the
   API response. `coaching_signal.py` uses it to state that its engagement totals span every map
   and both sides, since a question naming a map or side reaches the model even though no such
-  filter was applied.
+  filter was applied. `live.py` uses it on `operator_stats` to make the prose name which of the
+  row's two win rates and two play counts it is quoting, so the sentence and the panel beside it
+  can be reconciled (issue #299).
 - Every live/replay agent follows the **never-raise contract**: failures fold into
   `{"error": ...}` or empty rows, never an exception across a boundary (ADR-0005).
 - `agents/prompt_safety.py`'s `sanitize_untrusted()` is applied only to match-detail
@@ -221,7 +223,7 @@ validating the model's output before trusting it. Everything numeric is determin
 |---|---|---|---|
 | `resolve_followup()` | `dispatch.py` | Rewrite a follow-up into a standalone question | Skipped entirely on first turn; output must end in `?` or the original question is used; only the last `FOLLOWUP_MAX_TURNS` (6) turns are sent, each answer clipped to `FOLLOWUP_MAX_ANSWER_CHARS` (200) characters |
 | `classify_intent()` | `router.py` | One JSON call: intent + usernames/platform/stat_type/operator/playlist/match_count/mode/season_named | Any parse failure falls back to `historical` (the well-tested SQL path); deterministic regex backfills a dropped `playlist`, a dropped `mode` on `match_history` questions (issue #9), and a `season_named` false negative on `stats` questions (issue #154) — the only direction it backfills, since a false negative silently redirects to the career-rollup data source |
-| SQL generation + retry | `agents/sql.py` (driven by `dispatch.py`) | The only place the LLM writes SQL — against the historical dataset only | `run_query()` statement guardrails; retry loop feeds the DB error back; never pointed at replay/live tables |
+| SQL generation + retry | `agents/sql.py` (driven by `dispatch.py`) | The only place the LLM writes SQL — against the historical dataset only | `run_query()` statement guardrails; retry loop feeds the DB error back; a SELECT of literals with no `FROM` is refused as unanswerable rather than executed, since its only "result" would be a sentence the model typed; never pointed at replay/live tables |
 | `shape_live_rows()` | `agents/live.py` | Select which already-fetched live rows answer the question (including a `current_season` vs `career` scope pick for no-season `stats` questions, issue #154) | Every returned row is checked against the original set; an invented or altered row discards the whole selection |
 | `narrate_rows()` | `agents/narration.py` | 1–3 sentences of coach prose over already-fetched rows | Additive and best-effort: empty/overlong output, a number that doesn't trace back to the shown rows/question/row-counts within 0–2dp rounding (issue #121), or any exception → `None`, consumers fall back to raw rows |
 | `run_explanation_model()` | `agents/narration.py` | Richer prose for evaluation + match-detail answers | Never raises; output leaking excluded metric names (KOST etc.) is discarded |

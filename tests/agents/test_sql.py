@@ -115,3 +115,50 @@ def test_all_values_null_is_false_for_a_genuinely_empty_result():
 
 def test_all_values_null_needs_every_row_null():
     assert not sql.all_values_null([{"a": None}, {"a": 3}])
+
+
+# --- a SELECT with no relation behind it is a refusal, not a result (issue #312) ---
+
+@pytest.mark.parametrize("sql_text", [
+    "SELECT 'No headshot data available in the schema' AS note;",
+    "select 'the dataset does not track headshots' as result",
+    "SELECT 1;",
+    "SELECT NULL AS headshot_pct;",
+])
+def test_selects_only_literals_flags_a_query_with_nothing_to_read(sql_text):
+    assert sql.selects_only_literals(sql_text)
+
+
+@pytest.mark.parametrize("sql_text", [
+    "SELECT * FROM operators;",
+    "WITH t AS (SELECT count(*) AS n FROM maps) SELECT n FROM t;",
+    "SELECT (SELECT count(*) FROM maps) AS map_count;",
+    "There is no headshot column in the schema.",   # prose is validate_generated_sql's case
+    "",
+])
+def test_selects_only_literals_leaves_a_real_query_and_non_queries_alone(sql_text):
+    assert not sql.selects_only_literals(sql_text)
+
+
+def test_selects_only_literals_ignores_the_word_from_inside_a_literal():
+    """A refusal sentence often contains "from", which would otherwise pass it off as a read."""
+    assert sql.selects_only_literals("SELECT 'no headshot data from this dataset' AS note;")
+
+
+def test_prose_rejection_is_its_own_exception_type():
+    """The retry loop still catches it as a ValueError, but a prose response has to be
+    distinguishable from a database failure to be counted."""
+    with pytest.raises(sql.NonSqlResponse):
+        sql.validate_generated_sql("There is no headshot column in the schema.")
+    assert issubclass(sql.NonSqlResponse, ValueError)
+
+
+# --- generated column aliases must not turn a rate into a percentage (issue #301) ---
+
+def test_system_prompt_reserves_percent_aliases_for_proportions():
+    """The frontend formats by column-name convention, so a per-round rate aliased _pct is
+    rendered with a % sign: 0.82 kills per round reads as 82%."""
+    prompt = sql.SYSTEM_PROMPT
+    assert "_pct" in prompt
+    assert "proportion" in prompt
+    assert "_per_round" in prompt

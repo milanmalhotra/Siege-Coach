@@ -14,6 +14,8 @@ from siege_coach_backend.agents.sql import (
     run_query,
     build_retry_prompt,
     all_values_null,
+    selects_only_literals,
+    NonSqlResponse,
     SYSTEM_PROMPT,
 )
 from siege_coach_backend.agents.evaluation_flow import answer_evaluation
@@ -39,6 +41,12 @@ NO_ROWS_MATCHED_ANSWER = (
     "No rows in the dataset match that combination of filters, so there is nothing to report "
     "for it. If you named a specific map, operator, or rank, it may be spelled differently "
     "here or absent from this dataset."
+)
+
+NOT_IN_DATASET_ANSWER = (
+    "The historical dataset does not record what that question needs, so there is no way to "
+    "work it out from this data. It covers ranked match and round results, and a stat it never "
+    "stored cannot be derived after the fact."
 )
 
 
@@ -111,13 +119,16 @@ no preamble."""
 def _log_answer_summary(question: str, classification: dict, result: dict, *,
                          classify_ms: int, total_ms: int,
                          fetch_ms: Optional[int] = None,
-                         narrate_ms: Optional[int] = None) -> None:
+                         narrate_ms: Optional[int] = None,
+                         non_sql_attempts: int = 0) -> None:
     parts = [f'question="{question[:80]}"', f"intent={classification.get('intent')}"]
     if classification.get("stat_type"):
         parts.append(f"stat_type={classification['stat_type']}")
     parts.append(f"source={result.get('source')}")
     if "retries" in result:
         parts.append(f"retries={result['retries']}")
+    if non_sql_attempts:
+        parts.append(f"non_sql_attempts={non_sql_attempts}")
     parts.append(f"classify_ms={classify_ms}")
     if fetch_ms is not None:
         parts.append(f"fetch_ms={fetch_ms}")
@@ -145,7 +156,8 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
            default_username: Optional[str] = None) -> dict:
     """
     Returns {sql, rows, error, retries, source, live_meta, narration}.
-    error is None on success, a string on failure after all retries are exhausted.
+    error is None on success, a string on failure after all retries are exhausted, and a
+    plain-English sentence when the dataset holds nothing the question could be answered from.
     retries is the number of retry attempts used (0 = succeeded on the first try).
     source is "sql" (default, historical dataset), "live" (a specific player's live stats),
     "replay_match_history" (locally ingested replay data), "replay_coaching_signal" (weakest
@@ -198,7 +210,7 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
                              total_ms=round((time.monotonic() - start) * 1000))
         return result
 
-    def _narrate_and_log(result, fetch_ms):
+    def _narrate_and_log(result, fetch_ms, non_sql_attempts=0):
         """
         The tail every rows-type answer path shares: optionally narrate (timed), then emit the
         one-line answer summary with all four timings, then hand the result back.
@@ -219,7 +231,8 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
             narrate_ms = round((time.monotonic() - narrate_start) * 1000)
         _log_answer_summary(question, classification, result, classify_ms=classify_ms,
                              fetch_ms=fetch_ms, narrate_ms=narrate_ms,
-                             total_ms=round((time.monotonic() - start) * 1000))
+                             total_ms=round((time.monotonic() - start) * 1000),
+                             non_sql_attempts=non_sql_attempts)
         return result
 
     if classification["intent"] == "live_player":
@@ -256,9 +269,25 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
                              fetch_ms=fetch_ms, total_ms=round((time.monotonic() - start) * 1000))
         return error_result
 
+    non_sql_attempts = 0
     for attempt in range(max_retries + 1):
         if verbose:
             print(f"\n[SQL attempt {attempt}]\n{generated_sql}\n")
+        if selects_only_literals(generated_sql):
+            # A query with nothing to read from is the model refusing in SQL. Executing it
+            # would hand narration and the viz layer a one-row result whose only value is a
+            # sentence, so answer the refusal honestly instead. No retry: the schema will not
+            # have grown a column between attempts.
+            logger.warning("answer(): the model answered with a constant SELECT, treating the "
+                           "question as unanswerable from the dataset: %s", generated_sql)
+            fetch_ms = round((time.monotonic() - fetch_start) * 1000)
+            error_result = {"sql": generated_sql, "rows": [], "error": NOT_IN_DATASET_ANSWER,
+                            "retries": attempt, "source": "sql"}
+            _log_answer_summary(question, classification, error_result,
+                                 classify_ms=classify_ms, fetch_ms=fetch_ms,
+                                 total_ms=round((time.monotonic() - start) * 1000),
+                                 non_sql_attempts=non_sql_attempts)
+            return error_result
         try:
             rows = run_query(generated_sql)
             if all_values_null(rows):
@@ -266,9 +295,11 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
             fetch_ms = round((time.monotonic() - fetch_start) * 1000)
             sql_result = {"sql": generated_sql, "rows": rows, "error": None,
                           "retries": attempt, "source": "sql"}
-            return _narrate_and_log(sql_result, fetch_ms)
+            return _narrate_and_log(sql_result, fetch_ms, non_sql_attempts)
         except Exception as e:
             error = str(e)
+            if isinstance(e, NonSqlResponse):
+                non_sql_attempts += 1
             if attempt == max_retries:
                 if isinstance(e, _NoRowsMatched):
                     # The model gets the diagnostic hint; the player gets a sentence that does
@@ -280,9 +311,14 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
                                 "retries": attempt, "source": "sql"}
                 _log_answer_summary(question, classification, error_result,
                                      classify_ms=classify_ms, fetch_ms=fetch_ms,
-                                     total_ms=round((time.monotonic() - start) * 1000))
+                                     total_ms=round((time.monotonic() - start) * 1000),
+                                     non_sql_attempts=non_sql_attempts)
                 return error_result
-            logger.warning("answer(): SQL attempt %d failed, retrying: %s", attempt, error)
+            if isinstance(e, NonSqlResponse):
+                logger.warning("answer(): SQL attempt %d returned prose, not SQL, retrying: %s",
+                               attempt, error)
+            else:
+                logger.warning("answer(): SQL attempt %d failed, retrying: %s", attempt, error)
             retry_prompt = build_retry_prompt(question, schema, generated_sql, error)
             generated_sql, gen_error = _generate_sql(retry_prompt)
             if gen_error is not None:
@@ -291,7 +327,8 @@ def answer(question: str, verbose: bool = False, max_retries: int = 2, narrate: 
                                 "retries": attempt, "source": "sql"}
                 _log_answer_summary(question, classification, error_result,
                                      classify_ms=classify_ms, fetch_ms=fetch_ms,
-                                     total_ms=round((time.monotonic() - start) * 1000))
+                                     total_ms=round((time.monotonic() - start) * 1000),
+                                     non_sql_attempts=non_sql_attempts)
                 return error_result
 
 

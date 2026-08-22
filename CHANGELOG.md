@@ -1,5 +1,110 @@
 # Changelog
 
+## v3.68 — Twelve Fixes From a Tester That Could Only See the Screen
+
+**SQL eval 52/52. Live smoke 46/46. Narration eval 9/9. API eval 11/11, recovering a stale
+expectation that had held it at 10/11 for several versions. pytest 1264 passed, 1 skipped (+40).
+vitest 357/357 (+30). eslint clean. Retrieval and router evals not re-run: neither surface
+changed. Epic #297, issues #298, #299, #300, #301, #303, #304, #305, #306, #309, #310, #312, #319.**
+
+Every finding here came from `player-review`, a new skill whose tester drives the running app as
+an avid Siege player with no access to the repo, the database, the network tab or the console. It
+judges only what is rendered, against knowledge of the game. Nothing in this release was found by
+reading code, and the static reviewers had already read all of it.
+
+**The theme is that the numbers were right and the labels lied.** Five of the seven fixes change
+no computation at all. The panel rendered `win_percent` while the prose quoted
+`match_win_percent`, both correct, both called "win rate", so the written recommendation and the
+table beside it named opposite operators. The Impact Score radar labeled each axis with the
+component's weight share, sitting beside the metric name where it read as the player's own value:
+38/77 renormalizes to the 49% the tester saw. The replay panel called headshots-per-shot-hit
+"HS%", which every player reads as headshots per kill, making 25% on two kills arithmetically
+impossible; #300 makes it headshots per kill, and profiling 1103 rows first confirmed the stored
+`headshots` column counts headshot kills, never hits, so the metric is computable. That profiling
+was right about what the column counts and wrong about whether it counts all of them, which #319
+then fixed. The SQL agent multiplied a per-round rate by 100 and aliased it `_pct`, turning 0.82
+kills per round into "82.07%". And no answer anywhere said which of the three data sources it
+came from, so eight-year-old population data read as current meta advice.
+
+**Putting HS% on screen exposed its numerator.** `headshots` was counted out of the `hits[]`
+telemetry, joined on shooter, victim and timestamp, and some kills have no matching hit record.
+Across the 443 player-rounds where the stored count was comparable to the kill feed it agreed 364
+times, was low 79 times and was never high: 254 headshot kills recorded against 343 the feed
+reports, a 26% undercount that #300 had just promoted into a displayed rate. #319 counts
+headshots off the same teamkill-filtered kill feed as `kills`, which both fixes the total and
+makes `headshots <= kills` true by construction rather than by observation. A further 84 rows
+read NULL because shot telemetry was missing for them; headshot kills are knowable without it, so
+those become real counts too. Re-deriving the stored matches moves 163 rows and raises the stored
+total from 254 to 382. `headshot_pct` keeps its old definition, headshots per shot hit, and now
+mixes a kill-feed numerator with a telemetry denominator, so it can exceed 100 on a handful of
+rows. It has had no read consumers since #300 and is tracked in #320.
+
+**Two fixes are real wrongness.** Clutch detection was the last call site reading `teams[].won`,
+which the same file rejects twice as unreliable; 20 of 148 rounds report `won: true` for both
+teams, so the flag was decided by list order. Re-deriving the stored matches moved 4 of 23 clutch
+rows, correcting two false positives and one false negative. And the kill feed credited bomb
+plants to defenders, which the game cannot produce.
+
+**That last one is not ours.** All 22 `DefuserPlantComplete` events in the data name a defender.
+The attribution is already wrong in `raw_response`, so it is filed as `r6-rec-parser#24`, along
+with the finding that the parser also stamps the `DefusedBomb` win condition onto the defending
+team 20 times. The arithmetic closes: 22 plants are 20 that completed plus 2 that were disabled.
+We keep a render guard, which drops the attribution rather than the event, because the plant
+really happened and only the name is wrong.
+
+**The terminology is why it survived.** Attackers plant the defuser, it defuses the bomb, and the
+attackers win. Defenders stop it by disabling the defuser. Casual speech has defenders "defusing",
+and read that way the parser output looks correct. Our own kill feed carried the same reversal,
+rendering "X defused the bomb" for a defender. #310 fixes it: the internal event type is now
+`disable`, the line reads "X disabled the defuser", and the match-detail prompt teaches which side
+does which so the coach voice cannot reintroduce it.
+
+**Two eval cases were lying, in opposite directions.** #309 fixes `api_cases.json`, which pinned
+`rank: 15`, r6data's internal tier ID, when the contract states explicitly that `rank` is the tier
+name a player would say out loud. That case had been red since the rank-tier-name work landed, so
+the suite sat at 10/11 while the README advertised 11/11. Separately, the narration case #299 added
+turned out to assert which win rate the model chose to quote rather than whether the app named it,
+and failed about one run in three; it now asserts what an LLM eval can hold the app to, with the
+disambiguation itself pinned by unit tests. A third case, `season_history_two_seasons`, is
+intermittently rejected by the number guard for reasons that predate this release (#321).
+
+**What the tester got wrong matters as much as what it got right.** Of twelve claims verified,
+eight were confirmed, two were the tester being wrong about Siege, one was not reproducible and
+one could not be settled. It reported "SolidSnake" as a player handle leaking into the operator
+column; Solid Snake is a real operator, id 1 in our own table, and the issue was drafted against
+r6-rec-parser before the operators table was checked. Chasing that mistake found a genuine defect
+the tester never saw, the `Operator(<numeric id>)` placeholder, now `r6-rec-parser#25`. The
+tester also claimed a rank-tier error that remains unresolved: our table and r6data agree with
+each other and public sources contradict both, so nothing was filed.
+
+**A prompt fix that cost three eval points before it earned them back.** #301's first wording used
+`kills_per_round` as its worked example and took the SQL eval to 49/52, priming the model toward
+per-round averages on unrelated questions. Two more wordings failed the same way. The shipped rule
+names no metric and holds 52/52. No defensive formatter check was added: 81.74 sits inside every
+plausible percentage bound, so a value guard would not have caught this one and would misfire on a
+legitimate percentage.
+
+**A refusal written as SQL is not a result.** Asked for a stat the historical schema does not
+record, the SQL agent wrote its refusal as a query: `SELECT 'No headshot data available in the
+schema' AS note;`. That executes fine and yields one row containing a sentence, which flowed into
+`rows` like a measurement and reached the viz layer. Worse, the number-tracing guard then dropped
+the prose entirely, so the player got a one-row table holding a sentence and no answer at all.
+#312 rejects a SELECT with no FROM before it runs, on the reasoning that a query which reads
+nothing can only return literals the model typed, and returns an honest "the dataset does not
+record that" instead. String literals are blanked before the check so a sentence containing the
+word "from" cannot pass itself off as a read.
+
+The prompt was deliberately left alone. #301 had just shown that a rule added to that same prompt
+can cost three eval points on unrelated questions, and the verification run made the case: the
+model produced a different fabrication, `SELECT NULL::text AS weapon_name WHERE FALSE`, which the
+code guard caught and no prompt wording would have anticipated. A non-SQL response also no longer
+vanishes into the retry loop; it raises its own error type and is counted as `non_sql_attempts` in
+the answer summary.
+
+**Also found while verifying, not fixed here.** `eval/api_cases.json` pins `rank: 15`, r6data's
+internal tier ID, which `docs/api-contract.md` explicitly says is deliberately not what the API
+returns. The API eval has been 10/11 for some time and the README still advertises 11/11 (#309).
+
 ## v3.67 — A Sixth Eval Suite, and the Scope Boundary It Was Built to Measure
 
 **SQL eval 52/52, recovering the point #289 cost. Router eval 65/65, a new sixth suite. Live

@@ -226,3 +226,27 @@ def test_partial_comparison_failure_surfaces_as_warning_with_data():
     assert result["rows"][0]["player"] == "greasyjam"
     assert "ghost" in result["warning"]
     assert "player not found" in result["warning"]
+
+
+OPERATOR_ROWS = [
+    {"operator": "Ash", "side": "Attacker", "kd": 1.37, "round_win_percent": 50.0,
+     "match_win_percent": 44.07, "rounds_played": 70, "matches_played": 59},
+    {"operator": "Jäger", "side": "Defender", "kd": 0.4, "round_win_percent": 42.86,
+     "match_win_percent": 66.67, "rounds_played": 7, "matches_played": 6},
+]
+
+
+def test_operator_stats_rows_carry_a_win_rate_disambiguation_note():
+    # The rows carry two win rates and two play counts, so without this the narration was
+    # free to call whichever one it picked "win rate" while the panel showed the other.
+    result = _run(_classification(stat_type="operator_stats"), rows=OPERATOR_ROWS)
+    note = result["narration_context_note"]
+    assert "round_win_percent" in note
+    assert "match_win_percent" in note
+    assert "rounds_played" in note
+    assert "matches_played" in note
+
+
+def test_non_operator_stat_types_get_no_win_rate_note():
+    result = _run(_classification(stat_type="season_history"))
+    assert result.get("narration_context_note") is None

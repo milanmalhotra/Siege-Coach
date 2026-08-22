@@ -15,6 +15,11 @@ function baseGrid(palette) {
   }
 }
 
+function radarTickLabel(palette) {
+  return { show: true, showMinLabel: false, color: palette.textDim,
+    fontFamily: palette.fontMono, fontSize: 9, backgroundColor: 'transparent' }
+}
+
 // Ignores the hovered params and always lists every axis for both series (issue #213) --
 // a per-vertex tooltip would only ever show one point at a time, defeating the "is this
 // good?" comparison the reference polygon exists for.
@@ -22,18 +27,24 @@ function radarTooltipFormatter(card) {
   return () => {
     const lines = card.axes.map((a, i) => {
       const ref = card.reference ? ` (${card.reference.label} ${card.reference.values[i]})` : ''
-      return `${a.label}: ${a.value}${ref}`
+      // The word "weight" has to travel with the share: beside a metric name on its own it
+      // reads as the player's value for that metric.
+      const weight = a.weightShare != null ? ` · weight ${a.weightShare}% of the score` : ''
+      // "/ 100" because the plotted value is a 0-100 index, not the raw stat the prose quotes.
+      return `${a.label}: ${a.value} / 100${ref}${weight}`
     })
     return lines.join('<br/>')
   }
 }
 
 function radarOption(card, palette) {
+  const playerName = card.seriesLabel ?? card.title
   const series = [{
     type: 'radar',
+    itemStyle: { color: palette.accent },
     data: [{
       value: card.axes.map((a) => a.value),
-      name: card.title,
+      name: playerName,
       areaStyle: { color: palette.accent, opacity: 0.25 },
       lineStyle: { color: palette.accent },
       itemStyle: { color: palette.accent },
@@ -44,6 +55,7 @@ function radarOption(card, palette) {
     // rather than competing with the primary polygon's filled area.
     series.push({
       type: 'radar',
+      itemStyle: { color: palette.textDim },
       data: [{
         value: card.reference.values,
         name: card.reference.label,
@@ -61,9 +73,28 @@ function radarOption(card, palette) {
     },
     tooltip: { backgroundColor: palette.panel, borderColor: palette.border,
       textStyle: { color: palette.text }, formatter: radarTooltipFormatter(card) },
+    // Names both polygons: the chart draws two and nothing else says which is the player
+    // and which the baseline.
+    legend: {
+      data: card.reference ? [playerName, card.reference.label] : [playerName],
+      bottom: 0,
+      itemGap: 18,
+      icon: 'roundRect',
+      textStyle: axisText(palette),
+    },
     radar: {
-      indicator: card.axes.map((a) => ({ name: a.label, max: 100 })),
+      // Ring ticks on the first axis only. Without them a vertex position carries no scale;
+      // repeated on all six axes they bury the polygon.
+      indicator: card.axes.map((a, i) => (i === 0
+        ? { name: a.label, max: 100, axisLabel: radarTickLabel(palette) }
+        : { name: a.label, max: 100 })),
+      // Pulled in from the default 75% and lifted off center to clear the legend below.
+      radius: '58%',
+      center: ['50%', '46%'],
       axisName: axisText(palette),
+      // 4 splits gives 25/50/75/100, which stays legible at this chart height.
+      splitNumber: 4,
+      axisLabel: { show: false },
       splitLine: { lineStyle: { color: palette.border } },
       splitArea: { show: false },
       axisLine: { lineStyle: { color: palette.border } },

@@ -449,6 +449,41 @@
   color: var(--text-dim);
 }
 
+/* Which population an answer came from. Deliberately quiet: it is context a player takes in
+   alongside the answer, not a warning about it. */
+
+.coach-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 452px;
+}
+
+.source-badge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+
+.source-badge-key {
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
+.source-badge-label {
+  font-weight: 600;
+  color: var(--text);
+}
+
 .input-wrap {
   flex: 0 0 auto;
   height: 52px;
@@ -493,6 +528,12 @@
   letter-spacing: 1.2px;
   color: var(--text-dim);
   margin: 0 0 16px;
+}
+
+/* Pulled up under the header so it reads as that header's caption rather than as a stray
+   line floating above the cards. */
+.viz-header + .source-badge {
+  margin: -12px 0 16px;
 }
 
 .viz-grid {

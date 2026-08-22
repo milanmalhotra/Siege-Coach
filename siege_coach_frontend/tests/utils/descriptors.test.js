@@ -233,20 +233,20 @@ describe('matchMetrics', () => {
       expect(matchMetrics(q)).toEqual(['kd'])
     }
   })
-  it('win phrasings pick win_percent only', () => {
+  it('win phrasings pick both win rates, never one unlabeled "win rate"', () => {
     for (const q of ['best win rate operator', 'winrate per op', 'which op wins most']) {
-      expect(matchMetrics(q)).toEqual(['win_percent'])
+      expect(matchMetrics(q)).toEqual(['round_win_percent', 'match_win_percent'])
     }
   })
-  it('both or neither picks both', () => {
-    expect(matchMetrics('kd and win rate per op')).toEqual(['kd', 'win_percent'])
-    expect(matchMetrics('who is my best operator?')).toEqual(['kd', 'win_percent'])
+  it('both or neither picks every metric', () => {
+    expect(matchMetrics('kd and win rate per op')).toEqual(['kd', 'round_win_percent', 'match_win_percent'])
+    expect(matchMetrics('who is my best operator?')).toEqual(['kd', 'round_win_percent', 'match_win_percent'])
   })
   it('"skill" phrasings do not falsely trigger kd (bounded kill regex)', () => {
     // 'skill' must not match the kill alternative; bare 'rank' must not match win either,
-    // so this stays ambiguous -> both metrics.
-    expect(matchMetrics('what about my skill rank')).toEqual(['kd', 'win_percent'])
-    expect(matchMetrics('how skilled am I with Ace')).toEqual(['kd', 'win_percent'])
+    // so this stays ambiguous -> every metric.
+    expect(matchMetrics('what about my skill rank')).toEqual(['kd', 'round_win_percent', 'match_win_percent'])
+    expect(matchMetrics('how skilled am I with Ace')).toEqual(['kd', 'round_win_percent', 'match_win_percent'])
   })
   it('"killed" still matches the bounded kill regex', () => {
     expect(matchMetrics('who killed me most')).toEqual(['kd'])
@@ -255,9 +255,9 @@ describe('matchMetrics', () => {
 
 describe('live:operator_stats', () => {
   const rows = [
-    { operator: 'Osa', side: 'Attacker', kd: 1.06, win_percent: 50.0, headshot_percent: 29.4, kills: 17, deaths: 16, matches_played: 24 },
-    { operator: 'Kaid', side: 'Defender', kd: 1.5, win_percent: 73.7, headshot_percent: 46.7, kills: 15, deaths: 10, matches_played: 19 },
-    { operator: 'Twitch', side: 'Attacker', kd: 0.62, win_percent: 56.3, headshot_percent: 0.0, kills: 8, deaths: 13, matches_played: 16 },
+    { operator: 'Osa', side: 'Attacker', kd: 1.06, round_win_percent: 50.0, match_win_percent: 44.1, headshot_percent: 29.4, kills: 17, deaths: 16, rounds_played: 31, matches_played: 24 },
+    { operator: 'Kaid', side: 'Defender', kd: 1.5, round_win_percent: 73.7, match_win_percent: 68.4, headshot_percent: 46.7, kills: 15, deaths: 10, rounds_played: 26, matches_played: 19 },
+    { operator: 'Twitch', side: 'Attacker', kd: 0.62, round_win_percent: 56.3, match_win_percent: 50.0, headshot_percent: 0.0, kills: 8, deaths: 13, rounds_played: 21, matches_played: 16 },
   ]
   const result = { source: 'live', rows, error: null, live_meta: { stat_type: 'operator_stats' } }
 
@@ -276,28 +276,48 @@ describe('live:operator_stats', () => {
     expect(table.columns[table.iconColumn]).toBe('OPERATOR')
     expect(table.icons[0]).toMatch(/osa\.svg/) // rows[0] in the fixture is Osa (table isn't sorted)
   })
-  it('formats win_percent/headshot_percent with % but leaves kd (not a percentage) alone (issue #145)', () => {
+  it('formats the percent columns with % but leaves kd (not a percentage) alone (issue #145)', () => {
     const cards = structuredCards('kd by operator?', result)
     const table = cards.find((c) => c.kind === 'table')
-    // columns: OPERATOR, SIDE, KD, WIN PERCENT, HEADSHOT PERCENT, MATCHES PLAYED
-    expect(table.rows[0]).toEqual(['Osa', 'Attacker', '1.06', '50%', '29.4%', '24'])
+    expect(table.columns).toEqual([
+      'OPERATOR', 'SIDE', 'KD', 'ROUND WIN RATE', 'MATCH WIN RATE',
+      'HEADSHOT PERCENT', 'ROUNDS PLAYED', 'MATCHES PLAYED',
+    ])
+    expect(table.rows[0]).toEqual(['Osa', 'Attacker', '1.06', '50%', '44.1%', '29.4%', '31', '24'])
   })
-  it('ambiguous question → both bars cards', () => {
+  it('table carries both win rates and both play counts so any quoted number is reconcilable (issue #299)', () => {
+    const cards = structuredCards('compare my Osa and my Kaid side by side', result)
+    const table = cards.find((c) => c.kind === 'table')
+    expect(table.columns).toContain('ROUND WIN RATE')
+    expect(table.columns).toContain('MATCH WIN RATE')
+    expect(table.columns).toContain('ROUNDS PLAYED')
+    expect(table.columns).toContain('MATCHES PLAYED')
+    expect(table.columns).not.toContain('WIN RATE')
+  })
+  it('ambiguous question → one bars card per metric, each naming its denominator', () => {
     const cards = structuredCards('best operator?', result)
-    expect(cards.filter((c) => c.kind === 'bars').map((c) => c.title)).toEqual(['K/D', 'WIN RATE'])
+    expect(cards.filter((c) => c.kind === 'bars').map((c) => c.title))
+      .toEqual(['K/D', 'ROUND WIN RATE', 'MATCH WIN RATE'])
+  })
+  it('bar values carry the same units as the table cell for the same number', () => {
+    const bars = structuredCards('best operator?', result).filter((c) => c.kind === 'bars')
+    expect(bars.find((c) => c.title === 'ROUND WIN RATE').rows[0].display).toBe('73.7%')
+    expect(bars.find((c) => c.title === 'MATCH WIN RATE').rows[0].display).toBe('68.4%')
+    expect(bars.find((c) => c.title === 'K/D').rows[0].display).toBe('1.5')
   })
   it('caps bars at top 10 by metric', () => {
     const many = Array.from({ length: 30 }, (_, i) => ({
-      operator: `Op${i}`, side: 'Attacker', kd: i / 10, win_percent: 50,
-      headshot_percent: 10, kills: i, deaths: 10, matches_played: 5,
+      operator: `Op${i}`, side: 'Attacker', kd: i / 10, round_win_percent: 50,
+      match_win_percent: 50, headshot_percent: 10, kills: i, deaths: 10,
+      rounds_played: 7, matches_played: 5,
     }))
     const cards = structuredCards('kd?', { ...result, rows: many })
     expect(cards.find((c) => c.kind === 'bars').rows).toHaveLength(10)
   })
   it('two-player comparison: qualifies bar labels and adds a player table column when operators overlap', () => {
     const comparisonRows = [
-      { operator: 'Kaid', side: 'Defender', kd: 1.5, win_percent: 73.7, headshot_percent: 46.7, kills: 15, deaths: 10, matches_played: 19, player: 'GreasyJam' },
-      { operator: 'Kaid', side: 'Defender', kd: 0.8, win_percent: 40.0, headshot_percent: 20.0, kills: 8, deaths: 10, matches_played: 12, player: 'Xquiset' },
+      { operator: 'Kaid', side: 'Defender', kd: 1.5, round_win_percent: 73.7, match_win_percent: 68.4, headshot_percent: 46.7, kills: 15, deaths: 10, rounds_played: 26, matches_played: 19, player: 'GreasyJam' },
+      { operator: 'Kaid', side: 'Defender', kd: 0.8, round_win_percent: 40.0, match_win_percent: 33.3, headshot_percent: 20.0, kills: 8, deaths: 10, rounds_played: 15, matches_played: 12, player: 'Xquiset' },
     ]
     const cards = structuredCards('kd by operator, GreasyJam vs Xquiset?', { ...result, rows: comparisonRows })
     const bars = cards.find((c) => c.kind === 'bars')
@@ -413,8 +433,31 @@ describe('replay_match_history', () => {
     expect(table.tones).toEqual(['good', 'bad', null])
     const tiles = cards.find((c) => c.kind === 'tiles')
     expect(tiles.tiles[1]).toEqual({ label: 'RECORD', value: '1–1', tone: undefined })
+    // This fixture's third match has no result, so the record covers 2 of the 3 shown and
+    // says so, on the tile strip and in the verdict.
+    expect(tiles.tiles[2]).toEqual({ label: 'NO RESULT', value: '1', tone: undefined })
     // Issue #218: the deterministic verdict-line pattern generalized to match-history tiles.
-    expect(tiles.verdict).toBe('Won 1 of 2, 1.29 K/D.')
+    expect(tiles.verdict).toBe('Won 1 of 2 with a recorded result, 1 without, 1.29 K/D.')
+  })
+
+  // Issue #304: a single-round fragment has no result, so it counts toward MATCHES but not
+  // toward RECORD. The panel has to account for the gap rather than show two denominators
+  // side by side and let the player work out which one is missing a match.
+  it('accounts for matches with no recorded result beside the record', () => {
+    const calypso = [
+      { match_id: 'f', played_at: '2026-07-18T16:35:20Z', map: 'Calypso Casino', mode: 'Bomb', blue_score: 0, orange_score: 0, rounds_played: 1, kills: 0, deaths: 0, won: null },
+      { match_id: 'b', played_at: '2026-07-17T23:48:57Z', map: 'Calypso Casino', mode: 'Bomb', blue_score: 3, orange_score: 5, rounds_played: 8, kills: 7, deaths: 7, shot_accuracy_pct: 13.25, won: false },
+      { match_id: 'a', played_at: '2026-07-17T21:38:10Z', map: 'Calypso Casino', mode: 'QuickMatchBomb', blue_score: 1, orange_score: 3, rounds_played: 4, kills: 1, deaths: 3, shot_accuracy_pct: 14.29, won: false },
+    ]
+    const tiles = structuredCards('how do I do on Calypso Casino?', {
+      source: 'replay_match_history', rows: calypso, error: null,
+    }).find((c) => c.kind === 'tiles')
+    expect(tiles.tiles.slice(0, 3)).toEqual([
+      { label: 'MATCHES', value: '3', tone: undefined },
+      { label: 'RECORD', value: '0–2', tone: undefined },
+      { label: 'NO RESULT', value: '1', tone: undefined },
+    ])
+    expect(tiles.verdict).toBe('Won 0 of 2 with a recorded result, 1 without, 0.80 K/D.')
   })
 
   it('omits the RECORD tile and the verdict when no match has a known result', () => {
@@ -517,17 +560,17 @@ const ROUND_TABS_RESULT = {
       {
         round_number: 0,
         attack: [
-          { username: 'GreasyJam', operator: 'Ace', kills: 2, deaths: 1, headshot_pct: 50,
-            shot_accuracy_pct: 28.4, shots_fired: 74, shots_hit: 21, primary_weapon: 'R4-C',
-            is_clutch: false, rank_points_at_match: 3100 },
-          { username: 'Teammate', operator: 'Thermite', kills: 4, deaths: 0, headshot_pct: 100,
-            shot_accuracy_pct: 60, shots_fired: 10, shots_hit: 6, primary_weapon: '556XI',
-            is_clutch: false },
+          { username: 'GreasyJam', operator: 'Ace', kills: 2, deaths: 1, headshots: 1,
+            headshot_pct: 4.76, shot_accuracy_pct: 28.4, shots_fired: 74, shots_hit: 21,
+            primary_weapon: 'R4-C', is_clutch: false, rank_points_at_match: 3100 },
+          { username: 'Teammate', operator: 'Thermite', kills: 4, deaths: 0, headshots: 3,
+            headshot_pct: 50, shot_accuracy_pct: 60, shots_fired: 10, shots_hit: 6,
+            primary_weapon: '556XI', is_clutch: false },
         ],
         defense: [
-          { username: 'Foe1', operator: 'Bandit', kills: 0, deaths: 1, headshot_pct: 0,
-            shot_accuracy_pct: 10, shots_fired: 10, shots_hit: 1, primary_weapon: 'MP7',
-            is_clutch: false },
+          { username: 'Foe1', operator: 'Bandit', kills: 0, deaths: 1, headshots: 0,
+            headshot_pct: 0, shot_accuracy_pct: 10, shots_fired: 10, shots_hit: 1,
+            primary_weapon: 'MP7', is_clutch: false },
         ],
         kill_feed: [
           { type: 'kill', text: 'GreasyJam killed Foe1', time_in_seconds: 81,
@@ -553,9 +596,9 @@ const ROUND_TABS_RESULT = {
         round_number: 1,
         round_won: false,
         attack: [
-          { username: 'GreasyJam', operator: 'Ash', kills: 0, deaths: 1, headshot_pct: 0,
-            shot_accuracy_pct: 12, shots_fired: 25, shots_hit: 3, primary_weapon: 'R4-C',
-            is_clutch: true },
+          { username: 'GreasyJam', operator: 'Ash', kills: 0, deaths: 1, headshots: 0,
+            headshot_pct: 0, shot_accuracy_pct: 12, shots_fired: 25, shots_hit: 3,
+            primary_weapon: 'R4-C', is_clutch: true },
         ],
         defense: [],
         kill_feed: [],
@@ -577,10 +620,10 @@ describe('matchDetailCards round-tabs', () => {
     expect(tabs.rounds.map((r) => r.won)).toEqual([null, false])
     expect(tabs.rounds[0].attack).toEqual([
       ['GreasyJam', 'Ace', '2/1', '50%', '28.4%', 'R4-C'],
-      ['Teammate', 'Thermite', '4/0', '100%', '60%', '556XI'],
+      ['Teammate', 'Thermite', '4/0', '75%', '60%', '556XI'],
     ])
     expect(tabs.rounds[0].defense).toEqual([
-      ['Foe1', 'Bandit', '0/1', '0%', '10%', 'MP7'],
+      ['Foe1', 'Bandit', '0/1', '—', '10%', 'MP7'],
     ])
     expect(tabs.rounds[0].killFeed).toEqual([
       { type: 'kill', text: 'GreasyJam killed Foe1', clock: '1:21',
@@ -1079,5 +1122,52 @@ describe('match-history row drilldown', () => {
     const table = cards.find((c) => c.kind === 'table')
     expect(table.rowActions).toHaveLength(table.tones.length)
     expect(table.rowActions[1]).toContain('Chalet')
+  })
+})
+
+// The scoreboard's HS% sits beside K/D, where a Siege player reads it as headshots per kill.
+// It is built from headshots/kills for that reason, never from headshot_pct, which the backend
+// derives per shot hit (issue #300's numbers are the real match 319454b9 round 1).
+describe('matchDetailCards HS% column', () => {
+  const scoreboard = (attack) => {
+    const cards = structuredCards('how did my last match go?', {
+      source: 'replay_match_detail',
+      match_detail: {
+        match_id: '319454b9', username: 'GreasyJam', map: 'Skyscraper', mode: 'Bomb',
+        blue_score: 4, orange_score: 2,
+        rounds: [{ round_number: 0, attack, defense: [], kill_feed: [] }],
+      },
+    })
+    return cards.find((c) => c.kind === 'round-tabs').rounds[0].attack
+  }
+
+  it('reads headshots per kill, not per shot hit', () => {
+    expect(scoreboard([
+      { username: 'GreasyJam', operator: 'Warden', kills: 3, deaths: 1, headshots: 1,
+        shots_fired: 30, shots_hit: 11, headshot_pct: 9.09, shot_accuracy_pct: 36.67,
+        primary_weapon: 'M590A1' },
+      { username: 'JESUSsaves', operator: 'Glaz', kills: 2, deaths: 0, headshots: 1,
+        shots_fired: 12, shots_hit: 4, headshot_pct: 25, shot_accuracy_pct: 33.33,
+        primary_weapon: 'OTs-03' },
+    ])).toEqual([
+      ['GreasyJam', 'Warden', '3/1', '33%', '36.67%', 'M590A1'],
+      ['JESUSsaves', 'Glaz', '2/0', '50%', '33.33%', 'OTs-03'],
+    ])
+  })
+
+  it('shows no rate at all with zero kills, rather than a misleading 0%', () => {
+    expect(scoreboard([
+      { username: 'Xquiset', operator: 'Wamai', kills: 0, deaths: 1, headshots: 0,
+        shots_fired: 8, shots_hit: 3, headshot_pct: 0, shot_accuracy_pct: 37.5,
+        primary_weapon: 'MP5K' },
+    ])[0][3]).toBe('—')
+  })
+
+  it('shows no rate when the telemetry that would count headshots is missing', () => {
+    expect(scoreboard([
+      { username: 'AlwaysToxic', operator: 'Zofia', kills: 1, deaths: 0, headshots: null,
+        shots_fired: null, shots_hit: null, headshot_pct: null, shot_accuracy_pct: null,
+        primary_weapon: 'LMG-E' },
+    ])[0][3]).toBe('—')
   })
 })

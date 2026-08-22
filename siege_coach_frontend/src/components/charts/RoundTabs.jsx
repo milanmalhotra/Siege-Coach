@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import KillLine from '../KillLine.jsx'
 
-const KILL_FEED_ICONS = { kill: '×', plant: '▲', defuse: '▼', death: '·' }
+const KILL_FEED_ICONS = { kill: '×', plant: '▲', disable: '▼', death: '·' }
 
 // Keyed by column name (not position) for the same reason IconCell below matches by name --
 // content-dependent auto-layout was the bug (attack/defense tables and different rounds each

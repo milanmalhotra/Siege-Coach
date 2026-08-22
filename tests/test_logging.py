@@ -83,7 +83,7 @@ def test_answer_logs_summary_line_for_sql_source(caplog):
     fake_classification = {"intent": "historical"}
     with patch.object(dispatch, "classify_intent", return_value=fake_classification), \
          patch.object(dispatch, "get_schema_context", return_value="schema"), \
-         patch.object(dispatch, "ask_model", return_value="SELECT 1;"), \
+         patch.object(dispatch, "ask_model", return_value="SELECT 1 FROM maps;"), \
          patch.object(dispatch, "run_query", return_value=[{"x": 1}]):
         with caplog.at_level(logging.INFO):
             result = dispatch.answer("How many rounds?", narrate=False)

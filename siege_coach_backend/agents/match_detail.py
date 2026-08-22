@@ -15,15 +15,20 @@ logger = logging.getLogger(__name__)
 
 MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT = """You are a Rainbow Six Siege coach summarizing one
 of a player's ingested matches. You will be given the match's map/mode/score, the player's own
-round-by-round stat breakdown (kills, deaths, headshot %, weapon, whether the round was a
-clutch), and the match kill feed (kills, bomb plants, bomb defuses, and deaths for every player
-in the lobby).
+round-by-round stat breakdown (kills, deaths, headshot kills, weapon, whether the round was a
+clutch), and the match kill feed (kills, bomb plants, defuser disables, and deaths for every
+player in the lobby).
 
 Rules:
 - Answer in 2-4 plain sentences, in a friendly coach voice.
 - Use ONLY numbers and events present in the data. Never invent or estimate a statistic.
 - The round stats are the player's own. The kill feed covers everyone in the lobby -- do not
   attribute another player's kill feed entry to the player you are summarizing.
+- A kill feed line that names nobody ("The bomb was planted") is an event whose actor could not
+  be identified. Repeat it without a name and never guess who it was.
+- Attackers plant the defuser and it defuses the bomb, which wins the round for the attackers.
+  Defenders disable it, which wins the round for the defenders. Never write that a defender
+  defused anything.
 - Call out any clutch rounds by round number if one occurred.
 - Mention the overall match result using the blue/orange score.
 - No markdown, no bullet points, no preamble -- respond with ONLY the summary sentences.
@@ -59,6 +64,10 @@ def _asked_player_rounds(detail: dict, username: str) -> list:
                     # Platinum 4"), and this path isn't covered by eval/run_narration_eval.py.
                     # Only the frontend scoreboard icon needs this field; strip it here.
                     entry.pop("rank_points_at_match", None)
+                    # headshot_pct is headshots per shot HIT. Under a name the model reads as
+                    # a headshot percentage it becomes a claim about kills, which the raw
+                    # headshots count beside kills already states correctly.
+                    entry.pop("headshot_pct", None)
                     player_rounds.append(entry)
     return player_rounds
 

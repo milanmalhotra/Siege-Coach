@@ -345,6 +345,37 @@ def test_derive_local_round_stats_shots_and_accuracy():
     assert alice["headshot_pct"] == 100.0
 
 
+def test_derive_local_round_stats_counts_headshot_kill_with_no_matching_hit():
+    # The kill feed flags the headshot; hits[] has no record of that shot landing. Counting
+    # headshots out of hits[] loses the kill entirely.
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "matchFeedback": [_kill_event("alice", "bob", 140.0, headshot=True)],
+        "hits": [_hit("alice", "bob", 155.0)],
+        "shots": [_shot("alice", 155.0), _shot("alice", 140.0)],
+    }
+    rows = replay_ingest.derive_local_round_stats(round_json)
+    alice = {r["username"]: r for r in rows}["alice"]
+    assert alice["kills"] == 1
+    assert alice["headshots"] == 1
+
+
+def test_derive_local_round_stats_headshots_never_exceed_kills():
+    # A teamkill earns no kill credit, so it must earn no headshot credit either, or
+    # headshots/kills reads over 100%.
+    round_json = {
+        **LOCAL_ROUND_TEAMKILL,
+        "matchFeedback": [
+            _kill_event("alice", "carol", 150.0, headshot=True),
+            _kill_event("alice", "bob", 140.0, headshot=True),
+        ],
+    }
+    rows = replay_ingest.derive_local_round_stats(round_json)
+    alice = {r["username"]: r for r in rows}["alice"]
+    assert alice["kills"] == 1
+    assert alice["headshots"] == 1
+
+
 def test_derive_local_round_stats_telemetry_missing_guard():
     # bob's killer (alice) has real shots/hits, but bob himself never fires -- this is the
     # ordinary "genuinely fired nothing" case, not telemetry-missing. To test the guard we
@@ -362,8 +393,23 @@ def test_derive_local_round_stats_telemetry_missing_guard():
     assert bob["shots_fired"] is None
     assert bob["shots_hit"] is None
     assert bob["shot_accuracy_pct"] is None
-    assert bob["headshots"] is None
+    # headshots comes off the same kill feed as kills, so missing shot telemetry cannot
+    # make it unknowable: bob's one kill was not a headshot.
+    assert bob["headshots"] == 0
     assert bob["headshot_pct"] is None
+
+
+def test_derive_local_round_stats_counts_headshots_with_no_shot_telemetry():
+    round_json = {
+        **LOCAL_ROUND_BASIC,
+        "matchFeedback": [_kill_event("bob", "alice", 140.0, headshot=True)],
+        "shots": [_shot(None, 140.0)],
+        "hits": [],
+    }
+    rows = replay_ingest.derive_local_round_stats(round_json)
+    bob = {r["username"]: r for r in rows}["bob"]
+    assert bob["shots_hit"] is None
+    assert bob["headshots"] == 1
 
 
 def test_derive_local_round_stats_zero_shots_without_kills_stays_zero():
@@ -454,10 +500,11 @@ def test_derive_local_round_stats_clutch_skips_kill_with_victim_not_in_players()
 
 
 def test_derive_local_round_stats_no_winner_round_ingests_with_no_clutches():
-    # Issue #116: a truncated/corrupt .rec or abandoned match can produce a round where NO
-    # team has won=True. That must be a handled case (a clutch requires the survivor's team
-    # to have won, so no winner simply means nobody clutched) -- not a StopIteration that
-    # fails the whole match and poisons its folder into a parse-and-fail loop.
+    # Issue #116: a truncated/corrupt .rec or abandoned match can produce a round whose
+    # winner is unresolvable -- here neither cumulative score moved off the 0-0 baseline.
+    # That must be a handled case (a clutch requires the survivor's team to have won, so no
+    # winner simply means nobody clutched) -- not a crash that fails the whole match and
+    # poisons its folder into a parse-and-fail loop.
     no_winner = {
         **LOCAL_CLUTCH_ROUND,
         "teams": [
@@ -471,6 +518,81 @@ def test_derive_local_round_stats_no_winner_round_ingests_with_no_clutches():
     # alice is still the sole survivor while enemies live, but with no winning team she
     # cannot have clutched.
     assert by_username["alice"]["is_clutch"] is False
+
+
+# --- issue #306: clutch detection must not read teams[].won ----------------------------------
+
+def _double_winner_round(your_score, enemy_score):
+    # 20 of 148 live rounds report won=true for BOTH teams (r6-rec-parser issue #24 stamps the
+    # DefusedBomb condition onto Defense as well). teams[].score stays coherent, so it decides.
+    return {
+        **LOCAL_CLUTCH_ROUND,
+        "teams": [
+            {"name": "YOUR TEAM", "startingScore": 0, "score": your_score, "won": True,
+             "role": "Attack"},
+            {"name": "ENEMY TEAM", "startingScore": 0, "score": enemy_score, "won": True,
+             "role": "Defense"},
+        ],
+    }
+
+
+def test_derive_local_round_stats_clutch_ignores_won_when_both_teams_claim_the_round():
+    # alice is the sole survivor with an enemy alive, but the score says her team (index 0)
+    # did not take the round, so it is not a clutch. Reading teams[].won resolves the winner
+    # to whichever team is listed first, which would call this True.
+    rows = replay_ingest.derive_local_round_stats(_double_winner_round(0, 1))
+    assert {r["username"]: r for r in rows}["alice"]["is_clutch"] is False
+
+
+def test_derive_local_round_stats_clutch_true_when_the_score_says_the_survivor_won():
+    rows = replay_ingest.derive_local_round_stats(_double_winner_round(1, 0))
+    assert {r["username"]: r for r in rows}["alice"]["is_clutch"] is True
+
+
+def test_derive_local_round_stats_clutch_resolves_the_winner_against_the_previous_round():
+    # teams[].score is cumulative, so a mid-match round only names a winner relative to the
+    # round before it: 2-3 is a win for team 0 after 1-3, and a loss after 2-2.
+    mid_match = {
+        **LOCAL_CLUTCH_ROUND,
+        "teams": [
+            {"name": "YOUR TEAM", "startingScore": 0, "score": 2, "won": True, "role": "Attack"},
+            {"name": "ENEMY TEAM", "startingScore": 0, "score": 3, "won": True, "role": "Defense"},
+        ],
+    }
+    won = replay_ingest.derive_local_round_stats(mid_match, prev_scores=(1, 3))
+    assert {r["username"]: r for r in won}["alice"]["is_clutch"] is True
+
+    lost = replay_ingest.derive_local_round_stats(mid_match, prev_scores=(2, 2))
+    assert {r["username"]: r for r in lost}["alice"]["is_clutch"] is False
+
+
+def test_insert_derived_rows_local_carries_cumulative_scores_between_rounds():
+    # The per-round derive is pure, so the cumulative baseline has to come from the caller.
+    # Round 1 is 1-1 after a 1-0 round 0: the enemy took it and alice did not clutch.
+    class _StubCursor:
+        def __init__(self):
+            self.clutches = []
+
+        def execute(self, sql, params):
+            if "replay_operator_round_stats" in sql and params[2] == "alice":
+                self.clutches.append((params[1], params[-1]))
+
+    def _round(your_score, enemy_score):
+        return {
+            **LOCAL_CLUTCH_ROUND,
+            "teams": [
+                {"name": "YOUR TEAM", "startingScore": 0, "score": your_score, "won": True,
+                 "role": "Attack"},
+                {"name": "ENEMY TEAM", "startingScore": 0, "score": enemy_score, "won": True,
+                 "role": "Defense"},
+            ],
+        }
+
+    cur = _StubCursor()
+    replay_ingest._insert_derived_rows_local(
+        cur, "m", {"rounds": [_round(1, 0), _round(1, 1)]}
+    )
+    assert cur.clutches == [(0, True), (1, False)]
 
 
 # --- derive_local_engagements (issue #66) ------------------------------------------------
@@ -2377,7 +2499,7 @@ def test_get_match_detail_kill_feed_covers_all_four_event_types_in_clock_order(
          "killer_operator": None, "kill_cause": None,
          "kill_cause_confirmed": False, "target_operator": None},
         {"type": "plant", "text": "GreasyJam planted the bomb", "time_in_seconds": 63.0, "actor_operator": None},
-        {"type": "defuse", "text": "MeanBarrel defused the bomb", "time_in_seconds": 20.0, "actor_operator": None},
+        {"type": "disable", "text": "MeanBarrel disabled the defuser", "time_in_seconds": 20.0, "actor_operator": None},
     ]
 
 
@@ -3232,6 +3354,68 @@ def test_build_kill_feed_blanks_an_impossible_clock_but_keeps_the_entry():
     assert len(feed) == 1
     assert feed[0]["time_in_seconds"] is None
     assert feed[0]["killer"] == "GreasyJam"
+
+
+# --- attackers plant the defuser; defenders disable it ---
+
+def _plant_round(role, event_name="DefuserPlantComplete", operator="Warden"):
+    return {
+        "teams": [{"role": "Attack"}, {"role": "Defense"}],
+        "players": [{"username": "GreasyJam", "teamIndex": 0 if role == "Attack" else 1}],
+        "loadouts": [{"username": "GreasyJam", "operator": {"name": operator}}],
+        "matchFeedback": [
+            {"type": {"name": event_name}, "username": "GreasyJam", "timeInSeconds": 63.0},
+        ],
+    }
+
+
+def test_build_kill_feed_will_not_credit_a_plant_to_a_defender():
+    """A defender cannot plant. The plant still happened, so the line keeps its place and its
+    clock with no name on it, and no attacker is invented to take the credit."""
+    feed = replay_ingest._build_kill_feed(_plant_round("Defense"))
+
+    assert feed == [{"type": "plant", "text": "The bomb was planted",
+                     "time_in_seconds": 63.0, "actor_operator": None}]
+
+
+def test_build_kill_feed_keeps_an_attacker_plant_attributed():
+    feed = replay_ingest._build_kill_feed(_plant_round("Attack", operator="Ash"))
+
+    assert feed == [{"type": "plant", "text": "GreasyJam planted the bomb",
+                     "time_in_seconds": 63.0, "actor_operator": "Ash"}]
+
+
+def test_build_kill_feed_keeps_a_defender_disable_attributed():
+    """Disabling the defuser is the defenders' job, so this is the one side-checked event type
+    that must stay named."""
+    feed = replay_ingest._build_kill_feed(
+        _plant_round("Defense", event_name="DefuserDisableComplete"))
+
+    assert feed == [{"type": "disable", "text": "GreasyJam disabled the defuser",
+                     "time_in_seconds": 63.0, "actor_operator": "Warden"}]
+
+
+def test_build_kill_feed_never_calls_a_disable_a_defuse():
+    """In Siege the defuser defuses the bomb and the ATTACKERS win, so describing a defender's
+    disable as a defuse tells the player they did the opposite of what they did."""
+    feed = replay_ingest._build_kill_feed(
+        _plant_round("Defense", event_name="DefuserDisableComplete"))
+
+    assert "defused" not in feed[0]["text"]
+    assert replay_ingest.KILL_FEED_EVENT_TYPES["DefuserDisableComplete"] == "disable"
+
+
+def test_build_kill_feed_keeps_a_plant_attributed_when_the_side_is_unknown():
+    """An unresolvable side is not evidence of an impossible event -- same never-guess rule the
+    rest of this module follows."""
+    round_data = _plant_round("Defense")
+    round_data["players"] = []
+    round_data["teams"] = []
+
+    feed = replay_ingest._build_kill_feed(round_data)
+
+    assert feed == [{"type": "plant", "text": "GreasyJam planted the bomb",
+                     "time_in_seconds": 63.0, "actor_operator": "Warden"}]
 
 
 # --- custom lobbies are practice, not results (issue #292) ---
