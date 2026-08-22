@@ -166,15 +166,23 @@ function banStatusCards(question, result) {
 }
 
 const MAX_BAR_ROWS = 10
-const METRIC_TITLES = { kd: 'K/D', win_percent: 'WIN RATE' }
+const METRIC_TITLES = {
+  kd: 'K/D',
+  round_win_percent: 'ROUND WIN RATE',
+  match_win_percent: 'MATCH WIN RATE',
+}
+
+// Both win rates, never one alone: an operator can win more rounds and fewer matches, so a
+// single card titled "WIN RATE" claims more than the data supports.
+const WIN_METRICS = ['round_win_percent', 'match_win_percent']
 
 export function matchMetrics(question) {
   const q = question.toLowerCase()
   const wantsKd = /\bk\/?d\b|\bkills?\b|\bkilled\b/.test(q)
   const wantsWr = /win\s?-?rate|win\s?%|win\s?percent|\bwins?\b/.test(q)
   if (wantsKd && !wantsWr) return ['kd']
-  if (wantsWr && !wantsKd) return ['win_percent']
-  return ['kd', 'win_percent']
+  if (wantsWr && !wantsKd) return [...WIN_METRICS]
+  return ['kd', ...WIN_METRICS]
 }
 
 function descriptorTable(rows, columns, { iconColumn, iconFor } = {}) {
@@ -209,6 +217,8 @@ function operatorStatsCards(question, result) {
     const withMetric = rows.filter((r) => typeof r[metric] === 'number')
     if (withMetric.length < 2) continue
     if (new Set(withMetric.map((r) => r[metric])).size < 2) continue
+    // Same formatter as the table below, so a bar and its table cell state one number one way.
+    const metricValues = withMetric.map((r) => r[metric])
     cards.push({
       kind: 'bars',
       title: METRIC_TITLES[metric],
@@ -216,16 +226,18 @@ function operatorStatsCards(question, result) {
         .map((r) => ({
           label: multiPlayer && r.player ? `${r.operator} (${r.player})` : r.operator,
           value: r[metric],
-          display: String(r[metric]),
+          display: fmtCell(metric, r[metric], metricValues),
           icon: operatorIconUrl(r.operator),
         }))
         .sort((a, b) => b.value - a.value)
         .slice(0, MAX_BAR_ROWS),
     })
   }
+  // Both win rates and both play counts, so whichever pair the prose quotes is on screen.
   cards.push(descriptorTable(rows, [
     ...(multiPlayer ? ['player'] : []),
-    'operator', 'side', 'kd', 'win_percent', 'headshot_percent', 'matches_played',
+    'operator', 'side', 'kd', 'round_win_percent', 'match_win_percent', 'headshot_percent',
+    'rounds_played', 'matches_played',
   ], { iconColumn: 'operator', iconFor: (r) => operatorIconUrl(r.operator) }))
   return cards
 }

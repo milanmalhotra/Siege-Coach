@@ -32,6 +32,19 @@ unchanged."""
 DEFAULT_SEASON_PLAYLIST = "ranked"  # "am I improving" in Siege almost always means ranked
 SEASON_HISTORY_MAX_SEASONS = 5  # trend questions show the last N seasons, newest first
 
+# An operator row carries two win rates and two play counts that routinely disagree (Ash wins
+# 50% of rounds but 44.07% of matches), so prose saying only "win rate" cannot be reconciled
+# with the panel beside it, which labels both.
+OPERATOR_STATS_NARRATION_NOTE = (
+    "Note: each operator row carries TWO different win rates and TWO different play counts. "
+    "round_win_percent is the share of ROUNDS won and rounds_played counts rounds; "
+    "match_win_percent is the share of MATCHES won and matches_played counts matches. They "
+    "measure different things and often disagree. Whenever you state one, say which it is "
+    "(\"round win rate\", \"match win rate\", \"rounds played\", \"matches played\"). Never "
+    "write just \"win rate\" or \"games\", and never compare one operator's round win rate "
+    "against another operator's match win rate."
+)
+
 
 def _canonical(row: dict) -> str:
     return json.dumps(row, sort_keys=True, default=str)
@@ -91,6 +104,9 @@ def answer_live(question: str, classification: dict) -> dict:
     answers the question (its prompt prefers "career" unless rank/MMR is needed, since rank
     has no all-time equivalent). A career_stats fetch failure only ever downgrades to a
     warning -- the primary fetch already covers the question.
+    For stat_type "operator_stats" the result also carries a "narration_context_note"
+    (popped by _attach_narration, so it never reaches the API response) telling the
+    narration step to name which win rate and which play count it quotes.
     """
     usernames = classification.get("usernames") or []
     stat_type = classification.get("stat_type") or "stats"
@@ -186,7 +202,7 @@ def answer_live(question: str, classification: dict) -> dict:
     # error that would make chatLogic.js/vizspec.js discard the rows we do have (issue #114).
     warning = "; ".join(warnings + errors) if (warnings or errors) else None
 
-    return {
+    result = {
         "sql": None, "rows": rows, "error": None, "warning": warning, "retries": 0, "source": "live",
         "live_meta": {
             "usernames": usernames, "platform": platform, "stat_type": stat_type,
@@ -196,3 +212,6 @@ def answer_live(question: str, classification: dict) -> dict:
             "platform_assumed": platform_assumed,
         },
     }
+    if stat_type == "operator_stats":
+        result["narration_context_note"] = OPERATOR_STATS_NARRATION_NOTE
+    return result

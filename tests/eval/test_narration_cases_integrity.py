@@ -29,6 +29,13 @@ def test_subset_case_exceeds_narration_row_cap():
     assert len(subset_cases[0]["rows"]) > NARRATION_MAX_ROWS
 
 
+def test_two_win_rate_case_pins_the_note_the_live_agent_actually_sends():
+    # The case is only evidence about production if it carries production's own note verbatim.
+    from siege_coach_backend.agents.live import OPERATOR_STATS_NARRATION_NOTE
+    case = next(c for c in _cases() if c["id"] == "operator_two_win_rates_named")
+    assert case["context_note"] == OPERATOR_STATS_NARRATION_NOTE
+
+
 def test_must_mention_terms_exist_in_case_rows_or_question():
     # A must_mention term the data cannot support would make the case unpassable.
     for case in _cases():

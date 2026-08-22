@@ -9,6 +9,10 @@ describe('vizFormat', () => {
     expect(prettyLabel('kd_ratio')).toBe('KD RATIO')
     expect(prettyLabel('rank_points')).toBe('RANK POINTS')
   })
+  it('prettyLabel spells the two win rates out in full (issue #299)', () => {
+    expect(prettyLabel('round_win_percent')).toBe('ROUND WIN RATE')
+    expect(prettyLabel('match_win_percent')).toBe('MATCH WIN RATE')
+  })
   it('fmtNumber adds thousands separators and dashes nulls', () => {
     expect(fmtNumber(3041)).toBe('3,041')
     expect(fmtNumber(0)).toBe('0')
@@ -30,8 +34,8 @@ describe('fmtCell', () => {
     expect(fmtCell('shot_accuracy_pct', 21.4, [21.4, 33.333])).toBe('21.4%')
     expect(fmtCell('shot_accuracy_pct', 33.333, [21.4, 33.333])).toBe('33.33%')
   })
-  it('also handles the _percent spelling (headshot_percent, win_percent -- live API naming)', () => {
-    expect(fmtCell('win_percent', 53.43, [53.43, 51.61])).toBe('53.43%')
+  it('also handles the _percent spelling (headshot_percent, match_win_percent -- live API naming)', () => {
+    expect(fmtCell('match_win_percent', 53.43, [53.43, 51.61])).toBe('53.43%')
   })
   it('rescales a whole _rate column that is anomalously 0-1 fractional', () => {
     // This app's own convention (api-contract.md) is 0-100 for every *_win_rate field --

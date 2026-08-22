@@ -164,7 +164,9 @@ Notes the diagram can't carry:
   actually cover. `_attach_narration()` pops it, so it shapes the prompt and never reaches the
   API response. `coaching_signal.py` uses it to state that its engagement totals span every map
   and both sides, since a question naming a map or side reaches the model even though no such
-  filter was applied.
+  filter was applied. `live.py` uses it on `operator_stats` to make the prose name which of the
+  row's two win rates and two play counts it is quoting, so the sentence and the panel beside it
+  can be reconciled (issue #299).
 - Every live/replay agent follows the **never-raise contract**: failures fold into
   `{"error": ...}` or empty rows, never an exception across a boundary (ADR-0005).
 - `agents/prompt_safety.py`'s `sanitize_untrusted()` is applied only to match-detail

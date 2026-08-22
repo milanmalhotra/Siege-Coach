@@ -318,5 +318,38 @@
     ],
     "context_note": null,
     "must_mention": []
+  },
+  {
+    "id": "operator_two_win_rates_named",
+    "question": "Compare my Ash and my Jager side by side.",
+    "rows": [
+      {
+        "operator": "Ash",
+        "side": "Attacker",
+        "kd": 1.37,
+        "round_win_percent": 50,
+        "headshot_percent": 68.66,
+        "rounds_played": 70,
+        "matches_played": 59,
+        "match_win_percent": 44.07,
+        "player": "GreasyJam"
+      },
+      {
+        "operator": "Jager",
+        "side": "Defender",
+        "kd": 0.4,
+        "round_win_percent": 42.86,
+        "headshot_percent": 100,
+        "rounds_played": 7,
+        "matches_played": 6,
+        "match_win_percent": 66.67,
+        "player": "GreasyJam"
+      }
+    ],
+    "context_note": "Note: each operator row carries TWO different win rates and TWO different play counts. round_win_percent is the share of ROUNDS won and rounds_played counts rounds; match_win_percent is the share of MATCHES won and matches_played counts matches. They measure different things and often disagree. Whenever you state one, say which it is (\"round win rate\", \"match win rate\", \"rounds played\", \"matches played\"). Never write just \"win rate\" or \"games\", and never compare one operator's round win rate against another operator's match win rate.",
+    "must_mention": [
+      "Ash",
+      "match"
+    ]
   }
 ]
