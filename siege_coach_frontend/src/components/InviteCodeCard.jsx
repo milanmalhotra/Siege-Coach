@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { postInviteCode } from '../utils/api.js'
+import mark from '../assets/logo-mark.svg'
 
 // First-run screen for the desktop build: one field, verified against the hosted proxy by the
 // backend (/api/invite-code) and stored on this machine. Also reachable later from the top bar
@@ -34,9 +35,9 @@ export default function InviteCodeCard({ onDone, onCancel }) {
       <form className="welcome-card" onSubmit={handleSubmit}>
         <div className="wordmark">
           <div className="word-row">
-            <span className="tick" />
-            <span className="rajdhani word-accent">Siege</span>
-            <span className="rajdhani word-plain">Coach</span>
+            <img className="wordmark-mark" src={mark} alt="" />
+            <span className="rajdhani word-plain">Siege</span>
+            <span className="rajdhani word-accent">Coach</span>
           </div>
           <p className="tagline">Enter your invite code to get started</p>
         </div>

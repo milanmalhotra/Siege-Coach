@@ -3,6 +3,7 @@ import { postSetup, getIngestStatus, getSetupDefaults } from '../utils/api.js'
 import { makeExampleProfile, formDefaults } from '../utils/exampleProfile.js'
 import { nextPollState } from '../utils/pollState.js'
 import { scanStatusLabel, scanProgressPercent } from '../utils/scanStatus.js'
+import mark from '../assets/logo-mark.svg'
 
 const POLL_MS = 750
 
@@ -127,9 +128,9 @@ export default function WelcomeCard({ defaults, onStarted }) {
       <form className="welcome-card" onSubmit={handleSubmit}>
         <div className="wordmark">
           <div className="word-row">
-            <span className="tick" />
-            <span className="rajdhani word-accent">Siege</span>
-            <span className="rajdhani word-plain">Coach</span>
+            <img className="wordmark-mark" src={mark} alt="" />
+            <span className="rajdhani word-plain">Siege</span>
+            <span className="rajdhani word-accent">Coach</span>
           </div>
           <p className="tagline">Your personal Rainbow Six Siege analytics coach</p>
         </div>

@@ -23,7 +23,11 @@
 .wordmark {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 8px;
+  text-align: center;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--border);
 }
 
 .word-row {
@@ -32,11 +36,11 @@
   gap: 10px;
 }
 
-.tick {
-  width: 6px;
-  height: 30px;
-  background: var(--accent);
-  display: inline-block;
+/* Shield aspect is 0.814:1, so height drives the size and width follows. */
+.wordmark-mark {
+  height: 56px;
+  width: auto;
+  display: block;
 }
 
 .word-accent,
@@ -252,11 +256,10 @@
   padding: 0;
 }
 
-.brand-tick {
-  width: 4px;
-  height: 18px;
-  background: var(--accent);
-  display: inline-block;
+.brand-mark {
+  height: 30px;
+  width: auto;
+  display: block;
 }
 
 .brand-text {

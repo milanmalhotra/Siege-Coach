@@ -1,4 +1,5 @@
 import { bootstrapProgressPercent, bootstrapLabel, isBootstrapError } from '../utils/bootstrapStatus.js'
+import mark from '../assets/logo-mark.svg'
 
 // The screens App.jsx shows before anything else on a desktop first run: a quiet splash while
 // the bootstrap status is unknown, a progress bar while the seed restores, and an explicit
@@ -14,9 +15,9 @@ export default function FirstRunGate({ status }) {
       <div className="welcome-card">
         <div className="wordmark">
           <div className="word-row">
-            <span className="tick" />
-            <span className="rajdhani word-accent">Siege</span>
-            <span className="rajdhani word-plain">Coach</span>
+            <img className="wordmark-mark" src={mark} alt="" />
+            <span className="rajdhani word-plain">Siege</span>
+            <span className="rajdhani word-accent">Coach</span>
           </div>
           <p className="tagline">Your personal Rainbow Six Siege analytics coach</p>
         </div>
