@@ -48,8 +48,10 @@ Rules:
   "stats" for a general "who's better" with no operator named.
 - If the question is first-person ("my", "I", "me") and does not also name a specific player,
   set "usernames" to [] -- the caller will ask the user to identify themselves.
-- Set intent to "out_of_scope" if the question isn't about Rainbow Six Siege at all (e.g.
-  general trivia, other games, unrelated topics).
+- Set intent to "out_of_scope" only if the question's subject isn't Rainbow Six Siege at all
+  (e.g. general trivia, other games, unrelated topics). A question about Siege rounds, matches,
+  operators, weapons, maps, seasons or ranks is never out_of_scope, even when it is vaguely
+  worded or asks for something the data might not cover.
 - Otherwise set intent to "historical" (this covers all questions about the aggregate Season 5
   ranked dataset, operator/weapon/map encyclopedia data, or any question that doesn't name or
   refer to a specific live player).

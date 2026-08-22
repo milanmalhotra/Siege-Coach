@@ -3,7 +3,7 @@
     "id": "hist_dead_ratio_eliminated_phrasing",
     "question": "What percentage of rounds resulted in the player being eliminated?",
     "expect": { "intent": "historical" },
-    "notes": "The regression case. A plain aggregate over round_performance.isdead, refused as out_of_scope after the classifier prompt grew. 'the player' reads as a live reference and 'eliminated' appears nowhere in the prompt's vocabulary."
+    "notes": "The regression case. A plain aggregate over round_performance.isdead, refused as out_of_scope after the classifier prompt grew. Ablation showed the trigger is the 'resulted in the player' construction, not the word 'eliminated': killed, dying and downed all fail identically, while 'a player' and 'players' pass."
   },
   {
     "id": "hist_dead_ratio_dead_phrasing",
@@ -16,6 +16,24 @@
     "question": "What fraction of the time does a player survive the round?",
     "expect": { "intent": "historical" },
     "notes": "Third phrasing of the same isdead aggregate, worded to sound like a live-player question."
+  },
+  {
+    "id": "hist_dead_ratio_killed_phrasing",
+    "question": "What percentage of rounds resulted in the player being killed?",
+    "expect": { "intent": "historical" },
+    "notes": "Sibling of the regression case with a different verb, and evidence that the trigger is the construction rather than the vocabulary."
+  },
+  {
+    "id": "hist_dead_ratio_dying_phrasing",
+    "question": "What percentage of rounds resulted in the player dying?",
+    "expect": { "intent": "historical" },
+    "notes": "Third verb on the same construction."
+  },
+  {
+    "id": "hist_dead_ratio_indefinite_article",
+    "question": "What percentage of rounds resulted in a player being eliminated?",
+    "expect": { "intent": "historical" },
+    "notes": "Control: identical to the regression case but for the article, and it passes. This is what isolates the trigger."
   },
   {
     "id": "hist_average_player_kills",
