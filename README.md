@@ -229,7 +229,8 @@ project cloned alongside this one. The historical and live-player features do no
 | v3.x | Self-correcting SQL retry loop, live-player data, replay ingestion, chat UI | see `CHANGELOG.md` |
 | v3.21 to v3.22 | Ground-truth audit found the eval had been scoring against wrong data | 49/49 after correction |
 | v3.49 / v3.57 | Narration and retrieval added as the fourth and fifth suites | 8/8 and 13/13 |
-| v3.65 (current) | Desktop installer, hosted proxy, example data | 52/52 historical, all five suites green |
+| v3.65 | Desktop installer, hosted proxy, example data | 52/52 historical, all five suites green |
+| v3.67 (current) | Router eval added as the sixth suite; classifier scope boundary fixed | 52/52 historical, 65/65 router, all six suites green |
 
 The interesting entries are the ones where a score moved for a reason: v3.22 (the eval was
 green against silently wrong ground truth), and v3.55 (fixing the read side dropped the eval
