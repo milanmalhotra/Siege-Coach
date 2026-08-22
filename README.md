@@ -124,7 +124,7 @@ view), the live plane (`live_stats_cache`, `live_api_usage`), the local replay p
 | Frontend | React + Vite chat UI with ECharts (`siege_coach_frontend/`) |
 | Desktop | Tauri 2 shell over a PyInstaller-frozen backend and an embedded PostgreSQL 17 (`siege_coach_desktop/`) |
 | Hosted proxy | FastAPI on Fly.io, holds the vendor keys behind per-tester invite codes (`siege_coach_proxy/`) |
-| Eval | Hand-rolled JSON cases and runner scripts, five suites (`eval/`) |
+| Eval | Hand-rolled JSON cases and runner scripts, six suites (`eval/`) |
 | Tests | pytest (backend), vitest (frontend pure-logic modules) |
 
 ---
@@ -184,10 +184,11 @@ python eval/run_eval.py            # historical: RAG + generated SQL against Pos
 python eval/run_live_smoke.py      # live-player: frozen fixtures (add --live for real API canaries)
 python eval/run_narration_eval.py  # narration prose against frozen inline rows
 python eval/run_retrieval_eval.py  # schema-chunk retrieval quality, checked before SQL generation
+python eval/run_router_eval.py     # intent classification, checked before anything downstream runs
 python eval/run_api_eval.py        # FastAPI endpoints, fully mocked
 ```
 
-The first four are per-version. The API eval runs on demand, when `server.py` or
+The first five are per-version. The API eval runs on demand, when `server.py` or
 `eval/api_cases.json` changes.
 
 ### Running the chat UI

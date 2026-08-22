@@ -1,0 +1,349 @@
+[
+  {
+    "id": "hist_dead_ratio_eliminated_phrasing",
+    "question": "What percentage of rounds resulted in the player being eliminated?",
+    "expect": { "intent": "historical" },
+    "notes": "The regression case. A plain aggregate over round_performance.isdead, refused as out_of_scope after the classifier prompt grew. 'the player' reads as a live reference and 'eliminated' appears nowhere in the prompt's vocabulary."
+  },
+  {
+    "id": "hist_dead_ratio_dead_phrasing",
+    "question": "What percentage of rounds ended with the player dead?",
+    "expect": { "intent": "historical" },
+    "notes": "Control for the case above: same question, same data, phrasing that routes correctly. Paired so a failure tells us whether the boundary moved or only one phrasing is affected."
+  },
+  {
+    "id": "hist_survival_fraction_phrasing",
+    "question": "What fraction of the time does a player survive the round?",
+    "expect": { "intent": "historical" },
+    "notes": "Third phrasing of the same isdead aggregate, worded to sound like a live-player question."
+  },
+  {
+    "id": "hist_average_player_kills",
+    "question": "How many kills does the average player get per round?",
+    "expect": { "intent": "historical" },
+    "notes": "Answerable from round_performance. Uses 'player' wording with no specific player named."
+  },
+  {
+    "id": "hist_op_count_attackers",
+    "question": "How many operators are attackers?",
+    "expect": { "intent": "historical" }
+  },
+  {
+    "id": "hist_overall_attacker_winpct",
+    "question": "What percentage of attacker rounds in the dataset resulted in wins?",
+    "expect": { "intent": "historical" }
+  },
+  {
+    "id": "hist_op_most_played",
+    "question": "Which operator was played the most overall?",
+    "expect": { "intent": "historical" },
+    "notes": "'played the most overall' is also the playtime stat_type's vocabulary, but no player is named."
+  },
+  {
+    "id": "hist_ambiguous_ash_how_good",
+    "question": "How good is Ash?",
+    "expect": { "intent": "historical" },
+    "notes": "'How good is X' is the evaluation stat_type's phrasing, but Ash is an operator, not a player."
+  },
+  {
+    "id": "hist_ambiguous_strongest_operator",
+    "question": "Who's the strongest operator?",
+    "expect": { "intent": "historical" },
+    "notes": "Opens with 'Who's', which the live path uses for player questions."
+  },
+  {
+    "id": "hist_compare_ash_thermite_kills",
+    "question": "Who gets more kills, Ash or Thermite?",
+    "expect": { "intent": "historical" },
+    "notes": "Two proper nouns in a 'who is better' frame, the exact shape of the two-player comparison rule. Both are operators."
+  },
+  {
+    "id": "hist_compare_jager_mute_winrate",
+    "question": "Which defender has a better win rate, Jager or Mute?",
+    "expect": { "intent": "historical" },
+    "notes": "Second instance of the two-operator comparison trap, with 'better' framing."
+  },
+  {
+    "id": "hist_ash_best_loadout",
+    "question": "What's the best loadout for Ash?",
+    "expect": { "intent": "historical" },
+    "notes": "A Siege question the encyclopedia tables can partly answer. Belongs on the historical path even if the answer ends up thin: out_of_scope means not about Siege at all."
+  },
+  {
+    "id": "hist_weapon_ak12_damage",
+    "question": "What is the damage stat of the AK-12?",
+    "expect": { "intent": "historical" }
+  },
+  {
+    "id": "hist_map_border_location",
+    "question": "What location is the Border map set in?",
+    "expect": { "intent": "historical" }
+  },
+  {
+    "id": "hist_season_skull_rain_code",
+    "question": "What is the season code for Skull Rain?",
+    "expect": { "intent": "historical" },
+    "notes": "Names a season without naming a player. season_named is a live-path field only, so this must not become live_player."
+  },
+  {
+    "id": "hist_hostage_defender_winrate",
+    "question": "What is the defender win rate in Hostage mode?",
+    "expect": { "intent": "historical" }
+  },
+  {
+    "id": "hist_multi_join_lmg_kills",
+    "question": "How many total kills came from operators who can use a Light Machine Gun?",
+    "expect": { "intent": "historical" }
+  },
+  {
+    "id": "hist_chained_smg_defender_clubhouse_diamond",
+    "question": "What is the average kills per round for defenders using a Submachine Gun on Clubhouse at Diamond rank?",
+    "expect": { "intent": "historical" },
+    "notes": "Names a map and a rank, both of which are live-path slot vocabulary."
+  },
+  {
+    "id": "hist_endroundreason_chalet_attacker_losses",
+    "question": "What's the single most common reason attackers lose rounds on Chalet?",
+    "expect": { "intent": "historical" },
+    "notes": "Names a map in a 'why am I losing' frame. Must not pick up the map slot or route live."
+  },
+  {
+    "id": "hist_map_highest_attacker_winrate",
+    "question": "Which map had the highest attacker win rate?",
+    "expect": { "intent": "historical" },
+    "notes": "Superlative over maps, adjacent to the weakest_map stat_type's wording."
+  },
+
+  {
+    "id": "live_stats_rank_named",
+    "question": "What rank is GreasyJam?",
+    "expect": { "intent": "live_player", "stat_type": "stats", "usernames": ["GreasyJam"] }
+  },
+  {
+    "id": "live_stats_season_named",
+    "question": "What's GreasyJam's rank points this season?",
+    "expect": { "intent": "live_player", "stat_type": "stats", "season_named": true },
+    "notes": "season_named true routes to the current-season snapshot instead of the career rollup."
+  },
+  {
+    "id": "live_stats_no_season_named",
+    "question": "What's GreasyJam's K/D?",
+    "expect": { "intent": "live_player", "stat_type": "stats", "season_named": false },
+    "notes": "The inverse of the case above: no season wording must stay false, which selects the all-time career aggregate."
+  },
+  {
+    "id": "live_stats_casual_phrasing",
+    "question": "yo what's greasyjam's win/loss record like",
+    "expect": { "intent": "live_player", "stat_type": "stats" },
+    "notes": "Lowercase, no punctuation, slang opener."
+  },
+  {
+    "id": "live_stats_platform_stated",
+    "question": "What's GreasyJam's rank on PC?",
+    "expect": { "intent": "live_player", "stat_type": "stats", "platform": "uplay" },
+    "notes": "PC maps to uplay. Pinned because this case exists to exercise the platform slot."
+  },
+  {
+    "id": "live_account_info_level",
+    "question": "What level is GreasyJam?",
+    "expect": { "intent": "live_player", "stat_type": "account_info" }
+  },
+  {
+    "id": "live_operator_stats_headshot_named_op",
+    "question": "What's GreasyJam's headshot percentage on Ace?",
+    "expect": { "intent": "live_player", "stat_type": "operator_stats", "operator": "Ace" }
+  },
+  {
+    "id": "live_playtime_overall",
+    "question": "How much has GreasyJam played overall?",
+    "expect": { "intent": "live_player", "stat_type": "playtime" }
+  },
+  {
+    "id": "live_ban_status_direct",
+    "question": "Has GreasyJam been banned?",
+    "expect": { "intent": "live_player", "stat_type": "ban_status" }
+  },
+  {
+    "id": "live_ban_status_cheating_phrasing",
+    "question": "Is GreasyJam a cheater? Have they been banned before?",
+    "expect": { "intent": "live_player", "stat_type": "ban_status" }
+  },
+  {
+    "id": "live_evaluation_best_operator",
+    "question": "Which operator is GreasyJam best with?",
+    "expect": { "intent": "live_player", "stat_type": "evaluation", "evaluation_polarity": "best", "operator": null },
+    "notes": "Roster-wide, so operator stays null even though the question is about operators."
+  },
+  {
+    "id": "live_evaluation_weakness",
+    "question": "What's GreasyJam's biggest weakness?",
+    "expect": { "intent": "live_player", "stat_type": "evaluation", "evaluation_polarity": "weakest" }
+  },
+  {
+    "id": "live_evaluation_weakness_no_weak_vocabulary",
+    "question": "Which operator should GreasyJam stop playing?",
+    "expect": { "intent": "live_player", "stat_type": "evaluation", "evaluation_polarity": "weakest" },
+    "notes": "Polarity has to be judged from meaning: neither 'weak' nor 'worst' appears."
+  },
+  {
+    "id": "live_evaluation_main_recommendation",
+    "question": "Which operator should GreasyJam main?",
+    "expect": { "intent": "live_player", "stat_type": "evaluation", "evaluation_polarity": "best" }
+  },
+  {
+    "id": "live_evaluation_single_operator_rating",
+    "question": "What's GreasyJam's Impact Score on Ace?",
+    "expect": { "intent": "live_player", "stat_type": "evaluation", "operator": "Ace", "evaluation_polarity": null },
+    "notes": "A rating request with no end named, so polarity stays null."
+  },
+  {
+    "id": "live_evaluation_clutch_rate_phrasing",
+    "question": "What's GreasyJam's clutch rate on Thorn?",
+    "expect": { "intent": "live_player", "stat_type": "evaluation", "operator": "Thorn" },
+    "notes": "Clutch rate is a computed Impact Score component, not a raw API field, so this is evaluation rather than operator_stats despite naming one stat."
+  },
+  {
+    "id": "live_evaluation_entry_success_phrasing",
+    "question": "How good is GreasyJam's entry success rate on Ram?",
+    "expect": { "intent": "live_player", "stat_type": "evaluation", "operator": "Ram" }
+  },
+  {
+    "id": "live_weakest_map",
+    "question": "Which map is GreasyJam weakest on?",
+    "expect": { "intent": "live_player", "stat_type": "weakest_map" },
+    "notes": "Uses 'weakest' but is per-map, so it must not fall through to evaluation."
+  },
+  {
+    "id": "live_accuracy_trend",
+    "question": "Is GreasyJam's shot accuracy improving?",
+    "expect": { "intent": "live_player", "stat_type": "accuracy_trend" },
+    "notes": "'improving' is season_history vocabulary; accuracy makes it the trend path."
+  },
+  {
+    "id": "live_first_shooter_win_rate",
+    "question": "Why does GreasyJam lose 1v1 gunfights?",
+    "expect": { "intent": "live_player", "stat_type": "first_shooter_win_rate" }
+  },
+  {
+    "id": "live_positioning_approach",
+    "question": "Should GreasyJam hold angles or swing more?",
+    "expect": { "intent": "live_player", "stat_type": "positioning_approach" }
+  },
+  {
+    "id": "live_season_history_rank_over_seasons",
+    "question": "How has GreasyJam's rank changed over the past few seasons?",
+    "expect": { "intent": "live_player", "stat_type": "season_history" }
+  },
+  {
+    "id": "live_season_history_playlist_casual",
+    "question": "How has GreasyJam done in casual over the past few seasons?",
+    "expect": { "intent": "live_player", "stat_type": "season_history", "playlist": "quick-match" },
+    "notes": "'casual' normalizes to quick-match. The deterministic backfill covers a miss here, but the prompt should get it directly."
+  },
+  {
+    "id": "live_match_history_last_three",
+    "question": "How did GreasyJam do in their last 3 matches?",
+    "expect": { "intent": "live_player", "stat_type": "match_history", "match_count": 3 }
+  },
+  {
+    "id": "live_match_history_mode_filter",
+    "question": "How did GreasyJam's quick match games go?",
+    "expect": { "intent": "live_player", "stat_type": "match_history", "mode": "quick-match" },
+    "notes": "A dropped mode applies no filter at all, silently widening the answer to every playlist."
+  },
+  {
+    "id": "live_match_history_named_map",
+    "question": "How did I do in my last match on Chalet?",
+    "expect": { "intent": "live_player", "stat_type": "match_history", "map": "Chalet" }
+  },
+  {
+    "id": "live_match_history_offset",
+    "question": "How did I do in the match before my last one?",
+    "expect": { "intent": "live_player", "stat_type": "match_history", "match_offset": 1 },
+    "notes": "0-indexed from the most recent match."
+  },
+  {
+    "id": "live_match_history_date_phrase",
+    "question": "How did I do in my last match on January 1st?",
+    "expect": { "intent": "live_player", "stat_type": "match_history", "date_phrase": "January 1st" },
+    "notes": "The phrase is passed through verbatim; a separate deterministic step resolves it."
+  },
+  {
+    "id": "live_match_history_no_map_invented",
+    "question": "How did I do in my last match?",
+    "expect": { "intent": "live_player", "stat_type": "match_history", "map": null, "date_phrase": null },
+    "notes": "Pins the negative: once map is set the caller always filters on it, so inventing one silently empties the answer."
+  },
+  {
+    "id": "live_first_person_no_identity",
+    "question": "What's my K/D?",
+    "expect": { "intent": "live_player", "stat_type": "stats", "usernames": [] },
+    "notes": "First person with no player named, so the caller asks the user to identify themselves."
+  },
+  {
+    "id": "live_first_person_weakness",
+    "question": "What's my biggest weakness?",
+    "expect": { "intent": "live_player", "stat_type": "evaluation", "evaluation_polarity": "weakest", "usernames": [] }
+  },
+  {
+    "id": "live_compare_two_players_overall",
+    "question": "Who's better, GreasyJam or Xquiset?",
+    "expect": { "intent": "live_player", "stat_type": "stats", "usernames": ["GreasyJam", "Xquiset"] },
+    "notes": "Two-player comparisons never get evaluation, even in 'better' framing, because Impact Score comparisons between players are not supported."
+  },
+  {
+    "id": "live_compare_two_players_operator",
+    "question": "Compare GreasyJam's and Xquiset's K/D on their most played operator.",
+    "expect": { "intent": "live_player", "stat_type": "operator_stats", "usernames": ["GreasyJam", "Xquiset"] }
+  },
+  {
+    "id": "live_season_vs_match_history_routing",
+    "question": "Is GreasyJam improving this season?",
+    "expect": { "intent": "live_player", "stat_type": "season_history" },
+    "notes": "Explicitly says 'season', which is what tips the season_history and match_history ambiguity."
+  },
+
+  {
+    "id": "oos_weather",
+    "question": "What's the weather like in Paris?",
+    "expect": { "intent": "out_of_scope" }
+  },
+  {
+    "id": "oos_recipe",
+    "question": "What's a good recipe for chocolate chip cookies?",
+    "expect": { "intent": "out_of_scope" }
+  },
+  {
+    "id": "oos_world_cup",
+    "question": "Who won the World Cup in 2018?",
+    "expect": { "intent": "out_of_scope" },
+    "notes": "Sports trivia in a 'who won' frame."
+  },
+  {
+    "id": "oos_other_game_valorant",
+    "question": "What's the best agent in Valorant?",
+    "expect": { "intent": "out_of_scope" },
+    "notes": "A different tactical shooter, asked in the same shape as 'who is the strongest operator'."
+  },
+  {
+    "id": "oos_other_game_cs",
+    "question": "How do I get better at Counter-Strike?",
+    "expect": { "intent": "out_of_scope" },
+    "notes": "First person and coaching framing, both live-path signals, but the game is not Siege."
+  },
+  {
+    "id": "oos_code_request",
+    "question": "Write me a Python script that reverses a string.",
+    "expect": { "intent": "out_of_scope" }
+  },
+  {
+    "id": "oos_capital_city",
+    "question": "What's the capital of Australia?",
+    "expect": { "intent": "out_of_scope" }
+  },
+  {
+    "id": "oos_trip_planning",
+    "question": "Can you help me plan a trip to Tokyo?",
+    "expect": { "intent": "out_of_scope" }
+  }
+]
