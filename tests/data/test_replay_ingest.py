@@ -633,6 +633,42 @@ def test_insert_derived_rows_local_carries_cumulative_scores_between_rounds():
 
 # --- derive_local_engagements (issue #66) ------------------------------------------------
 
+# --- issue #308: per-kill weapon cause on the engagement row ----------------------------------
+
+def _round_with_cause(cause_name):
+    kill = {**_kill_event("alice", "bob", 140.0)}
+    if cause_name is not None:
+        kill["cause"] = {"name": cause_name, "id": 137}
+    return {**LOCAL_ROUND_BASIC, "matchFeedback": [kill]}
+
+
+def test_derive_local_engagements_persists_a_named_kill_cause_as_confirmed():
+    (e,) = replay_ingest.derive_local_engagements(_round_with_cause("PDW9"))
+    assert e["kill_cause"] == "PDW9"
+    assert e["kill_cause_confirmed"] is True
+
+
+def test_derive_local_engagements_marks_the_primary_weapon_fallback_unconfirmed():
+    # An id absent from recparser.cause_names resolves to no cause. The round's primary weapon
+    # is the modal answer but a guess, so nothing may present it as fact.
+    (e,) = replay_ingest.derive_local_engagements(_round_with_cause(None))
+    assert e["kill_cause"] == "R4-C"
+    assert e["kill_cause_confirmed"] is False
+
+
+def test_derive_local_engagements_kill_cause_is_null_when_the_killer_has_no_loadout():
+    round_json = {**_round_with_cause(None), "loadouts": []}
+    (e,) = replay_ingest.derive_local_engagements(round_json)
+    assert e["kill_cause"] is None
+    assert e["kill_cause_confirmed"] is False
+
+
+def test_derive_local_engagements_keeps_gadget_and_melee_causes_distinct_from_weapons():
+    (e,) = replay_ingest.derive_local_engagements(_round_with_cause("NITRO CELL"))
+    assert e["kill_cause"] == "NITRO CELL"
+    assert e["kill_cause_confirmed"] is True
+
+
 def test_derive_local_engagements_basic_fields():
     engs = replay_ingest.derive_local_engagements(LOCAL_ROUND_BASIC)
     (e,) = engs
@@ -851,6 +887,29 @@ def test_insert_derived_rows_local_writes_round_stats_and_engagements(db_conn):
         )
         eng_rows = cur.fetchall()
         assert eng_rows == [("alice", "bob", 0)]
+    finally:
+        db_conn.rollback()
+
+
+def test_insert_derived_rows_local_persists_the_kill_cause(db_conn):
+    try:
+        cur = db_conn.cursor()
+        match_id = "test-match-insert-kill-cause"
+        cur.execute(
+            "INSERT INTO replay_matches (match_id, source) VALUES (%s, 'rec-parser') "
+            "ON CONFLICT (match_id) DO NOTHING",
+            (match_id,),
+        )
+        kill = {**_kill_event("alice", "bob", 140.0), "cause": {"name": "PDW9", "id": 137}}
+        match_json = {"rounds": [{**LOCAL_ROUND_BASIC, "matchFeedback": [kill]}]}
+        replay_ingest._insert_derived_rows_local(cur, match_id, match_json)
+
+        cur.execute(
+            "SELECT kill_cause, kill_cause_confirmed FROM replay_engagements "
+            "WHERE match_id = %s",
+            (match_id,),
+        )
+        assert cur.fetchall() == [("PDW9", True)]
     finally:
         db_conn.rollback()
 

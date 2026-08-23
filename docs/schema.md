@@ -386,6 +386,8 @@ erDiagram
         text first_shooter "derived heuristic, not from r6data"
         text winner "derived heuristic, not from r6data"
         text outcome
+        text kill_cause "weapon, gadget, ability or melee behind the kill"
+        boolean kill_cause_confirmed "FALSE means the primary-weapon guess, never count it as fact"
     }
 
     replay_shot_bursts {

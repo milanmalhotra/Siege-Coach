@@ -590,3 +590,13 @@ ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS avg_spread_deg 
 ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS median_first_pitch_deg NUMERIC(6,2);
 ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS tap_ratio NUMERIC(5,4);
 ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS ray_coverage_pct NUMERIC(5,2);
+
+-- Issue #308: what each kill was actually made with -- weapon, gadget, ability or melee -- from
+-- the Kill event's own `cause`, which is independent of the round's loadout. Roughly half of
+-- kills carry a decodable cause; the rest fall back to the killer's primary weapon and set
+-- kill_cause_confirmed FALSE. Any weapon-kill count MUST filter on that flag. Counting the
+-- fallback as fact reproduces issue #302's misattribution, where a weapon someone merely
+-- carried was credited with their kills. NULL cause means neither a decoded cause nor a
+-- loadout was available.
+ALTER TABLE replay_engagements ADD COLUMN IF NOT EXISTS kill_cause TEXT;
+ALTER TABLE replay_engagements ADD COLUMN IF NOT EXISTS kill_cause_confirmed BOOLEAN;

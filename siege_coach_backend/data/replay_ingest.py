@@ -539,7 +539,15 @@ def derive_local_engagements(
     """
     Issue #66 (r6-rec-parser ingestion). Local-parser equivalent of derive_engagements(). One
     row per kill: {"player_a" (killer), "player_b" (victim), "first_shooter", "winner",
-    "outcome", "headshot", "is_trade", "time_in_seconds", "kill_sequence"}.
+    "outcome", "headshot", "is_trade", "time_in_seconds", "kill_sequence", "kill_cause",
+    "kill_cause_confirmed"}.
+
+    "kill_cause" is what the kill was made with -- weapon, gadget, ability or melee -- from
+    _resolve_kill_cause, so it is real per-kill attribution rather than the round's loadout
+    (issue #308). Roughly half of kills carry a decodable cause; the rest fall back to the
+    killer's primary weapon with "kill_cause_confirmed" False. Anything counting weapon kills
+    must filter on that flag: presenting the fallback as fact is the misattribution issue #302
+    is about, reproduced with better data.
 
     Kills enumerate from matchFeedback (r6-rec-parser's 100%-eval-parity kill feed) -- every
     real kill gets a row. "kill_sequence" is the kill's 0-based rank in matchFeedback's own
@@ -564,6 +572,8 @@ def derive_local_engagements(
     #23).
     """
     kills = [u for u in round_json["matchFeedback"] if u["type"]["name"] == "Kill"]
+
+    loadout_by_name = {lo.get("username"): lo for lo in round_json.get("loadouts") or []}
 
     shots_by_name: Dict[str, List[float]] = {}
     for s in round_json["shots"]:
@@ -609,6 +619,10 @@ def derive_local_engagements(
                 first_shooter = killer
                 outcome = "shooter_won_no_return_fire"
 
+        kill_cause, kill_cause_confirmed = _resolve_kill_cause(
+            event, loadout_by_name.get(killer) or {}
+        )
+
         engagements.append({
             "player_a": killer,
             "player_b": victim,
@@ -619,6 +633,8 @@ def derive_local_engagements(
             "is_trade": False,
             "time_in_seconds": kill_time,
             "kill_sequence": kill_sequence,
+            "kill_cause": kill_cause,
+            "kill_cause_confirmed": kill_cause_confirmed,
         })
     return engagements
 
@@ -801,12 +817,14 @@ def _insert_derived_rows_local(cur, match_id: str, match_json: dict) -> int:
                 """
                 INSERT INTO replay_engagements
                     (match_id, round_number, player_a, player_b, first_shooter, winner,
-                     outcome, headshot, is_trade, time_in_seconds, kill_sequence)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                     outcome, headshot, is_trade, time_in_seconds, kill_sequence,
+                     kill_cause, kill_cause_confirmed)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (match_id, round_number, eng["player_a"], eng["player_b"],
                  eng["first_shooter"], eng["winner"], eng["outcome"], eng["headshot"],
-                 eng["is_trade"], eng["time_in_seconds"], eng["kill_sequence"]),
+                 eng["is_trade"], eng["time_in_seconds"], eng["kill_sequence"],
+                 eng["kill_cause"], eng["kill_cause_confirmed"]),
             )
         for b in burst_rows:
             cur.execute(
