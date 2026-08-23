@@ -142,19 +142,26 @@ def resolve_replay_map(
 def _round_winner(teams: List[dict], prev_scores: Tuple) -> Optional[int]:
     """Index of the team that won one round, or None when it can't be resolved honestly.
 
-    The winner is the team whose cumulative teams[].score increased against the previous
-    round's scores (round 0 baselines at 0-0). teams[].won is deliberately not used: it is
-    unreliable, with both teams reporting won=true on 20 of the 148 live rounds (see
-    _final_score). A real round moves the total by exactly 1, so anything else -- missing
-    scores, a recording that starts mid-match so the 0-0 baseline is wrong, a double
-    increment -- resolves to None rather than a guess.
+    The winner is the team whose cumulative teams[].score increased against the score it
+    entered the round with. That baseline is teams[].startingScore, falling back to the
+    caller's previous-round scores when startingScore is missing. Both were compared over
+    all 148 live rounds: they never disagree, and startingScore additionally resolves a
+    recording that opens mid-match, where the previous-round baseline of 0-0 is wrong.
+
+    teams[].won is deliberately not used: it is unreliable, with both teams reporting
+    won=true on 20 of the 148 live rounds (see _final_score). A real round moves the total
+    by exactly 1, so anything else -- missing scores, a double increment -- resolves to
+    None rather than a guess.
     """
     scores = [t.get("score") for t in teams]
     if len(scores) != 2 or not all(isinstance(s, int) for s in scores):
         return None
-    if len(prev_scores) != 2 or not all(isinstance(s, int) for s in prev_scores):
+    baseline = [t.get("startingScore") for t in teams]
+    if not all(isinstance(s, int) for s in baseline):
+        baseline = list(prev_scores)
+    if len(baseline) != 2 or not all(isinstance(s, int) for s in baseline):
         return None
-    deltas = [scores[i] - prev_scores[i] for i in range(2)]
+    deltas = [scores[i] - baseline[i] for i in range(2)]
     winners = [i for i, d in enumerate(deltas) if d > 0]
     if sum(deltas) == 1 and len(winners) == 1:
         return winners[0]

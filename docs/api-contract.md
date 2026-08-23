@@ -414,9 +414,11 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
       {
         "round_number": 0,
         "round_won": true,               // "username"'s own team's result for THIS round
-                                          // (issue #143), derived from cumulative
-                                          // teams[].score deltas (teams[].won is unreliable).
-                                          // null when unresolvable. Tones the round tab strip.
+                                          // (issue #143), derived from teams[].score against
+                                          // the round's teams[].startingScore, falling back to
+                                          // the previous round's scores (issue #315;
+                                          // teams[].won is unreliable). null when
+                                          // unresolvable. Tones the round tab strip.
         "attack": [ { "username": "GreasyJam", "operator": "Ace",
                       "kills": 2, "deaths": 1, "shots_fired": 74, "shots_hit": 21,
                       "shot_accuracy_pct": 28.4,
@@ -431,9 +433,9 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
                                           // computed client-side.
                       "primary_weapon": "R4-C", "secondary_weapon": "M45 MEUSOC",
                       "is_clutch": false,  // sole survivor who then survived AND won; the
-                                          // round winner comes from the same cumulative
-                                          // teams[].score deltas as round_won (issue #306),
-                                          // so an unresolvable round is never a clutch
+                                          // round winner is resolved the same way as
+                                          // round_won (issues #306, #315), so an
+                                          // unresolvable round is never a clutch
                       "rank_points_at_match": 3100 },  // null if unresolved (most rows today)
                     ],   // no "side" key -- the grouping is the side
         "defense": [ /* same shape; empty on solo/local recordings */ ],

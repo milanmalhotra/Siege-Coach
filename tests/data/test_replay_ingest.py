@@ -35,7 +35,7 @@ LOCAL_ROUND_BASIC = {
     ],
     "teams": [
         {"name": "YOUR TEAM", "startingScore": 0, "score": 1, "won": True, "role": "Attack"},
-        {"name": "ENEMY TEAM", "startingScore": 1, "score": 0, "won": False, "role": "Defense"},
+        {"name": "ENEMY TEAM", "startingScore": 0, "score": 0, "won": False, "role": "Defense"},
     ],
     "matchFeedback": [_kill_event("alice", "bob", 140.0, headshot=True)],
     "hits": [_hit("alice", "bob", 140.0, headshot=True, is_kill=True)],
@@ -450,7 +450,7 @@ LOCAL_CLUTCH_ROUND = {
     ],
     "teams": [
         {"name": "YOUR TEAM", "startingScore": 0, "score": 1, "won": True, "role": "Attack"},
-        {"name": "ENEMY TEAM", "startingScore": 1, "score": 0, "won": False, "role": "Defense"},
+        {"name": "ENEMY TEAM", "startingScore": 0, "score": 0, "won": False, "role": "Defense"},
     ],
     # countdown clock: HIGHER timeInSeconds = EARLIER in real time. ally dies at 150 (early),
     # bob dies at 50 (later) -- so real order is ally's death, then bob's.
@@ -550,13 +550,14 @@ def test_derive_local_round_stats_clutch_true_when_the_score_says_the_survivor_w
 
 
 def test_derive_local_round_stats_clutch_resolves_the_winner_against_the_previous_round():
-    # teams[].score is cumulative, so a mid-match round only names a winner relative to the
-    # round before it: 2-3 is a win for team 0 after 1-3, and a loss after 2-2.
+    # With no startingScore to read, teams[].score is cumulative and a mid-match round only
+    # names a winner relative to the round before it: 2-3 is a win for team 0 after 1-3, and
+    # a loss after 2-2.
     mid_match = {
         **LOCAL_CLUTCH_ROUND,
         "teams": [
-            {"name": "YOUR TEAM", "startingScore": 0, "score": 2, "won": True, "role": "Attack"},
-            {"name": "ENEMY TEAM", "startingScore": 0, "score": 3, "won": True, "role": "Defense"},
+            {"name": "YOUR TEAM", "score": 2, "won": True, "role": "Attack"},
+            {"name": "ENEMY TEAM", "score": 3, "won": True, "role": "Defense"},
         ],
     }
     won = replay_ingest.derive_local_round_stats(mid_match, prev_scores=(1, 3))
@@ -564,6 +565,42 @@ def test_derive_local_round_stats_clutch_resolves_the_winner_against_the_previou
 
     lost = replay_ingest.derive_local_round_stats(mid_match, prev_scores=(2, 2))
     assert {r["username"]: r for r in lost}["alice"]["is_clutch"] is False
+
+# --- issue #315: startingScore is the round's own baseline ------------------------------------
+
+def _mid_match_opening_round(your_start, enemy_start, your_score, enemy_score):
+    return {
+        **LOCAL_CLUTCH_ROUND,
+        "teams": [
+            {"name": "YOUR TEAM", "startingScore": your_start, "score": your_score,
+             "won": True, "role": "Attack"},
+            {"name": "ENEMY TEAM", "startingScore": enemy_start, "score": enemy_score,
+             "won": False, "role": "Defense"},
+        ],
+    }
+
+
+def test_round_winner_reads_startingScore_when_the_recording_opens_mid_match():
+    # A recording that starts at 0-1 opens round 0 already scored, so the 0-0 baseline sees a
+    # +1/+1 delta and names no winner. startingScore carries the real pre-round score.
+    teams = _mid_match_opening_round(0, 1, 1, 1)["teams"]
+    assert replay_ingest._round_winner(teams, (0, 0)) == 0
+
+
+def test_round_winner_falls_back_to_prev_scores_when_startingScore_is_absent():
+    teams = [
+        {"name": "YOUR TEAM", "score": 2, "won": True, "role": "Attack"},
+        {"name": "ENEMY TEAM", "score": 3, "won": True, "role": "Defense"},
+    ]
+    assert replay_ingest._round_winner(teams, (1, 3)) == 0
+    assert replay_ingest._round_winner(teams, (2, 2)) == 1
+
+
+def test_derive_local_round_stats_clutch_resolves_mid_match_without_a_threaded_baseline():
+    # startingScore makes the per-round derive self-contained: a caller with no previous round
+    # to hand it still gets the right winner, and so the right clutch.
+    rows = replay_ingest.derive_local_round_stats(_mid_match_opening_round(0, 1, 1, 1))
+    assert {r["username"]: r for r in rows}["alice"]["is_clutch"] is True
 
 
 def test_insert_derived_rows_local_carries_cumulative_scores_between_rounds():
@@ -578,13 +615,12 @@ def test_insert_derived_rows_local_carries_cumulative_scores_between_rounds():
                 self.clutches.append((params[1], params[14]))
 
     def _round(your_score, enemy_score):
+        # No startingScore, so the threaded baseline is the only thing that can name a winner.
         return {
             **LOCAL_CLUTCH_ROUND,
             "teams": [
-                {"name": "YOUR TEAM", "startingScore": 0, "score": your_score, "won": True,
-                 "role": "Attack"},
-                {"name": "ENEMY TEAM", "startingScore": 0, "score": enemy_score, "won": True,
-                 "role": "Defense"},
+                {"name": "YOUR TEAM", "score": your_score, "won": True, "role": "Attack"},
+                {"name": "ENEMY TEAM", "score": enemy_score, "won": True, "role": "Defense"},
             ],
         }
 
