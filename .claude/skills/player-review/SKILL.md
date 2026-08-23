@@ -29,7 +29,9 @@ things, so run whichever matches the question you are asking.
 | Blind to | Nothing much, but it can rationalize a bad design as intended | Any wrong number that happens to look plausible |
 
 Because the tester cannot verify anything, **you must**. Phase 4 is not optional and is the
-largest part of your job in this skill.
+largest part of your job in this skill. It has two halves and needs both: reproducing each finding
+against our own data (step 8), then checking our data against an independent source (step 9).
+Step 8 alone cannot catch a value that is wrong the same way everywhere in this repo.
 
 ## Procedure
 
@@ -56,7 +58,7 @@ largest part of your job in this skill.
    database, and Example Data mode skips `/api/setup` altogether. From the repo root:
 
    ```
-   venv/Scripts/python -c "from dotenv import load_dotenv; load_dotenv(); from siege_coach_backend.data.connection import get_conn; c = get_conn().cursor(); [ (c.execute(q), print(n, c.fetchone()[0])) for n, q in [('replay_matches', 'select count(*) from replay_matches'), ('round_performance', 'select count(*) from round_performance')] ]"
+   venv/Scripts/python -c "from dotenv import load_dotenv; load_dotenv(); from siege_coach_backend.data.connection import get_conn; c = get_conn().cursor(); [ (c.execute(q), print(n, c.fetchone()[0])) for n, q in [('replay_matches', 'select count(*) from replay_matches'), ('round_performance_data', 'select count(*) from round_performance_data')] ]"
    ```
 
    `load_dotenv()` is required. `get_conn()` reads `DATABASE_URL` from the environment and falls
@@ -114,17 +116,51 @@ largest part of your job in this skill.
      That last category is real and expect to see it, since the agent is confident by design.
    - Record how you established each verdict, naming the file, line, query or command. Never
      write "verified" without saying what you actually did.
-9. **Dedupe against the backlog.** `gh issue list --repo milanmalhotra/Siege-Coach --state open
+9. **Cross-check against an independent source, and treat this as required rather than optional.**
+   Everything in step 8 compares our data against our own data, which is internally rigorous and
+   structurally circular: a value that is wrong the same way in Postgres and in `raw_response`
+   passes every check you can run inside this repo.
+
+   r6.tracker.network sources from Ubisoft's API, so it is independent of the `.rec` pipeline end
+   to end. Open `https://r6.tracker.network/r6siege/profile/ubi/<gamertag>/matches` in a tab and
+   read it with `get_page_text`. If the site challenges for bot detection, stop and say so. Never
+   attempt to work around it.
+
+   Compare our rows against its match list on the fields both carry: **map, playlist, date, score,
+   kills, deaths, and headshots**. Tracker gives headshots as a percentage, so compare our count
+   against its percentage of its kill count.
+
+   Two scoping facts that will otherwise read as defects:
+   - Tracker never records CustomGame matches, so exclude `match_type LIKE 'CustomGame%'` before
+     comparing. A run's most recent matches are often all custom.
+   - Tracker shows only the last 20, so our older rows have no counterpart. That is not a gap.
+
+   What the disagreements mean:
+   - Off by exactly one kill or death is the known attribution edge case, worth noting, rarely
+     worth filing on its own.
+   - A different **map**, **date**, or **playlist** on a row whose other stats match exactly is
+     the same match recorded wrongly, and is always worth filing. These are invisible from inside
+     the repo, because a wrong map name looks exactly like a right one.
+   - A stat that is arithmetically impossible against tracker's figure is proof, not suspicion.
+     Tracker confirming two kills at a 100% headshot rate means at least two bullets connected,
+     whatever our hit column says.
+
+   Record what agreed, not just what differed. "16 of 20 matched exactly" is what makes the four
+   that did not stand out as specific rather than as general unreliability.
+
+10. **Dedupe against the backlog.** `gh issue list --repo milanmalhotra/Siege-Coach --state open
    --limit 100`, plus a targeted `--search` for anything that smells already-known. Mark matches
    as `Known, see #N`.
 
 ### Phase 5: Present, confirm, file
 
-10. **Show the user the full picture** before filing anything. Give them the tester's own findings
-    table, your verdict and evidence for each row, and both closing paragraphs in the player's
-    voice, which are often the most useful output of the whole run. Then ask whether to file
-    issues. Do not file anything without an explicit yes.
-11. **On approval, file one epic per run** with a sub-issue for each confirmed finding, using the
+11. **Show the user the full picture** before filing anything. Give them the tester's own findings
+    table, your verdict and evidence for each row, the cross-check result from step 9 including
+    how much agreed, and both closing paragraphs in the player's voice, which are often the most
+    useful output of the whole run. Then ask whether to file issues. Do not file anything without
+    an explicit yes. Findings the cross-check turned up are yours, not the tester's; say so, since
+    they carry different evidence and often a different owning repo.
+12. **On approval, file one epic per run** with a sub-issue for each confirmed finding, using the
     `file-issue` skill for the label, priority and Project syntax. Map player impact to priority
     as a starting point, then adjust on the evidence: `Misleading` is a P0 or P1 because the app
     is telling a player something untrue, `Unanswered` and `Unreadable` are usually P1 or P2,
@@ -133,13 +169,14 @@ largest part of your job in this skill.
 
 ### Phase 6: Save the report
 
-12. **Write the note directly with the `Write` tool.** Do not use the Obsidian MCP server and do
+13. **Write the note directly with the `Write` tool.** Do not use the Obsidian MCP server and do
     not check whether Obsidian is running. The path is
     `C:\Users\mnm04\Desktop\Siege Coach Brain\Project Reviews\YYYY-MM-DD-player-review.md`.
     Include the app version tested, the player identity and live allowance used, the tester's
-    verbatim findings table, your verification verdict and evidence per row, the two closing
-    paragraphs quoted as written, and any issue URLs filed.
-13. **Report back** with the note's full path and the epic and issue URLs, if any were created.
+    verbatim findings table, your verification verdict and evidence per row, the step 9 cross-check
+    with both its agreement count and its disagreements, the two closing paragraphs quoted as
+    written, and any issue URLs filed.
+14. **Report back** with the note's full path and the epic and issue URLs, if any were created.
 
 ## Common mistakes
 
@@ -151,6 +188,11 @@ largest part of your job in this skill.
 - **Dismissing a finding because the code is correct.** If the tester could not understand a
   chart, or the answer did not address the question, the code being correct is the diagnosis, not
   a rebuttal. File it as a design flaw.
+- **Treating step 8 as the whole of verification.** Reproducing a finding against Postgres and
+  `raw_response` confirms our pipeline is self-consistent, not that it is right. A wrong map name,
+  a wrong date, or an undercounted column looks identical to a correct one from inside this repo,
+  and will pass every internal check. Step 9 is what catches those, and skipping it because the
+  internal checks all came back clean is exactly the case where it pays.
 - **Burning the live API budget.** Compute the allowance in step 5 before dispatching, never
   after.
 - **Filing the closing paragraphs as an issue.** They are judgment, not a defect. They belong in
