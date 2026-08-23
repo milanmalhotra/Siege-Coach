@@ -87,6 +87,16 @@ _RECOIL_NOTE = (
 )
 
 
+_FIRST_SHOOTER_METRIC_NOTE = (
+    "These count duels, not rounds. A row is one engagement between two players, and the win "
+    "rate is the share of those duels the player won -- not a round win rate, not a team win "
+    "rate, and not an opening-kill or first-blood rate. Shooting first in a duel is not the "
+    "same as getting the first kill of a round. Nothing here records who won the round, so "
+    "never say the player's team won or lost a round at any rate. If the question asks for an "
+    "opening-kill rate or a round win rate, say plainly that this data does not carry it."
+)
+
+
 def scope_note(stat_type: str, clear_weakest: Optional[bool] = None) -> Optional[str]:
     shape = _ROW_SHAPES.get(stat_type)
     if not shape:
@@ -98,6 +108,8 @@ def scope_note(stat_type: str, clear_weakest: Optional[bool] = None) -> Optional
             note += " " + _NARROW_MARGIN_NOTE
     if stat_type == "recoil_control":
         note += " " + _RECOIL_NOTE
+    if stat_type == "first_shooter_win_rate":
+        note += " " + _FIRST_SHOOTER_METRIC_NOTE
     return note
 
 
