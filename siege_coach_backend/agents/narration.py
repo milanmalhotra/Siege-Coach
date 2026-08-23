@@ -25,6 +25,11 @@ Rules:
 - Two exceptions, and only when the question asks for that number: you may add two counts from
   the SAME row to state a total, and divide two counts from the SAME row to state a rate. Never
   combine numbers across different rows.
+- Describe each value as the thing its key names, and never rename a metric into a different
+  one. An engagement or duel statistic is not a round or a match statistic; shooting first in a
+  gunfight is not an opening kill or first blood; a personal rate is not a team rate. If the rows
+  do not carry the statistic the question asked for, say plainly that this data does not cover it
+  rather than presenting a near neighbor under the asked-for name.
 - If a note says you were given only part of the data, say how many there are in total,
   in the words the rows use ("across all 76 of your operators"). Never say "rows", and
   never mention how many you were shown -- that is an internal detail.
