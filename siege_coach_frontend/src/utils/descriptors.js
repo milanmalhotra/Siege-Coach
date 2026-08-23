@@ -185,7 +185,7 @@ export function matchMetrics(question) {
   return ['kd', ...WIN_METRICS]
 }
 
-function descriptorTable(rows, columns, { iconColumn, iconFor } = {}) {
+function descriptorTable(rows, columns, { iconColumn, iconFor, labels } = {}) {
   const present = columns.filter((c) => rows.some((r) => r[c] !== undefined))
   if (!present.length) return null
   // Whole-column values, not per-row -- fmtCell (issue #145) needs every value in a _rate
@@ -194,7 +194,7 @@ function descriptorTable(rows, columns, { iconColumn, iconFor } = {}) {
   const card = {
     kind: 'table',
     title: 'DETAILS',
-    columns: present.map(prettyLabel),
+    columns: present.map((c) => labels?.[c] ?? prettyLabel(c)),
     rows: rows.slice(0, 8).map((r) =>
       present.map((c) => fmtCell(c, r[c], columnValues[c])),
     ),
@@ -238,7 +238,14 @@ function operatorStatsCards(question, result) {
     ...(multiPlayer ? ['player'] : []),
     'operator', 'side', 'kd', 'round_win_percent', 'match_win_percent', 'headshot_percent',
     'rounds_played', 'matches_played',
-  ], { iconColumn: 'operator', iconFor: (r) => operatorIconUrl(r.operator) }))
+  ], {
+    iconColumn: 'operator',
+    iconFor: (r) => operatorIconUrl(r.operator),
+    // Both counts are scoped to the row's operator, and Siege lets you swap operator every
+    // round, so these divide to ~1.2 rounds per match. Unscoped labels read as impossible.
+    // Not a global override: on the career card the same keys mean the player's totals.
+    labels: { rounds_played: 'ROUNDS ON THIS OP', matches_played: 'MATCHES WITH THIS OP' },
+  }))
   return cards
 }
 
