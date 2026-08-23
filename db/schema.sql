@@ -380,7 +380,11 @@ SELECT
     CASE WHEN SUM(r.shots_fired) > 0
          THEN ROUND(SUM(r.shots_hit)::numeric / SUM(r.shots_fired) * 100, 2)
          ELSE NULL END AS shot_accuracy_pct,
-    m.match_type
+    m.match_type,
+    -- SUM skips NULLs, so shots/hits cover only the rounds carrying shot data while kills
+    -- cover every round. Without this count a match reads as "108 shots, 1 hit, 2 kills".
+    -- Appended last because CREATE OR REPLACE VIEW cannot insert a column mid-list.
+    COUNT(r.shots_fired) AS rounds_with_shot_data
 FROM replay_matches m
 JOIN replay_operator_round_stats r ON r.match_id = m.match_id
 GROUP BY m.match_id, m.played_at, m.map, m.mode, m.blue_score, m.orange_score, r.username,

@@ -1774,7 +1774,9 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str],
     Returns one row per ingested match involving `username` (case-insensitive), most recent
     first: {"match_id", "played_at", "map", "mode", "blue_score", "orange_score",
     "rounds_played", "kills", "deaths", "shots_fired", "shots_hit", "shot_accuracy_pct",
-    "won"} -- `won` is the asked player's own result (bool, or None when the stored
+    "rounds_with_shot_data", "won"} -- accuracy covers only rounds_with_shot_data rounds while
+    kills covers all of rounds_played, so the two disagree whenever they differ.
+    `won` is the asked player's own result (bool, or None when the stored
     raw_response can't resolve it; issue #140).
     `n` limits to the most recent N matches when a positive int, otherwise returns all ingested
     matches for this player. `mode` filters via MODE_PATTERNS against match_type when it's a
@@ -1792,7 +1794,8 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str],
             cur = conn.cursor()
             query = """
                 SELECT match_id, played_at, map, mode, blue_score, orange_score,
-                       rounds_played, kills, deaths, shots_fired, shots_hit, shot_accuracy_pct
+                       rounds_played, kills, deaths, shots_fired, shots_hit, shot_accuracy_pct,
+                       rounds_with_shot_data
                 FROM replay_match_player_summary
                 WHERE LOWER(username) = LOWER(%s)
             """
@@ -1822,7 +1825,7 @@ def get_match_history(username: str, n: Optional[int], mode: Optional[str],
             cur.execute(query, params)
             columns = ["match_id", "played_at", "map", "mode", "blue_score", "orange_score",
                        "rounds_played", "kills", "deaths", "shots_fired", "shots_hit",
-                       "shot_accuracy_pct"]
+                       "shot_accuracy_pct", "rounds_with_shot_data"]
             rows = []
             for row in cur.fetchall():
                 d = dict(zip(columns, row))
