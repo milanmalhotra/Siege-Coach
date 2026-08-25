@@ -652,7 +652,11 @@ def derive_local_bursts(round_json: dict) -> Tuple[List[dict], Dict[str, dict]]:
     matches parsed before the parser emitted rays are not an error, they have no data.
 
     Rays with shooter None count toward ray_coverage_pct only. Rays naming a player absent
-    from players[] are dropped. Averages are over bursts with at least two bullets; a player
+    from players[] are dropped and warned about once per name, since a drop there is a join
+    gap rather than the attribution gap ray_coverage_pct otherwise reports. A shotRays that
+    is not a list of dicts is malformed: it yields ([], {}) with a warning rather than raising
+    through ingest, which would version-stamp the match and make it un-retryable.
+    Averages are over bursts with at least two bullets; a player
     whose bursts are all taps gets None averages, never 0. A shooter whose rays raise partway
     through segmentation or metrics (a malformed ray) is skipped entirely -- logged, not
     fatal -- while the round's other shooters and this shooter's ray_coverage_pct contribution
@@ -661,16 +665,24 @@ def derive_local_bursts(round_json: dict) -> Tuple[List[dict], Dict[str, dict]]:
     rays = round_json.get("shotRays") or []
     if not rays:
         return [], {}
+    if not isinstance(rays, list) or not all(isinstance(r, dict) for r in rays):
+        logger.warning("round on %s has malformed shotRays; no bursts derived",
+                       (round_json.get("map") or {}).get("name"))
+        return [], {}
 
     known = {p["username"]: p for p in round_json.get("players") or []}
     loadout_by_name = {lo["username"]: lo for lo in round_json.get("loadouts") or []}
     teams = round_json.get("teams") or []
 
     by_shooter: Dict[str, List[dict]] = {}
+    unknown_shooters = set()
     for r in rays:
         shooter = r.get("shooter")
         if shooter and shooter in known:
             by_shooter.setdefault(shooter, []).append(r)
+        elif shooter and shooter not in unknown_shooters:
+            unknown_shooters.add(shooter)
+            logger.warning("shot ray names unknown player %s; dropped", shooter)
     attributed = sum(len(v) for v in by_shooter.values())
     coverage = round(attributed / len(rays) * 100, 2)
 

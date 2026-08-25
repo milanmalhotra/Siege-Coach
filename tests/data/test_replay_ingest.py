@@ -3507,7 +3507,8 @@ def test_derive_local_bursts_one_row_per_burst_with_player_context():
     assert [r["shots"] for r in rows] == [2, 1]
     first = rows[0]
     assert first["username"] == "alice"
-    assert first["side"] in ("Attacker", "Defender")
+    # alice is teamIndex 0, whose role is "Attack" in LOCAL_ROUND_BASIC.
+    assert first["side"] == "Attacker"
     assert first["operator"] == next(
         p["operator"]["name"] for p in LOCAL_ROUND_BASIC["players"] if p["username"] == "alice")
     assert first["weapon"] == next(
@@ -3560,6 +3561,27 @@ def test_derive_local_bursts_skips_rays_for_unknown_players():
     rays = [_ray(150.0, shooter="nobody")]
     rows, aggs = replay_ingest.derive_local_bursts(_round_with_rays(rays))
     assert rows == [] and aggs == {}
+
+
+def test_derive_local_bursts_warns_once_per_unknown_shooter(caplog):
+    # A name absent from players[] is a join gap, not the attribution gap ray_coverage_pct
+    # reports, so it must be visible in the log rather than silently folded into coverage.
+    rays = [_ray(150.0, shooter="nobody"), _ray(149.9, shooter="nobody"),
+            _ray(140.0, shooter="alice")]
+    with caplog.at_level("WARNING"):
+        rows, aggs = replay_ingest.derive_local_bursts(_round_with_rays(rays))
+    unknown_warnings = [r for r in caplog.records if "unknown player nobody" in r.getMessage()]
+    assert len(unknown_warnings) == 1
+    assert list(aggs) == ["alice"]
+
+
+@pytest.mark.parametrize("rays", ["garbage", [1, 2]])
+def test_derive_local_bursts_returns_empty_on_malformed_shot_rays(rays, caplog):
+    # Raising here would abort ingest after the match was version-stamped, leaving it
+    # un-retryable.
+    with caplog.at_level("WARNING"):
+        assert replay_ingest.derive_local_bursts(_round_with_rays(rays)) == ([], {})
+    assert any("malformed shotRays" in r.message for r in caplog.records)
 
 
 def test_derive_local_bursts_kill_in_overlap_credits_only_the_nearer_burst():
