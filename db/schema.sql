@@ -554,3 +554,39 @@ CREATE TABLE IF NOT EXISTS seed_state (
     seed_created_at TEXT NOT NULL,
     restored_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- One row per burst of fire, derived at ingest from r6-rec-parser's shotRays (one entry per
+-- bullet, geometric shooter attribution). Metrics are in degrees, in the shooter's own frame.
+-- Bullet counts are as recovered by the parser, not exact; nothing downstream may derive a
+-- rate of fire or magazine fraction from them. Single-bullet rows are taps: stored, but
+-- excluded from every drift and spread average. Never exposed to LLM-generated SQL.
+CREATE TABLE IF NOT EXISTS replay_shot_bursts (
+    id                    BIGSERIAL PRIMARY KEY,
+    match_id              TEXT NOT NULL REFERENCES replay_matches(match_id) ON DELETE CASCADE,
+    round_number          INTEGER NOT NULL,
+    username              TEXT NOT NULL,
+    side                  TEXT,
+    operator              TEXT,
+    weapon                TEXT,             -- loadout primary; the ray does not say which gun fired
+    started_at_secs       NUMERIC(7,3),     -- countdown clock
+    shots                 INTEGER NOT NULL,
+    duration_secs         NUMERIC(6,3),
+    first_pitch_deg       NUMERIC(6,2),
+    vertical_drift_deg    NUMERIC(6,2),
+    horizontal_drift_deg  NUMERIC(6,2),
+    peak_vertical_deg     NUMERIC(6,2),
+    spread_deg            NUMERIC(6,2),
+    kills_in_burst        INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_rsb_match_id ON replay_shot_bursts(match_id);
+CREATE INDEX IF NOT EXISTS idx_rsb_username_match ON replay_shot_bursts(LOWER(username), match_id);
+
+-- Per-round recoil aggregates. NULL means no shotRays for this player-round (a match parsed
+-- before the parser emitted them, or a player with no position trace to attribute against),
+-- distinct from 0. ray_coverage_pct is per round, not per player: attributed rays over all rays.
+ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS bursts INTEGER;
+ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS avg_vertical_drift_deg NUMERIC(6,2);
+ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS avg_spread_deg NUMERIC(6,2);
+ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS median_first_pitch_deg NUMERIC(6,2);
+ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS tap_ratio NUMERIC(5,4);
+ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS ray_coverage_pct NUMERIC(5,2);
