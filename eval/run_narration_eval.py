@@ -9,7 +9,9 @@ ask_model call, temperature 1.0); no DB, no fixtures, no mocking. A case passes 
      model produced a bad narration or the guard over-rejected -- both are failures this
      suite exists to measure.
   2. Every "must_mention" substring appears case-insensitively in the narration.
-  3. Belt-and-suspenders: the runner independently re-checks the numeric guard's
+  3. No "must_not_mention" substring appears case-insensitively in the narration (optional
+     key; a case with nothing forbidden to say omits it).
+  4. Belt-and-suspenders: the runner independently re-checks the numeric guard's
      invariant (every stated number is in the allowed set) and fails the case if
      narrate_rows somehow returned prose that violates it.
 
@@ -54,6 +56,9 @@ def check_case(case: dict, narration) -> tuple:
     for term in case.get("must_mention", []):
         if term.lower() not in narration.lower():
             return False, f"narration does not mention {term!r}: {narration!r}"
+    for term in case.get("must_not_mention", []):
+        if term.lower() in narration.lower():
+            return False, f"narration mentions forbidden term {term!r}: {narration!r}"
     if not _numbers_ok(narration, case):
         return False, f"narration states a number outside the allowed set: {narration!r}"
     return True, ""

@@ -352,5 +352,44 @@
       "Jager"
     ],
     "notes": "Checks a two-operator comparison narrates both operators and survives the #121 number guard while carrying two win rates that disagree. It does NOT assert which rate the model quotes: the earlier ['Ash', 'match'] pinned the model's choice rather than the app's behavior and failed about one run in three. That a stated rate carries its qualifier is pinned deterministically by the #299 unit tests on the row keys and the context note, which is where an invariant belongs."
+  },
+  {
+    "id": "recoil_control_two_sides",
+    "question": "How is GreasyJam's recoil control?",
+    "rows": [
+      {
+        "side": "Attacker",
+        "avg_vertical_drift_deg": 5.2,
+        "avg_spread_deg": 1.5,
+        "median_first_pitch_deg": -6.0,
+        "tap_ratio": 0.25,
+        "rounds": 16,
+        "trend": "improving",
+        "ray_coverage_pct": 90.0
+      },
+      {
+        "side": "Defender",
+        "avg_vertical_drift_deg": 7.1,
+        "avg_spread_deg": 2.0,
+        "median_first_pitch_deg": -8.0,
+        "tap_ratio": 0.3,
+        "rounds": 8,
+        "trend": "declining",
+        "ray_coverage_pct": 90.0
+      }
+    ],
+    "context_note": "Note: these rows are one row per side, counting bursts on every map, drawn from every match this player has recorded. Nothing here is filtered by opponent, playlist, or date. If the question names a scope these rows do not carry, say plainly that these are the player's overall numbers -- never restate a figure as though it described that map, side, operator, or period. Recoil rows: avg_vertical_drift_deg is how far the aim climbed, in degrees, from the first bullet of a burst to the last, averaged over bursts of two or more bullets; positive means the muzzle rose and the fix is pulling down harder. avg_spread_deg is how scattered the bullets were around the burst's own center. median_first_pitch_deg is where the crosshair sat when the first bullet left; a value well below about -10 over many rounds means the crosshair sits too low, but vertical play through floors and hatches is legitimate in Siege, so treat this as a tendency over rounds, never a verdict on one fight. tap_ratio is the share of single-bullet bursts. trend compares the player's recent rounds with their earlier ones; improving means less drift. ray_coverage_pct is the share of shots that could be attributed to a shooter; when it is under 80, say the numbers cover only the rounds where shots could be attributed. There is no reference for what a good number is yet: never give a grade, a score, a percentile, or a comparison with other players.",
+    "must_mention": [
+      "degrees",
+      "Attacker",
+      "Defender"
+    ],
+    "must_not_mention": [
+      "grade",
+      "score",
+      "percentile",
+      "/10",
+      "out of 10"
+    ]
   }
 ]

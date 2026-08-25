@@ -120,7 +120,7 @@ into `{"error": ...}` or empty rows (see ADR-0005).
 | `live.py` | Live player stats: fetch via `data/live_stats`, then LLM-select the relevant rows. For a no-season "stats" question, also fetches the `career_stats` all-time rollup as a supplemental candidate (issue #154) | `answer_live()`, `shape_live_rows()` (output validated row-by-row against input) | `dispatch.py` |
 | `evaluation_flow.py` | Impact Score answers: deterministic scoring + LLM explanation prose | `answer_evaluation()` | `dispatch.py` |
 | `match_detail.py` | Ingested-replay match questions: "last N matches" lists and single-match round-by-round detail | `answer_match_history()`, `answer_match_detail()` | `dispatch.py` (history), history hands off to detail |
-| `coaching_signal.py` | Weakest map / first-shooter win rate / positioning — 100% local Postgres | `answer_coaching_signal()` | `dispatch.py` |
+| `coaching_signal.py` | Weakest map / first-shooter win rate / positioning / accuracy trend / recoil control — 100% local Postgres | `answer_coaching_signal()` | `dispatch.py` |
 | `narration.py` | All coach-voice prose: row narration (additive, best-effort) and the richer explanation step | `narrate_rows()`, `run_explanation_model()`, `_attach_narration()` | `dispatch.py`, `evaluation_flow.py`, `match_detail.py` |
 | `prompt_safety.py` | Strips match-detail kill-feed gamertag lines to a harmless charset at prompt-assembly time, before they reach the LLM | `sanitize_untrusted()` | `match_detail.py` |
 
