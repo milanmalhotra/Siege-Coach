@@ -21,12 +21,16 @@ import psycopg2.extras
 
 import siege_coach_backend.clients.rec_parser_client as rec_parser_client
 import siege_coach_backend.domain.map_weakness as map_weakness
+import siege_coach_backend.domain.recoil as recoil
 import siege_coach_backend.data.rank_enrichment as rank_enrichment
 from siege_coach_backend.data.connection import get_conn
 
 logger = logging.getLogger(__name__)
 
 ENGAGEMENT_WINDOW_SECS = 5.0
+
+# A hits[] kill this close (countdown seconds) to a burst's window is credited to that burst.
+KILL_IN_BURST_TOLERANCE_SECS = 0.5
 
 # Phase 3.5.2: replay-derived coaching signals, an additive enrichment of the existing
 # evaluation/coaching explanation step in evaluation_flow.py. Thresholds are a starting point,
@@ -608,6 +612,84 @@ def derive_local_engagements(
     return engagements
 
 
+def _median(values: List[float]) -> Optional[float]:
+    if not values:
+        return None
+    s = sorted(values)
+    mid = len(s) // 2
+    return s[mid] if len(s) % 2 else (s[mid - 1] + s[mid]) / 2
+
+
+def derive_local_bursts(round_json: dict) -> Tuple[List[dict], Dict[str, dict]]:
+    """
+    One burst row per run of bullets from one shooter (domain/recoil.py), plus per-player
+    aggregates for replay_operator_round_stats. A round without shotRays yields ([], {}):
+    matches parsed before the parser emitted rays are not an error, they have no data.
+
+    Rays with shooter None count toward ray_coverage_pct only. Rays naming a player absent
+    from players[] are dropped. Averages are over bursts with at least two bullets; a player
+    whose bursts are all taps gets None averages, never 0.
+    """
+    rays = round_json.get("shotRays") or []
+    if not rays:
+        return [], {}
+
+    known = {p["username"]: p for p in round_json.get("players") or []}
+    loadout_by_name = {lo["username"]: lo for lo in round_json.get("loadouts") or []}
+    teams = round_json.get("teams") or []
+
+    by_shooter: Dict[str, List[dict]] = {}
+    for r in rays:
+        shooter = r.get("shooter")
+        if shooter and shooter in known:
+            by_shooter.setdefault(shooter, []).append(r)
+    attributed = sum(len(v) for v in by_shooter.values())
+    coverage = round(attributed / len(rays) * 100, 2)
+
+    kills_by_shooter: Dict[str, List[float]] = {}
+    for h in round_json.get("hits") or []:
+        if h.get("isKill") and h.get("shooter") and h.get("timeSecs") is not None:
+            kills_by_shooter.setdefault(h["shooter"], []).append(float(h["timeSecs"]))
+
+    rows: List[dict] = []
+    aggregates: Dict[str, dict] = {}
+    for name, shooter_rays in by_shooter.items():
+        player = known[name]
+        team_index = player.get("teamIndex")
+        team_role = teams[team_index].get("role", "") if isinstance(team_index, int) and team_index < len(teams) else ""
+        side = SIDE_BY_TEAM_ROLE.get(team_role)
+        operator = (player.get("operator") or {}).get("name")
+        weapon = loadout_by_name.get(name, {}).get("primaryWeapon")
+
+        player_rows = []
+        for burst in recoil.segment_bursts(shooter_rays):
+            m = recoil.burst_metrics(burst)
+            start = m["started_at_secs"]
+            end = start - m["duration_secs"]
+            kills = sum(
+                1 for t in kills_by_shooter.get(name, [])
+                if end - KILL_IN_BURST_TOLERANCE_SECS <= t <= start + KILL_IN_BURST_TOLERANCE_SECS
+            )
+            player_rows.append({
+                "username": name, "side": side, "operator": operator, "weapon": weapon,
+                "kills_in_burst": kills, **m,
+            })
+        rows.extend(player_rows)
+
+        multi = [r for r in player_rows if r["shots"] >= 2]
+        aggregates[name] = {
+            "bursts": len(player_rows),
+            "avg_vertical_drift_deg": (
+                round(sum(r["vertical_drift_deg"] for r in multi) / len(multi), 2) if multi else None),
+            "avg_spread_deg": (
+                round(sum(r["spread_deg"] for r in multi) / len(multi), 2) if multi else None),
+            "median_first_pitch_deg": round(_median([r["first_pitch_deg"] for r in player_rows]), 2),
+            "tap_ratio": round((len(player_rows) - len(multi)) / len(player_rows), 4),
+            "ray_coverage_pct": coverage,
+        }
+    return rows, aggregates
+
+
 def scan_match_folders(replay_dir: Path) -> List[Path]:
     """Returns all match subfolders under replay_dir, sorted by name -- which sorts
     chronologically given the real "Match-<timestamp>-<session-id>" naming convention."""
@@ -637,27 +719,35 @@ def plan_ingestion(
 
 
 def _insert_derived_rows_local(cur, match_id: str, match_json: dict) -> int:
-    """Derives and inserts round stats + engagements for every round in match_json
-    (r6-rec-parser's parse_match_local() output), using derive_local_round_stats()/
-    derive_local_engagements(). Runs inside the caller's transaction and raises on failure --
-    callers own commit/rollback. Returns the number of replay_operator_round_stats rows
-    inserted."""
+    """Derives and inserts round stats, engagements and shot bursts for every round in
+    match_json (r6-rec-parser's parse_match_local() output), using derive_local_round_stats()/
+    derive_local_engagements()/derive_local_bursts(). Runs inside the caller's transaction and
+    raises on failure -- callers own commit/rollback. Returns the number of
+    replay_operator_round_stats rows inserted."""
     inserted = 0
     prev_scores = (0, 0)
     for round_number, round_data in enumerate(match_json["rounds"]):
+        burst_rows, burst_aggs = derive_local_bursts(round_data)
         for row in derive_local_round_stats(round_data, prev_scores):
+            agg = burst_aggs.get(row["username"], {})
             cur.execute(
                 """
                 INSERT INTO replay_operator_round_stats
                     (match_id, round_number, username, operator, side, shots_fired,
                      shots_hit, shot_accuracy_pct, kills, deaths, headshots, headshot_pct,
-                     primary_weapon, secondary_weapon, is_clutch)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                     primary_weapon, secondary_weapon, is_clutch,
+                     bursts, avg_vertical_drift_deg, avg_spread_deg, median_first_pitch_deg,
+                     tap_ratio, ray_coverage_pct)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s)
                 """,
                 (match_id, round_number, row["username"], row["operator"], row["side"],
                  row["shots_fired"], row["shots_hit"], row["shot_accuracy_pct"],
                  row["kills"], row["deaths"], row["headshots"], row["headshot_pct"],
-                 row["primary_weapon"], row["secondary_weapon"], row["is_clutch"]),
+                 row["primary_weapon"], row["secondary_weapon"], row["is_clutch"],
+                 agg.get("bursts"), agg.get("avg_vertical_drift_deg"), agg.get("avg_spread_deg"),
+                 agg.get("median_first_pitch_deg"), agg.get("tap_ratio"),
+                 agg.get("ray_coverage_pct")),
             )
             inserted += 1
         for eng in derive_local_engagements(round_data):
@@ -671,6 +761,20 @@ def _insert_derived_rows_local(cur, match_id: str, match_json: dict) -> int:
                 (match_id, round_number, eng["player_a"], eng["player_b"],
                  eng["first_shooter"], eng["winner"], eng["outcome"], eng["headshot"],
                  eng["is_trade"], eng["time_in_seconds"], eng["kill_sequence"]),
+            )
+        for b in burst_rows:
+            cur.execute(
+                """
+                INSERT INTO replay_shot_bursts
+                    (match_id, round_number, username, side, operator, weapon, started_at_secs,
+                     shots, duration_secs, first_pitch_deg, vertical_drift_deg,
+                     horizontal_drift_deg, peak_vertical_deg, spread_deg, kills_in_burst)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (match_id, round_number, b["username"], b["side"], b["operator"], b["weapon"],
+                 b["started_at_secs"], b["shots"], b["duration_secs"], b["first_pitch_deg"],
+                 b["vertical_drift_deg"], b["horizontal_drift_deg"], b["peak_vertical_deg"],
+                 b["spread_deg"], b["kills_in_burst"]),
             )
         prev_scores = tuple(t.get("score") for t in (round_data.get("teams") or []))
     return inserted
@@ -878,8 +982,8 @@ def rederive_stored_matches(match_ids: Optional[List[str]] = None) -> dict:
     """
     Issue #58 backfill -- one-time in intent, safely re-runnable in practice: for every
     replay_matches row with a stored raw_response (optionally restricted to match_ids),
-    deletes that match's replay_operator_round_stats and replay_engagements rows, re-derives
-    both from the stored JSON with the CURRENT derivation functions, and stamps
+    deletes that match's replay_operator_round_stats, replay_engagements, and replay_shot_bursts
+    rows, re-derives all from the stored JSON with the CURRENT derivation functions, and stamps
     parser_version. One transaction per match: a failing match rolls back atomically, is
     logged, and never blocks the rest. Matches with NULL raw_response (pre-v3.18 ingestions)
     cannot be re-derived locally and are only counted.
@@ -916,6 +1020,7 @@ def rederive_stored_matches(match_ids: Optional[List[str]] = None) -> dict:
                     "DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,)
                 )
                 cur.execute("DELETE FROM replay_engagements WHERE match_id = %s", (match_id,))
+                cur.execute("DELETE FROM replay_shot_bursts WHERE match_id = %s", (match_id,))
                 _insert_derived_rows_local(cur, match_id, raw_response)
                 parser_version = raw_response.get("parserVersion")
                 # blue_score/orange_score are re-read here too (issue #177): they are derived

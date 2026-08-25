@@ -575,7 +575,7 @@ def test_insert_derived_rows_local_carries_cumulative_scores_between_rounds():
 
         def execute(self, sql, params):
             if "replay_operator_round_stats" in sql and params[2] == "alice":
-                self.clutches.append((params[1], params[-1]))
+                self.clutches.append((params[1], params[14]))
 
     def _round(your_score, enemy_score):
         return {
@@ -3451,3 +3451,154 @@ def test_exclude_clause_qualifies_the_column_when_asked(monkeypatch):
     monkeypatch.delenv("SIEGE_COACH_INCLUDE_CUSTOM_GAMES", raising=False)
     assert "rm.match_type" in replay_ingest._exclude_custom_sql("rm.match_type")
     assert "rm." not in replay_ingest._exclude_custom_sql()
+
+
+# --- derive_local_bursts ------------------------------------------------------------------
+
+import math as _math
+
+
+def _ray(t, shooter="alice", pitch=0.0, yaw=0.0):
+    p, y = _math.radians(pitch), _math.radians(yaw)
+    return {"timeSecs": t, "shooter": shooter, "shooterUnknownReason": None,
+            "attribution": "geometric", "origin": [0.0, 0.0, 1.18],
+            "direction": [_math.cos(p) * _math.cos(y), _math.cos(p) * _math.sin(y), _math.sin(p)],
+            "yawDeg": yaw, "pitchDeg": pitch, "rangeM": 10.0, "shotIndex": None}
+
+
+def _round_with_rays(rays, hits=None):
+    return {**LOCAL_ROUND_BASIC, "shotRays": rays, "hits": hits if hits is not None else []}
+
+
+def test_derive_local_bursts_returns_empty_when_round_has_no_shot_rays():
+    assert replay_ingest.derive_local_bursts(LOCAL_ROUND_BASIC) == ([], {})
+
+
+def test_derive_local_bursts_one_row_per_burst_with_player_context():
+    rays = [_ray(150.0, pitch=0.0), _ray(149.9, pitch=3.0), _ray(140.0, pitch=-5.0)]
+    rows, aggs = replay_ingest.derive_local_bursts(_round_with_rays(rays))
+    assert [r["shots"] for r in rows] == [2, 1]
+    first = rows[0]
+    assert first["username"] == "alice"
+    assert first["side"] in ("Attacker", "Defender")
+    assert first["operator"] == next(
+        p["operator"]["name"] for p in LOCAL_ROUND_BASIC["players"] if p["username"] == "alice")
+    assert first["weapon"] == next(
+        lo["primaryWeapon"] for lo in LOCAL_ROUND_BASIC["loadouts"] if lo["username"] == "alice")
+    assert first["vertical_drift_deg"] == pytest.approx(3.0)
+    assert first["started_at_secs"] == 150.0
+
+
+def test_derive_local_bursts_taps_excluded_from_averages_but_counted():
+    rays = [_ray(150.0, pitch=0.0), _ray(149.9, pitch=4.0),   # burst, drift 4
+            _ray(140.0, pitch=-9.0)]                           # tap
+    _, aggs = replay_ingest.derive_local_bursts(_round_with_rays(rays))
+    a = aggs["alice"]
+    assert a["bursts"] == 2
+    assert a["avg_vertical_drift_deg"] == pytest.approx(4.0)
+    assert a["tap_ratio"] == pytest.approx(0.5)
+    # median first pitch counts every burst, taps included: median of [0, -9]
+    assert a["median_first_pitch_deg"] == pytest.approx(-4.5)
+
+
+def test_derive_local_bursts_averages_are_none_when_only_taps():
+    rays = [_ray(150.0), _ray(140.0)]
+    _, aggs = replay_ingest.derive_local_bursts(_round_with_rays(rays))
+    assert aggs["alice"]["avg_vertical_drift_deg"] is None
+    assert aggs["alice"]["avg_spread_deg"] is None
+    assert aggs["alice"]["tap_ratio"] == 1.0
+
+
+def test_derive_local_bursts_unattributed_rays_count_toward_coverage_only():
+    rays = [_ray(150.0), _ray(149.9), {**_ray(130.0), "shooter": None,
+                                       "shooterUnknownReason": "no_trace_match"}]
+    rows, aggs = replay_ingest.derive_local_bursts(_round_with_rays(rays))
+    assert len(rows) == 1
+    assert list(aggs) == ["alice"]
+    assert aggs["alice"]["ray_coverage_pct"] == pytest.approx(66.67, abs=0.01)
+
+
+def test_derive_local_bursts_kills_in_burst_counts_shooter_kills_inside_the_window():
+    rays = [_ray(150.0), _ray(149.9), _ray(149.8)]
+    hits = [
+        {"shooter": "alice", "victim": "bob", "timeSecs": 149.85, "isKill": True, "headshot": False},
+        {"shooter": "alice", "victim": "carl", "timeSecs": 120.0, "isKill": True, "headshot": False},
+        {"shooter": "bob", "victim": "alice", "timeSecs": 149.9, "isKill": True, "headshot": False},
+    ]
+    rows, _ = replay_ingest.derive_local_bursts(_round_with_rays(rays, hits))
+    assert rows[0]["kills_in_burst"] == 1
+
+
+def test_derive_local_bursts_skips_rays_for_unknown_players():
+    rays = [_ray(150.0, shooter="nobody")]
+    rows, aggs = replay_ingest.derive_local_bursts(_round_with_rays(rays))
+    assert rows == [] and aggs == {}
+
+
+def test_insert_derived_rows_local_writes_bursts_and_round_aggregates(db_conn):
+    try:
+        cur = db_conn.cursor()
+        match_id = "test-match-insert-bursts"
+        cur.execute(
+            "INSERT INTO replay_matches (match_id, source) VALUES (%s, 'rec-parser') "
+            "ON CONFLICT (match_id) DO NOTHING", (match_id,))
+        rays = [_ray(150.0, pitch=0.0), _ray(149.9, pitch=2.0), _ray(140.0)]
+        replay_ingest._insert_derived_rows_local(
+            cur, match_id, {"rounds": [_round_with_rays(rays)]})
+
+        cur.execute("SELECT shots, vertical_drift_deg FROM replay_shot_bursts "
+                    "WHERE match_id = %s ORDER BY started_at_secs DESC", (match_id,))
+        assert [(r[0], float(r[1])) for r in cur.fetchall()] == [(2, 2.0), (1, 0.0)]
+
+        cur.execute("SELECT bursts, avg_vertical_drift_deg, tap_ratio, ray_coverage_pct "
+                    "FROM replay_operator_round_stats WHERE match_id = %s AND username = 'alice'",
+                    (match_id,))
+        bursts, drift, tap, cov = cur.fetchone()
+        assert (bursts, float(drift), float(tap), float(cov)) == (2, 2.0, 0.5, 100.0)
+
+        cur.execute("SELECT bursts FROM replay_operator_round_stats "
+                    "WHERE match_id = %s AND username <> 'alice'", (match_id,))
+        assert all(r[0] is None for r in cur.fetchall())
+    finally:
+        db_conn.rollback()
+
+
+def test_insert_derived_rows_local_leaves_aggregates_null_without_shot_rays(db_conn):
+    try:
+        cur = db_conn.cursor()
+        match_id = "test-match-no-rays"
+        cur.execute(
+            "INSERT INTO replay_matches (match_id, source) VALUES (%s, 'rec-parser') "
+            "ON CONFLICT (match_id) DO NOTHING", (match_id,))
+        replay_ingest._insert_derived_rows_local(cur, match_id, {"rounds": [LOCAL_ROUND_BASIC]})
+        cur.execute("SELECT count(*) FROM replay_shot_bursts WHERE match_id = %s", (match_id,))
+        assert cur.fetchone()[0] == 0
+        cur.execute("SELECT bursts, ray_coverage_pct FROM replay_operator_round_stats "
+                    "WHERE match_id = %s", (match_id,))
+        assert all(r == (None, None) for r in cur.fetchall())
+    finally:
+        db_conn.rollback()
+
+
+def test_rederive_stored_matches_replaces_burst_rows(db_conn):
+    match_id = "test-match-rederive-bursts"
+    try:
+        cur = db_conn.cursor()
+        raw = {"parserVersion": "0.3.0", "rounds": [_round_with_rays([_ray(150.0), _ray(149.9)])]}
+        cur.execute(
+            "INSERT INTO replay_matches (match_id, source, raw_response) VALUES (%s, 'rec-parser', %s) "
+            "ON CONFLICT (match_id) DO UPDATE SET raw_response = EXCLUDED.raw_response",
+            (match_id, psycopg2.extras.Json(raw)))
+        cur.execute("INSERT INTO replay_shot_bursts (match_id, round_number, username, shots) "
+                    "VALUES (%s, 0, 'stale', 99)", (match_id,))
+        db_conn.commit()
+
+        summary = replay_ingest.rederive_stored_matches([match_id])
+        assert summary["rederived"] == 1
+
+        cur.execute("SELECT username, shots FROM replay_shot_bursts WHERE match_id = %s", (match_id,))
+        assert cur.fetchall() == [("alice", 2)]
+    finally:
+        cur = db_conn.cursor()
+        cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
+        db_conn.commit()
