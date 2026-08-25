@@ -1,5 +1,82 @@
 # Changelog
 
+## v3.69 — Recoil Control From the Aim Ray
+
+**SQL eval 49/52. Live smoke 45/46. Router eval 70/70 (+5). Narration eval 10/10 (+1). pytest
+1305 passed, 1 skipped (+41). vitest 360/360 (+3). eslint clean. Retrieval eval not re-run: no
+schema chunk changed. API eval not re-run: `server.py` unchanged. Both eval reds predate this work
+and are explained at the end. Issues #54, #69, #332, #333, and r6-rec-parser #39.**
+
+A player can now ask how their recoil control is and get an answer computed from their own
+replays. r6-rec-parser #39 Part 1 decodes one aim ray per bullet fired, carrying the firing
+origin, a unit direction, yaw, pitch and a level-geometry range. Siege Coach turns that stream
+into bursts. `domain/recoil.py` sorts one shooter's rays for one round by the countdown clock and
+starts a new burst wherever the gap between consecutive bullets exceeds `BURST_GAP_SECS`, a
+documented 0.25 seconds: auto fire lands bullets 60 to 120 ms apart, so a quarter second separates
+re-taps cleanly. Each burst yields its shot count, duration, the pitch of the first bullet,
+vertical and horizontal drift from first bullet to last, the peak vertical excursion, and the RMS
+angular spread around the burst's own mean direction.
+
+Every metric is in degrees rather than meters at the wall, because degrees do not depend on how
+far away the target was. Single-bullet bursts are taps: they are kept, since the tap-versus-spray
+ratio is itself a signal, and excluded from the drift and spread averages. Nothing derives from an
+exact bullet count, because per-burst counts are treated as approximate by design.
+
+Storage is one row per burst in the new `replay_shot_bursts` table plus six nullable columns on
+`replay_operator_round_stats`: `bursts`, `avg_vertical_drift_deg`, `avg_spread_deg`,
+`median_first_pitch_deg`, `tap_ratio` and `ray_coverage_pct`. NULL means the round carried no
+rays, the #58 convention, and is deliberately distinct from zero, so no backfill script was
+needed. The burst table is not reachable by the historical SQL agent: no `schema_embeddings` chunk
+was written for it, the same treatment `replay_engagements` gets. Each kill is credited to at most
+one burst, the nearest one within a tolerance, so a kill can never inflate two bursts at once and
+one that lands far from every burst counts toward none. A malformed ray degrades one shooter with
+a warning rather than failing the ingest, and a re-ingest deletes that match's stale bursts before
+writing new ones.
+
+**The parser dependency landed the same day the plan did.** The design was written against a
+parser that had decoded the ray in research code but emitted nothing, so this work was planned to
+sit dark until r6-rec-parser shipped, with the JSON contract posted there as the acceptance
+criterion. It shipped as `PARSER_VERSION` 0.3.0. Re-deriving the stored matches from their saved
+`raw_response`, which is what `scripts/rederive_replays.py` does without re-parsing a single
+`.rec` file, found rays in 23 of the 42 stored matches, 18871 of them, and wrote 2814 bursts
+across 551 player-rounds. The signal is live on real data: GreasyJam reads 1.36 degrees of average
+vertical drift over 32 attacking rounds and 0.62 over 29 defending ones, at 75.51% ray coverage.
+
+**There is no grade, and that is the honest limit.** The only baseline available is the player's
+own history, so the signal reports improving, declining or stable with the numbers behind it and
+nothing more. The trend reuses the existing accuracy-trend helper on per-round vertical drift with
+the sign flipped, since less drift is better, at a `RECOIL_TREND_STABLE_DEG` threshold of 0.5
+degrees. No score, no percentile, no comparison against other players, because no reference exists
+yet to compute one from. The narration prompt says so explicitly, and the new narration case
+enforces it through a `must_not_mention` check the runner gained for this release, failing any
+prose that reaches for "grade", "score", "percentile" or "out of 10".
+
+`recoil_control` is a single new stat_type covering recoil, spray and crosshair placement
+together, since all three read the same rows and a player rarely asks about placement alone. Five
+router cases pin it, including a near miss: "What's GreasyJam's accuracy like lately?" must still
+route to `accuracy_trend`. The answer renders as a RECOIL CONTROL tiles card, one tile per side
+showing drift in degrees with a trend arrow, plus a coverage tile that appears only when under 80%
+of the round's shots could be attributed to a shooter. Crosshair placement reaches a player for
+the first time here through `median_first_pitch_deg`, a partial delivery of #54; the caveat that
+vertical play through floors and hatches is legitimate in Siege is written into the prompt, so it
+reads as a tendency over many rounds and never as a verdict on one fight. #69, the composite "why
+do I lose gunfights" narrative, stays open and gains a fourth computed signal to draw on.
+
+The suite's own `local_db` live smoke case is deferred to #332. It was planned as deferred because
+no stored match could carry rays, and the parser landing first means it can be written straight
+away instead, which is what the issue records along with its ground-truth query.
+
+**Both eval reds predate this branch.** The SQL eval sits at 49/52 because the local database has
+moved ahead of the cases pinned on master: it now carries Noor as an 81st operator, a 44th season,
+and repaired `operator_weapons` coverage, so `op_count_defenders` answers 41 against a pinned 40,
+`op_assault_rifle_user_count` answers 38 against 35, and `season_total_count` answers 44 against
+43. A second run of the same suite read 48/52 when the model answered a kills comparison with
+kills per round instead of total kills, ordinary generation variance on that case rather than a
+regression. Live smoke sits at 45/46 on a rounding tie: 10 wins in 64 gunfights is exactly
+15.625%, and Python's `round()` in the app takes that to 15.62 while the case's Postgres ground
+truth takes it to 15.63. Nothing here touches that computation, and the tie only became reachable
+when the engagement population changed on a re-ingest. It is filed as #333.
+
 ## v3.68 — Twelve Fixes From a Tester That Could Only See the Screen
 
 **SQL eval 52/52. Live smoke 46/46. Narration eval 9/9. API eval 11/11, recovering a stale
