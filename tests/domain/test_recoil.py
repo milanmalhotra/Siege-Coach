@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from siege_coach_backend.domain.recoil import BURST_GAP_SECS, segment_bursts
+from siege_coach_backend.domain.recoil import BURST_GAP_SECS, burst_metrics, segment_bursts, unwrap_deg
 
 
 def ray(t, pitch=0.0, yaw=0.0):
@@ -44,3 +44,58 @@ def test_segment_bursts_gap_just_over_threshold_splits():
 
 def test_segment_bursts_empty_input():
     assert segment_bursts([]) == []
+
+
+def test_unwrap_deg():
+    assert unwrap_deg(350.0) == -10.0
+    assert unwrap_deg(-350.0) == 10.0
+    assert unwrap_deg(180.0) == 180.0
+    assert unwrap_deg(0.0) == 0.0
+
+
+def test_burst_metrics_vertical_drift_is_last_minus_first_pitch():
+    burst = [ray(150.0, pitch=0.0), ray(149.9, pitch=2.0), ray(149.8, pitch=4.5)]
+    m = burst_metrics(burst)
+    assert m["shots"] == 3
+    assert m["started_at_secs"] == 150.0
+    assert m["duration_secs"] == pytest.approx(0.2)
+    assert m["first_pitch_deg"] == 0.0
+    assert m["vertical_drift_deg"] == pytest.approx(4.5)
+
+
+def test_burst_metrics_horizontal_drift_unwraps_across_360():
+    burst = [ray(150.0, yaw=359.0), ray(149.9, yaw=2.0)]
+    assert burst_metrics(burst)["horizontal_drift_deg"] == pytest.approx(3.0)
+
+
+def test_burst_metrics_peak_vertical_is_largest_excursion_from_first_bullet():
+    # Climbs to +6 then the player pulls down past the start to -1; the peak is +6.
+    burst = [ray(150.0, pitch=0.0), ray(149.9, pitch=6.0), ray(149.8, pitch=-1.0)]
+    assert burst_metrics(burst)["peak_vertical_deg"] == pytest.approx(6.0)
+
+
+def test_burst_metrics_peak_vertical_keeps_sign_of_largest_excursion():
+    burst = [ray(150.0, pitch=0.0), ray(149.9, pitch=-3.0), ray(149.8, pitch=1.0)]
+    assert burst_metrics(burst)["peak_vertical_deg"] == pytest.approx(-3.0)
+
+
+def test_burst_metrics_spread_zero_when_every_bullet_shares_a_direction():
+    burst = [ray(150.0, pitch=1.0, yaw=45.0)] * 4
+    assert burst_metrics(burst)["spread_deg"] == 0.0
+
+
+def test_burst_metrics_spread_symmetric_two_bullets():
+    # Two bullets 4 degrees apart in pitch sit 2 degrees either side of their mean.
+    burst = [ray(150.0, pitch=-2.0), ray(149.9, pitch=2.0)]
+    assert burst_metrics(burst)["spread_deg"] == pytest.approx(2.0, abs=0.01)
+
+
+def test_burst_metrics_single_bullet_tap():
+    m = burst_metrics([ray(150.0, pitch=-12.0)])
+    assert m["shots"] == 1
+    assert m["duration_secs"] == 0.0
+    assert m["vertical_drift_deg"] == 0.0
+    assert m["horizontal_drift_deg"] == 0.0
+    assert m["peak_vertical_deg"] == 0.0
+    assert m["spread_deg"] == 0.0
+    assert m["first_pitch_deg"] == -12.0
