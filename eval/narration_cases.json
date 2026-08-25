@@ -381,8 +381,8 @@
     "context_note": "Note: these rows are one row per side, counting bursts on every map, drawn from every match this player has recorded. Nothing here is filtered by opponent, playlist, or date. If the question names a scope these rows do not carry, say plainly that these are the player's overall numbers -- never restate a figure as though it described that map, side, operator, or period. Recoil rows: avg_vertical_drift_deg is how far the aim climbed, in degrees, from the first bullet of a burst to the last, averaged over bursts of two or more bullets; positive means the muzzle rose and the fix is pulling down harder. avg_spread_deg is how scattered the bullets were around the burst's own center. median_first_pitch_deg is where the crosshair sat when the first bullet left; a value well below about -10 over many rounds means the crosshair sits too low, but vertical play through floors and hatches is legitimate in Siege, so treat this as a tendency over rounds, never a verdict on one fight. tap_ratio is the share of single-bullet bursts. trend compares the player's recent rounds with their earlier ones; improving means less drift. ray_coverage_pct is the share of shots that could be attributed to a shooter; when it is under 80, say the numbers cover only the rounds where shots could be attributed. There is no reference for what a good number is yet: never give a grade, a score, a percentile, or a comparison with other players.",
     "must_mention": [
       "degrees",
-      "Attacker",
-      "Defender"
+      "attack",
+      "defen"
     ],
     "must_not_mention": [
       "grade",
@@ -390,6 +390,7 @@
       "percentile",
       "/10",
       "out of 10"
-    ]
+    ],
+    "notes": "must_mention uses lowercase stems because the coach may write Attacker/attack and Defender/defense interchangeably; the pin is that both sides and the unit are covered, not the word choice. must_not_mention holds the no-grade rule."
   }
 ]
