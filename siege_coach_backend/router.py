@@ -23,7 +23,7 @@ Respond with ONLY a JSON object, no markdown fences, no explanation:
 {"intent": "historical" or "live_player" or "out_of_scope",
  "usernames": [string, ...] or [],
  "platform": "uplay" or "psn" or "xbl" or "steam" or null,
- "stat_type": "account_info" or "stats" or "operator_stats" or "evaluation" or "ban_status" or "season_history" or "playtime" or "match_history" or "weakest_map" or "first_shooter_win_rate" or "positioning_approach" or "accuracy_trend" or null,
+ "stat_type": "account_info" or "stats" or "operator_stats" or "evaluation" or "ban_status" or "season_history" or "playtime" or "match_history" or "weakest_map" or "first_shooter_win_rate" or "positioning_approach" or "accuracy_trend" or "recoil_control" or null,
  "operator": string or null,
  "playlist": "ranked" or "quick-match" or "standard" or "event" or "arcade" or "dual-front" or null,
  "match_count": integer or null,
@@ -119,6 +119,10 @@ Rules:
     stable over time, per attack/defense side -- "is my aim getting better", "am I improving on
     attack", "is my accuracy declining on defense". Different from "evaluation" (overall
     operator impact) and "weakest_map" (per-map, not a trend over time).
+  - "recoil_control" for questions about recoil, spray control, bursting versus spraying, or
+    crosshair placement -- "how's my recoil control", "am I spraying too much", "is my
+    crosshair placement good", "do I control my spray better on attack or defense". Different
+    from "accuracy_trend": that is hit rate over time, this is how the aim moves while firing.
   - "stats" for rank, MMR, rank points, wins/losses/kills at the account level
   - "account_info" for level, XP, or general profile questions
   - "ban_status" for whether a player has been banned, reported, or is suspected of cheating
