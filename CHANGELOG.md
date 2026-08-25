@@ -36,20 +36,30 @@ writing new ones.
 **The parser dependency landed the same day the plan did.** The design was written against a
 parser that had decoded the ray in research code but emitted nothing, so this work was planned to
 sit dark until r6-rec-parser shipped, with the JSON contract posted there as the acceptance
-criterion. It shipped as `PARSER_VERSION` 0.3.0. Re-deriving the stored matches from their saved
-`raw_response`, which is what `scripts/rederive_replays.py` does without re-parsing a single
-`.rec` file, found rays in 23 of the 42 stored matches, 18871 of them, and wrote 2814 bursts
-across 551 player-rounds. The signal is live on real data: GreasyJam reads 1.36 degrees of average
-vertical drift over 32 attacking rounds and 0.62 over 29 defending ones, at 75.51% ray coverage.
+criterion. r6-rec-parser #39 Part 1 was implemented on that repo's `feature/shot-rays` branch
+during this work and merged to its master the same day, as `eee5934`, `PARSER_VERSION` 0.3.0, with
+the posted contract unchanged. The 30 local matches that now carry a 0.3.0 stamp were re-ingested
+on 2026-08-24, against that branch's checkout rather than the merge commit, because Siege Coach's
+editable install of the parser follows whichever branch the parser repo has checked out.
+Re-deriving the stored matches from their saved `raw_response`, which is what
+`scripts/rederive_replays.py` does without re-parsing a single `.rec` file, found rays in 23 of
+the 42 stored matches, 18871 of them, and wrote 2814 bursts across 551 player-rounds. The signal
+is live on real data: GreasyJam reads 1.36 degrees of average vertical drift over 32 attacking
+rounds and 0.62 over 29 defending ones, at 75.51% ray coverage.
 
 **There is no grade, and that is the honest limit.** The only baseline available is the player's
 own history, so the signal reports improving, declining or stable with the numbers behind it and
-nothing more. The trend reuses the existing accuracy-trend helper on per-round vertical drift with
-the sign flipped, since less drift is better, at a `RECOIL_TREND_STABLE_DEG` threshold of 0.5
-degrees. No score, no percentile, no comparison against other players, because no reference exists
-yet to compute one from. The narration prompt says so explicitly, and the new narration case
-enforces it through a `must_not_mention` check the runner gained for this release, failing any
-prose that reaches for "grade", "score", "percentile" or "out of 10".
+nothing more. The trend reuses the existing accuracy-trend helper on the magnitude of per-round
+vertical drift, at a `RECOIL_TREND_STABLE_DEG` threshold of 0.5 degrees, and the
+recent-versus-baseline delta compares mean magnitudes the same way. Improving therefore means the
+aim ends a burst closer to where it started whichever direction it wandered, which matters because
+146 of the 551 stored player-rounds drift downward and a signed comparison would have read a
+worsening downward drag as progress. No score, no percentile, no comparison against other
+players, because no reference exists yet to compute one from. The narration prompt says so
+explicitly, and the new narration case enforces it through a `must_not_mention` check the runner
+gained for this release, failing any prose that reaches for "grade", "score", "percentile" or
+"out of 10". That check now matches a plain word on a word boundary, so forbidding "score" no
+longer trips on "scored".
 
 `recoil_control` is a single new stat_type covering recoil, spray and crosshair placement
 together, since all three read the same rows and a player rarely asks about placement alone. Five

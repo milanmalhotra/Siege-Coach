@@ -33,3 +33,17 @@ def test_absent_must_not_mention_key_does_not_fail_the_case():
     case = _case()
     ok, detail = check_case(case, "Your K/D sits at 1.0.")
     assert ok and detail == ""
+
+
+def test_word_boundary_term_does_not_trip_on_a_longer_word():
+    # "score" forbids the grading word, not every word containing it.
+    case = _case(must_not_mention=["score"])
+    ok, detail = check_case(case, "You scored on 1.0 of your rounds.")
+    assert ok and detail == ""
+
+
+def test_non_word_term_still_matches_as_a_substring():
+    case = _case(must_not_mention=["/10"])
+    ok, detail = check_case(case, "Call it 1.0/10 overall.")
+    assert not ok
+    assert "/10" in detail
