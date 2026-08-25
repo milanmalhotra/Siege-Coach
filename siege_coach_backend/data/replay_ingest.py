@@ -21,12 +21,16 @@ import psycopg2.extras
 
 import siege_coach_backend.clients.rec_parser_client as rec_parser_client
 import siege_coach_backend.domain.map_weakness as map_weakness
+import siege_coach_backend.domain.recoil as recoil
 import siege_coach_backend.data.rank_enrichment as rank_enrichment
 from siege_coach_backend.data.connection import get_conn
 
 logger = logging.getLogger(__name__)
 
 ENGAGEMENT_WINDOW_SECS = 5.0
+
+# A hits[] kill this close (countdown seconds) to a burst's window is credited to that burst.
+KILL_IN_BURST_TOLERANCE_SECS = 0.5
 
 # Phase 3.5.2: replay-derived coaching signals, an additive enrichment of the existing
 # evaluation/coaching explanation step in evaluation_flow.py. Thresholds are a starting point,
@@ -36,6 +40,10 @@ MIN_TREND_ROUNDS_PER_SIDE = 4
 MIN_ENGAGEMENTS_FOR_WIN_RATE = 5
 MIN_ROUNDS_PER_MAP = 3
 TREND_STABLE_THRESHOLD_PCT = 3.0
+
+# Recoil drift is in degrees per burst, a much smaller scale than accuracy percentages.
+RECOIL_TREND_STABLE_DEG = 0.5
+RECOIL_RECENT_MATCHES = 3
 
 # Issue #68: positioning-approach signal. A movement-intensity score (position displacement in
 # meters + cumulative absolute yaw rotation in degrees, summed) inside the window before an
@@ -608,6 +616,119 @@ def derive_local_engagements(
     return engagements
 
 
+def _median(values: List[float]) -> Optional[float]:
+    if not values:
+        return None
+    s = sorted(values)
+    mid = len(s) // 2
+    return s[mid] if len(s) % 2 else (s[mid - 1] + s[mid]) / 2
+
+
+def _assign_kills_to_bursts(kill_times: List[float], bursts: List[dict]) -> List[int]:
+    """Credits each kill to exactly one burst: the one whose [end, start] countdown window is
+    closest (0 when the kill falls inside it), provided that distance is within
+    KILL_IN_BURST_TOLERANCE_SECS. Ties go to the burst with the higher started_at_secs (earlier
+    in real time). A kill farther than the tolerance from every burst is credited to none."""
+    counts = [0] * len(bursts)
+    for t in kill_times:
+        best_i, best_dist = None, None
+        for i, m in enumerate(bursts):
+            start = m["started_at_secs"]
+            end = start - m["duration_secs"]
+            dist = 0.0 if end <= t <= start else min(abs(t - start), abs(t - end))
+            if best_dist is None or dist < best_dist or (
+                dist == best_dist and start > bursts[best_i]["started_at_secs"]
+            ):
+                best_dist, best_i = dist, i
+        if best_i is not None and best_dist <= KILL_IN_BURST_TOLERANCE_SECS:
+            counts[best_i] += 1
+    return counts
+
+
+def derive_local_bursts(round_json: dict) -> Tuple[List[dict], Dict[str, dict]]:
+    """
+    One burst row per run of bullets from one shooter (domain/recoil.py), plus per-player
+    aggregates for replay_operator_round_stats. A round without shotRays yields ([], {}):
+    matches parsed before the parser emitted rays are not an error, they have no data.
+
+    Rays with shooter None count toward ray_coverage_pct only. Rays naming a player absent
+    from players[] are dropped and warned about once per name, since a drop there is a join
+    gap rather than the attribution gap ray_coverage_pct otherwise reports. A shotRays that
+    is not a list of dicts is malformed: it yields ([], {}) with a warning rather than raising
+    through ingest, which would version-stamp the match and make it un-retryable.
+    Averages are over bursts with at least two bullets; a player
+    whose bursts are all taps gets None averages, never 0. A shooter whose rays raise partway
+    through segmentation or metrics (a malformed ray) is skipped entirely -- logged, not
+    fatal -- while the round's other shooters and this shooter's ray_coverage_pct contribution
+    are unaffected.
+    """
+    rays = round_json.get("shotRays") or []
+    if not rays:
+        return [], {}
+    if not isinstance(rays, list) or not all(isinstance(r, dict) for r in rays):
+        raw_map = round_json.get("map")
+        logger.warning("round on %s has malformed shotRays; no bursts derived",
+                       raw_map.get("name") if isinstance(raw_map, dict) else None)
+        return [], {}
+
+    known = {p["username"]: p for p in round_json.get("players") or []}
+    loadout_by_name = {lo["username"]: lo for lo in round_json.get("loadouts") or []}
+    teams = round_json.get("teams") or []
+
+    by_shooter: Dict[str, List[dict]] = {}
+    unknown_shooters = set()
+    for r in rays:
+        shooter = r.get("shooter")
+        if shooter and shooter in known:
+            by_shooter.setdefault(shooter, []).append(r)
+        elif shooter and shooter not in unknown_shooters:
+            unknown_shooters.add(shooter)
+            logger.warning("shot ray names unknown player %s; dropped", shooter)
+    attributed = sum(len(v) for v in by_shooter.values())
+    coverage = round(attributed / len(rays) * 100, 2)
+
+    kills_by_shooter: Dict[str, List[float]] = {}
+    for h in round_json.get("hits") or []:
+        if h.get("isKill") and h.get("shooter") and h.get("timeSecs") is not None:
+            kills_by_shooter.setdefault(h["shooter"], []).append(float(h["timeSecs"]))
+
+    rows: List[dict] = []
+    aggregates: Dict[str, dict] = {}
+    for name, shooter_rays in by_shooter.items():
+        try:
+            player = known[name]
+            team_index = player.get("teamIndex")
+            team_role = teams[team_index].get("role", "") if isinstance(team_index, int) and team_index < len(teams) else ""
+            side = SIDE_BY_TEAM_ROLE.get(team_role)
+            operator = (player.get("operator") or {}).get("name")
+            weapon = loadout_by_name.get(name, {}).get("primaryWeapon")
+
+            metrics = [recoil.burst_metrics(b) for b in recoil.segment_bursts(shooter_rays)]
+            kill_counts = _assign_kills_to_bursts(kills_by_shooter.get(name, []), metrics)
+            player_rows = [
+                {"username": name, "side": side, "operator": operator, "weapon": weapon,
+                 "kills_in_burst": kills, **m}
+                for m, kills in zip(metrics, kill_counts)
+            ]
+        except Exception:
+            logger.warning("skipping malformed shot rays for shooter %s", name, exc_info=True)
+            continue
+        rows.extend(player_rows)
+
+        multi = [r for r in player_rows if r["shots"] >= 2]
+        aggregates[name] = {
+            "bursts": len(player_rows),
+            "avg_vertical_drift_deg": (
+                round(sum(r["vertical_drift_deg"] for r in multi) / len(multi), 2) if multi else None),
+            "avg_spread_deg": (
+                round(sum(r["spread_deg"] for r in multi) / len(multi), 2) if multi else None),
+            "median_first_pitch_deg": round(_median([r["first_pitch_deg"] for r in player_rows]), 2),
+            "tap_ratio": round((len(player_rows) - len(multi)) / len(player_rows), 4),
+            "ray_coverage_pct": coverage,
+        }
+    return rows, aggregates
+
+
 def scan_match_folders(replay_dir: Path) -> List[Path]:
     """Returns all match subfolders under replay_dir, sorted by name -- which sorts
     chronologically given the real "Match-<timestamp>-<session-id>" naming convention."""
@@ -637,27 +758,35 @@ def plan_ingestion(
 
 
 def _insert_derived_rows_local(cur, match_id: str, match_json: dict) -> int:
-    """Derives and inserts round stats + engagements for every round in match_json
-    (r6-rec-parser's parse_match_local() output), using derive_local_round_stats()/
-    derive_local_engagements(). Runs inside the caller's transaction and raises on failure --
-    callers own commit/rollback. Returns the number of replay_operator_round_stats rows
-    inserted."""
+    """Derives and inserts round stats, engagements and shot bursts for every round in
+    match_json (r6-rec-parser's parse_match_local() output), using derive_local_round_stats()/
+    derive_local_engagements()/derive_local_bursts(). Runs inside the caller's transaction and
+    raises on failure -- callers own commit/rollback. Returns the number of
+    replay_operator_round_stats rows inserted."""
     inserted = 0
     prev_scores = (0, 0)
     for round_number, round_data in enumerate(match_json["rounds"]):
+        burst_rows, burst_aggs = derive_local_bursts(round_data)
         for row in derive_local_round_stats(round_data, prev_scores):
+            agg = burst_aggs.get(row["username"], {})
             cur.execute(
                 """
                 INSERT INTO replay_operator_round_stats
                     (match_id, round_number, username, operator, side, shots_fired,
                      shots_hit, shot_accuracy_pct, kills, deaths, headshots, headshot_pct,
-                     primary_weapon, secondary_weapon, is_clutch)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                     primary_weapon, secondary_weapon, is_clutch,
+                     bursts, avg_vertical_drift_deg, avg_spread_deg, median_first_pitch_deg,
+                     tap_ratio, ray_coverage_pct)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s)
                 """,
                 (match_id, round_number, row["username"], row["operator"], row["side"],
                  row["shots_fired"], row["shots_hit"], row["shot_accuracy_pct"],
                  row["kills"], row["deaths"], row["headshots"], row["headshot_pct"],
-                 row["primary_weapon"], row["secondary_weapon"], row["is_clutch"]),
+                 row["primary_weapon"], row["secondary_weapon"], row["is_clutch"],
+                 agg.get("bursts"), agg.get("avg_vertical_drift_deg"), agg.get("avg_spread_deg"),
+                 agg.get("median_first_pitch_deg"), agg.get("tap_ratio"),
+                 agg.get("ray_coverage_pct")),
             )
             inserted += 1
         for eng in derive_local_engagements(round_data):
@@ -671,6 +800,20 @@ def _insert_derived_rows_local(cur, match_id: str, match_json: dict) -> int:
                 (match_id, round_number, eng["player_a"], eng["player_b"],
                  eng["first_shooter"], eng["winner"], eng["outcome"], eng["headshot"],
                  eng["is_trade"], eng["time_in_seconds"], eng["kill_sequence"]),
+            )
+        for b in burst_rows:
+            cur.execute(
+                """
+                INSERT INTO replay_shot_bursts
+                    (match_id, round_number, username, side, operator, weapon, started_at_secs,
+                     shots, duration_secs, first_pitch_deg, vertical_drift_deg,
+                     horizontal_drift_deg, peak_vertical_deg, spread_deg, kills_in_burst)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (match_id, round_number, b["username"], b["side"], b["operator"], b["weapon"],
+                 b["started_at_secs"], b["shots"], b["duration_secs"], b["first_pitch_deg"],
+                 b["vertical_drift_deg"], b["horizontal_drift_deg"], b["peak_vertical_deg"],
+                 b["spread_deg"], b["kills_in_burst"]),
             )
         prev_scores = tuple(t.get("score") for t in (round_data.get("teams") or []))
     return inserted
@@ -787,6 +930,7 @@ def _ingest_one_folder(conn, folder: Path) -> int:
 
         cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
         cur.execute("DELETE FROM replay_engagements WHERE match_id = %s", (match_id,))
+        cur.execute("DELETE FROM replay_shot_bursts WHERE match_id = %s", (match_id,))
         inserted = _insert_derived_rows_local(cur, match_id, match_json)
 
         cur.execute(
@@ -878,8 +1022,8 @@ def rederive_stored_matches(match_ids: Optional[List[str]] = None) -> dict:
     """
     Issue #58 backfill -- one-time in intent, safely re-runnable in practice: for every
     replay_matches row with a stored raw_response (optionally restricted to match_ids),
-    deletes that match's replay_operator_round_stats and replay_engagements rows, re-derives
-    both from the stored JSON with the CURRENT derivation functions, and stamps
+    deletes that match's replay_operator_round_stats, replay_engagements, and replay_shot_bursts
+    rows, re-derives all from the stored JSON with the CURRENT derivation functions, and stamps
     parser_version. One transaction per match: a failing match rolls back atomically, is
     logged, and never blocks the rest. Matches with NULL raw_response (pre-v3.18 ingestions)
     cannot be re-derived locally and are only counted.
@@ -916,6 +1060,7 @@ def rederive_stored_matches(match_ids: Optional[List[str]] = None) -> dict:
                     "DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,)
                 )
                 cur.execute("DELETE FROM replay_engagements WHERE match_id = %s", (match_id,))
+                cur.execute("DELETE FROM replay_shot_bursts WHERE match_id = %s", (match_id,))
                 _insert_derived_rows_local(cur, match_id, raw_response)
                 parser_version = raw_response.get("parserVersion")
                 # blue_score/orange_score are re-read here too (issue #177): they are derived
@@ -1083,12 +1228,13 @@ def reingest_local_matches(replay_dir_str: str) -> dict:
         conn.close()
 
 
-def _accuracy_trend(values: List[float]) -> Optional[str]:
+def _accuracy_trend(values: List[float],
+                    stable_threshold: float = TREND_STABLE_THRESHOLD_PCT) -> Optional[str]:
     """
     values must be in chronological order. Compares the average of the first half of rounds to
-    the second half; a difference smaller than TREND_STABLE_THRESHOLD_PCT is reported as
-    "stable" rather than a false-positive trend on a noisy small sample. Returns None if there
-    aren't enough rounds (MIN_TREND_ROUNDS_PER_SIDE) to say anything about direction at all.
+    the second half; a difference smaller than stable_threshold is reported as "stable" rather
+    than a false-positive trend on a noisy small sample. Returns None if there aren't enough
+    rounds (MIN_TREND_ROUNDS_PER_SIDE) to say anything about direction at all.
     """
     if len(values) < MIN_TREND_ROUNDS_PER_SIDE:
         return None
@@ -1096,9 +1242,89 @@ def _accuracy_trend(values: List[float]) -> Optional[str]:
     first_half_avg = sum(values[:midpoint]) / midpoint
     second_half_avg = sum(values[midpoint:]) / (len(values) - midpoint)
     diff = second_half_avg - first_half_avg
-    if abs(diff) < TREND_STABLE_THRESHOLD_PCT:
+    if abs(diff) < stable_threshold:
         return "stable"
     return "improving" if diff > 0 else "declining"
+
+
+def _recoil_control_signal(cur, username: str) -> Optional[dict]:
+    """The recoil_control block of get_coaching_signals(). Reads the per-round aggregates
+    derive_local_bursts() stored; None below MIN_COACHING_ROUNDS rounds with burst data.
+    Trend and the recent_vs_baseline delta run on the magnitude of avg_vertical_drift_deg, so
+    improving means the aim ends a burst closer to where it started, whichever direction it
+    wandered; dragging the muzzle further below the start point is not improvement.
+    Failures here must not null out every other signal, so they are caught locally rather than
+    left to get_coaching_signals()'s outer handler."""
+    try:
+        cur.execute(
+            """
+            SELECT ror.match_id, ror.side, ror.bursts, ror.avg_vertical_drift_deg,
+                   ror.avg_spread_deg, ror.median_first_pitch_deg, ror.tap_ratio,
+                   ror.ray_coverage_pct
+            FROM replay_operator_round_stats ror
+            JOIN replay_matches rm ON rm.match_id = ror.match_id
+            WHERE LOWER(ror.username) = LOWER(%s) AND ror.bursts IS NOT NULL
+            """ + _exclude_custom_sql("rm.match_type") + """
+            ORDER BY rm.played_at NULLS LAST, ror.match_id, ror.round_number
+            """,
+            (username,),
+        )
+        rows = cur.fetchall()
+        if len(rows) < MIN_COACHING_ROUNDS:
+            return None
+
+        def f(x):
+            return None if x is None else float(x)
+
+        by_side: Dict[str, List[tuple]] = {}
+        match_order: List[str] = []
+        for match_id, side, bursts, drift, spread, pitch, tap, coverage in rows:
+            if match_id not in match_order:
+                match_order.append(match_id)
+            if side:
+                by_side.setdefault(side, []).append(
+                    (match_id, bursts, f(drift), f(spread), f(pitch), f(tap)))
+
+        def avg(values):
+            values = [v for v in values if v is not None]
+            return round(sum(values) / len(values), 2) if values else None
+
+        side_blocks = {}
+        for side, entries in by_side.items():
+            drifts = [e[2] for e in entries if e[2] is not None]
+            median_pitch = _median([e[4] for e in entries if e[4] is not None])
+            side_blocks[side] = {
+                "avg_vertical_drift_deg": avg(drifts),
+                "avg_spread_deg": avg(e[3] for e in entries),
+                "median_first_pitch_deg": None if median_pitch is None else round(median_pitch, 2),
+                "tap_ratio": avg(e[5] for e in entries),
+                "rounds": len(entries),
+                "trend": _accuracy_trend([-abs(d) for d in drifts],
+                                         stable_threshold=RECOIL_TREND_STABLE_DEG),
+            }
+
+        recent_ids = set(match_order[-RECOIL_RECENT_MATCHES:])
+        earlier_ids = set(match_order) - recent_ids
+        recent = [abs(f(r[3])) for r in rows if r[0] in recent_ids and r[3] is not None]
+        earlier = [abs(f(r[3])) for r in rows if r[0] in earlier_ids and r[3] is not None]
+        recent_vs_baseline = None
+        if recent and earlier:
+            recent_vs_baseline = {
+                "vertical_drift_delta_deg": round(
+                    sum(recent) / len(recent) - sum(earlier) / len(earlier), 2),
+                "matches_recent": len(recent_ids),
+            }
+
+        return {
+            "rounds": len(rows),
+            "bursts": sum(r[2] for r in rows),
+            "ray_coverage_pct": avg(f(r[7]) for r in rows),
+            "by_side": side_blocks,
+            "recent_vs_baseline": recent_vs_baseline,
+        }
+    except Exception:
+        logger.exception("recoil_control failed for username=%s", username)
+        return None
 
 
 def _classify_positioning_approach(
@@ -1241,7 +1467,22 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                                "swinging": {"win_rate": float, "engagements": int}}
                               | None if either bucket has fewer than
                               MIN_ENGAGEMENTS_FOR_POSITIONING engagements, or no
-                              rec-parser-sourced engagement data exists yet (issue #68)}
+                              rec-parser-sourced engagement data exists yet (issue #68),
+     "recoil_control": {"rounds": int, "bursts": int, "ray_coverage_pct": float,
+                         "by_side": {side: {"avg_vertical_drift_deg": float,
+                                             "avg_spread_deg": float,
+                                             "median_first_pitch_deg": float,
+                                             "tap_ratio": float, "rounds": int,
+                                             "trend": "improving"|"declining"|"stable"|None},
+                                     ...},
+                         "recent_vs_baseline": {"vertical_drift_delta_deg": float,
+                                                 "matches_recent": int} | None}
+                        | None when fewer than MIN_COACHING_ROUNDS rounds carry burst data.
+                        rounds counts every row with burst data; by_side counts only rows whose
+                        side is known, so the two need not reconcile. trend and
+                        vertical_drift_delta_deg run on the magnitude of the drift: improving
+                        means the aim ends a burst closer to where it started, whichever
+                        direction it wandered, and a negative delta means less drift recently.}
     """
     try:
         conn = get_conn()
@@ -1444,6 +1685,8 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                     },
                 }
 
+            recoil_control = _recoil_control_signal(cur, username)
+
             return {
                 "total_rounds": total_rounds,
                 "shot_accuracy": shot_accuracy,
@@ -1452,6 +1695,7 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                 "map_accuracy": map_accuracy,
                 "clear_weakest_map": clear_weakest,
                 "positioning_approach": positioning_approach,
+                "recoil_control": recoil_control,
             }
         finally:
             conn.close()

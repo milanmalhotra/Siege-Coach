@@ -575,7 +575,7 @@ def test_insert_derived_rows_local_carries_cumulative_scores_between_rounds():
 
         def execute(self, sql, params):
             if "replay_operator_round_stats" in sql and params[2] == "alice":
-                self.clutches.append((params[1], params[-1]))
+                self.clutches.append((params[1], params[14]))
 
     def _round(your_score, enemy_score):
         return {
@@ -950,6 +950,7 @@ def _cleanup_test_rows(conn, folder_name):
     cur = conn.cursor()
     cur.execute("DELETE FROM replay_engagements WHERE match_id = %s", (TEST_MATCH_ID,))
     cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (TEST_MATCH_ID,))
+    cur.execute("DELETE FROM replay_shot_bursts WHERE match_id = %s", (TEST_MATCH_ID,))
     cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (TEST_MATCH_ID,))
     cur.execute("DELETE FROM ingested_replays WHERE folder_name = %s", (folder_name,))
     conn.commit()
@@ -1053,6 +1054,32 @@ def test_ingest_one_folder_local_persists_new_columns(tmp_path, monkeypatch, db_
         raw = cur.fetchone()[0]
         assert raw["matchID"] == TEST_MATCH_ID
         assert len(raw["rounds"]) == 1
+    finally:
+        _cleanup_test_rows(db_conn, folder.name)
+
+
+def test_ingest_one_folder_local_deletes_stale_bursts_on_reingest(tmp_path, monkeypatch, db_conn):
+    # A re-ingest of the same match_id (parser upgrade, or any other run over an already-seen
+    # folder) goes through the ON CONFLICT DO UPDATE path on replay_matches, not a fresh INSERT
+    # -- so without an explicit delete first, replay_shot_bursts rows from the earlier ingest
+    # would survive alongside the freshly-derived ones and double the count.
+    folder = tmp_path / "Match-test-fixture-burst-reingest"
+    folder.mkdir()
+    (folder / "Match-test-fixture-burst-reingest-R01.rec").write_bytes(b"fake")
+
+    fake_match = _local_match([_local_round({"shotRays": [_ray(150.0), _ray(149.9)]})])
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "parse_match_local", lambda f: fake_match)
+
+    _cleanup_test_rows(db_conn, folder.name)
+    try:
+        replay_ingest._ingest_one_folder(db_conn, folder)
+        replay_ingest._ingest_one_folder(db_conn, folder)  # re-ingest of the same match_id
+
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT count(*) FROM replay_shot_bursts WHERE match_id = %s", (TEST_MATCH_ID,)
+        )
+        assert cur.fetchone()[0] == 1
     finally:
         _cleanup_test_rows(db_conn, folder.name)
 
@@ -3451,3 +3478,334 @@ def test_exclude_clause_qualifies_the_column_when_asked(monkeypatch):
     monkeypatch.delenv("SIEGE_COACH_INCLUDE_CUSTOM_GAMES", raising=False)
     assert "rm.match_type" in replay_ingest._exclude_custom_sql("rm.match_type")
     assert "rm." not in replay_ingest._exclude_custom_sql()
+
+
+# --- derive_local_bursts ------------------------------------------------------------------
+
+import math as _math
+
+
+def _ray(t, shooter="alice", pitch=0.0, yaw=0.0):
+    p, y = _math.radians(pitch), _math.radians(yaw)
+    return {"timeSecs": t, "shooter": shooter, "shooterUnknownReason": None,
+            "attribution": "geometric", "origin": [0.0, 0.0, 1.18],
+            "direction": [_math.cos(p) * _math.cos(y), _math.cos(p) * _math.sin(y), _math.sin(p)],
+            "yawDeg": yaw, "pitchDeg": pitch, "rangeM": 10.0, "shotIndex": None}
+
+
+def _round_with_rays(rays, hits=None):
+    return {**LOCAL_ROUND_BASIC, "shotRays": rays, "hits": hits if hits is not None else []}
+
+
+def test_derive_local_bursts_returns_empty_when_round_has_no_shot_rays():
+    assert replay_ingest.derive_local_bursts(LOCAL_ROUND_BASIC) == ([], {})
+
+
+def test_derive_local_bursts_one_row_per_burst_with_player_context():
+    rays = [_ray(150.0, pitch=0.0), _ray(149.9, pitch=3.0), _ray(140.0, pitch=-5.0)]
+    rows, aggs = replay_ingest.derive_local_bursts(_round_with_rays(rays))
+    assert [r["shots"] for r in rows] == [2, 1]
+    first = rows[0]
+    assert first["username"] == "alice"
+    # alice is teamIndex 0, whose role is "Attack" in LOCAL_ROUND_BASIC.
+    assert first["side"] == "Attacker"
+    assert first["operator"] == next(
+        p["operator"]["name"] for p in LOCAL_ROUND_BASIC["players"] if p["username"] == "alice")
+    assert first["weapon"] == next(
+        lo["primaryWeapon"] for lo in LOCAL_ROUND_BASIC["loadouts"] if lo["username"] == "alice")
+    assert first["vertical_drift_deg"] == pytest.approx(3.0)
+    assert first["started_at_secs"] == 150.0
+
+
+def test_derive_local_bursts_taps_excluded_from_averages_but_counted():
+    rays = [_ray(150.0, pitch=0.0), _ray(149.9, pitch=4.0),   # burst, drift 4
+            _ray(140.0, pitch=-9.0)]                           # tap
+    _, aggs = replay_ingest.derive_local_bursts(_round_with_rays(rays))
+    a = aggs["alice"]
+    assert a["bursts"] == 2
+    assert a["avg_vertical_drift_deg"] == pytest.approx(4.0)
+    assert a["tap_ratio"] == pytest.approx(0.5)
+    # median first pitch counts every burst, taps included: median of [0, -9]
+    assert a["median_first_pitch_deg"] == pytest.approx(-4.5)
+
+
+def test_derive_local_bursts_averages_are_none_when_only_taps():
+    rays = [_ray(150.0), _ray(140.0)]
+    _, aggs = replay_ingest.derive_local_bursts(_round_with_rays(rays))
+    assert aggs["alice"]["avg_vertical_drift_deg"] is None
+    assert aggs["alice"]["avg_spread_deg"] is None
+    assert aggs["alice"]["tap_ratio"] == 1.0
+
+
+def test_derive_local_bursts_unattributed_rays_count_toward_coverage_only():
+    rays = [_ray(150.0), _ray(149.9), {**_ray(130.0), "shooter": None,
+                                       "shooterUnknownReason": "no_trace_match"}]
+    rows, aggs = replay_ingest.derive_local_bursts(_round_with_rays(rays))
+    assert len(rows) == 1
+    assert list(aggs) == ["alice"]
+    assert aggs["alice"]["ray_coverage_pct"] == pytest.approx(66.67, abs=0.01)
+
+
+def test_derive_local_bursts_kills_in_burst_counts_shooter_kills_inside_the_window():
+    rays = [_ray(150.0), _ray(149.9), _ray(149.8)]
+    hits = [
+        {"shooter": "alice", "victim": "bob", "timeSecs": 149.85, "isKill": True, "headshot": False},
+        {"shooter": "alice", "victim": "carl", "timeSecs": 120.0, "isKill": True, "headshot": False},
+        {"shooter": "bob", "victim": "alice", "timeSecs": 149.9, "isKill": True, "headshot": False},
+    ]
+    rows, _ = replay_ingest.derive_local_bursts(_round_with_rays(rays, hits))
+    assert rows[0]["kills_in_burst"] == 1
+
+
+def test_derive_local_bursts_skips_rays_for_unknown_players():
+    rays = [_ray(150.0, shooter="nobody")]
+    rows, aggs = replay_ingest.derive_local_bursts(_round_with_rays(rays))
+    assert rows == [] and aggs == {}
+
+
+def test_derive_local_bursts_warns_once_per_unknown_shooter(caplog):
+    # A name absent from players[] is a join gap, not the attribution gap ray_coverage_pct
+    # reports, so it must be visible in the log rather than silently folded into coverage.
+    rays = [_ray(150.0, shooter="nobody"), _ray(149.9, shooter="nobody"),
+            _ray(140.0, shooter="alice")]
+    with caplog.at_level("WARNING"):
+        rows, aggs = replay_ingest.derive_local_bursts(_round_with_rays(rays))
+    unknown_warnings = [r for r in caplog.records if "unknown player nobody" in r.getMessage()]
+    assert len(unknown_warnings) == 1
+    assert list(aggs) == ["alice"]
+
+
+@pytest.mark.parametrize("rays, extra", [
+    ("garbage", {}),
+    ([1, 2], {}),
+    # The warning names the round by its map, which is not always a dict.
+    ([1, 2], {"map": "Chalet"}),
+])
+def test_derive_local_bursts_returns_empty_on_malformed_shot_rays(rays, extra, caplog):
+    # Raising here would abort ingest after the match was version-stamped, leaving it
+    # un-retryable.
+    with caplog.at_level("WARNING"):
+        assert replay_ingest.derive_local_bursts(
+            {**_round_with_rays(rays), **extra}) == ([], {})
+    assert any("malformed shotRays" in r.message for r in caplog.records)
+
+
+def test_derive_local_bursts_kill_in_overlap_credits_only_the_nearer_burst():
+    # Two single-shot bursts 0.4s apart: each burst's own +/-0.5s tolerance window overlaps the
+    # other's, so a naive per-burst window check would double-credit a kill that falls in the
+    # overlap. It must land on exactly one burst -- whichever is closer.
+    rays = [_ray(150.0), _ray(149.6)]
+    hits = [{"shooter": "alice", "victim": "bob", "timeSecs": 149.75,
+              "isKill": True, "headshot": False}]
+    rows, _ = replay_ingest.derive_local_bursts(_round_with_rays(rays, hits))
+    assert sum(r["kills_in_burst"] for r in rows) == 1
+    nearer = min(rows, key=lambda r: abs(r["started_at_secs"] - 149.75))
+    assert nearer["kills_in_burst"] == 1
+    assert sum(r["kills_in_burst"] for r in rows if r is not nearer) == 0
+
+
+def test_derive_local_bursts_skips_a_shooter_whose_ray_is_malformed(caplog):
+    bad_ray = {**_ray(150.0, shooter="alice"), "pitchDeg": None}
+    good_rays = [_ray(150.0, shooter="bob"), _ray(149.9, shooter="bob")]
+    with caplog.at_level("WARNING"):
+        rows, aggs = replay_ingest.derive_local_bursts(_round_with_rays([bad_ray] + good_rays))
+    assert all(r["username"] == "bob" for r in rows)
+    assert "alice" not in aggs
+    assert aggs["bob"]["bursts"] == 1
+    assert any("alice" in r.message for r in caplog.records)
+
+
+def test_insert_derived_rows_local_writes_bursts_and_round_aggregates(db_conn):
+    try:
+        cur = db_conn.cursor()
+        match_id = "test-match-insert-bursts"
+        cur.execute(
+            "INSERT INTO replay_matches (match_id, source) VALUES (%s, 'rec-parser') "
+            "ON CONFLICT (match_id) DO NOTHING", (match_id,))
+        rays = [_ray(150.0, pitch=0.0), _ray(149.9, pitch=2.0), _ray(140.0)]
+        replay_ingest._insert_derived_rows_local(
+            cur, match_id, {"rounds": [_round_with_rays(rays)]})
+
+        cur.execute("SELECT shots, vertical_drift_deg FROM replay_shot_bursts "
+                    "WHERE match_id = %s ORDER BY started_at_secs DESC", (match_id,))
+        assert [(r[0], float(r[1])) for r in cur.fetchall()] == [(2, 2.0), (1, 0.0)]
+
+        cur.execute("SELECT bursts, avg_vertical_drift_deg, tap_ratio, ray_coverage_pct "
+                    "FROM replay_operator_round_stats WHERE match_id = %s AND username = 'alice'",
+                    (match_id,))
+        bursts, drift, tap, cov = cur.fetchone()
+        assert (bursts, float(drift), float(tap), float(cov)) == (2, 2.0, 0.5, 100.0)
+
+        cur.execute("SELECT bursts FROM replay_operator_round_stats "
+                    "WHERE match_id = %s AND username <> 'alice'", (match_id,))
+        assert all(r[0] is None for r in cur.fetchall())
+    finally:
+        db_conn.rollback()
+
+
+def test_insert_derived_rows_local_leaves_aggregates_null_without_shot_rays(db_conn):
+    try:
+        cur = db_conn.cursor()
+        match_id = "test-match-no-rays"
+        cur.execute(
+            "INSERT INTO replay_matches (match_id, source) VALUES (%s, 'rec-parser') "
+            "ON CONFLICT (match_id) DO NOTHING", (match_id,))
+        replay_ingest._insert_derived_rows_local(cur, match_id, {"rounds": [LOCAL_ROUND_BASIC]})
+        cur.execute("SELECT count(*) FROM replay_shot_bursts WHERE match_id = %s", (match_id,))
+        assert cur.fetchone()[0] == 0
+        cur.execute("SELECT bursts, ray_coverage_pct FROM replay_operator_round_stats "
+                    "WHERE match_id = %s", (match_id,))
+        assert all(r == (None, None) for r in cur.fetchall())
+    finally:
+        db_conn.rollback()
+
+
+def test_rederive_stored_matches_replaces_burst_rows(db_conn):
+    match_id = "test-match-rederive-bursts"
+    try:
+        cur = db_conn.cursor()
+        raw = {"parserVersion": "0.3.0", "rounds": [_round_with_rays([_ray(150.0), _ray(149.9)])]}
+        cur.execute(
+            "INSERT INTO replay_matches (match_id, source, raw_response) VALUES (%s, 'rec-parser', %s) "
+            "ON CONFLICT (match_id) DO UPDATE SET raw_response = EXCLUDED.raw_response",
+            (match_id, psycopg2.extras.Json(raw)))
+        cur.execute("INSERT INTO replay_shot_bursts (match_id, round_number, username, shots) "
+                    "VALUES (%s, 0, 'stale', 99)", (match_id,))
+        db_conn.commit()
+
+        summary = replay_ingest.rederive_stored_matches([match_id])
+        assert summary["rederived"] == 1
+
+        cur.execute("SELECT username, shots FROM replay_shot_bursts WHERE match_id = %s", (match_id,))
+        assert cur.fetchall() == [("alice", 2)]
+    finally:
+        cur = db_conn.cursor()
+        cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
+        db_conn.commit()
+
+
+# --- recoil_control signal -----------------------------------------------------------------
+
+def _seed_recoil_rounds(cur, match_id, played_at, drifts_by_side, username="RecoilTester"):
+    """One match with one round per drift value. drifts_by_side: {side: [drift, ...]}."""
+    cur.execute(
+        "INSERT INTO replay_matches (match_id, source, played_at, match_type) "
+        "VALUES (%s, 'rec-parser', %s, 'Ranked') ON CONFLICT (match_id) DO NOTHING",
+        (match_id, played_at))
+    n = 0
+    for side, drifts in drifts_by_side.items():
+        for drift in drifts:
+            cur.execute(
+                "INSERT INTO replay_operator_round_stats (match_id, round_number, username, side, "
+                "kills, deaths, bursts, avg_vertical_drift_deg, avg_spread_deg, "
+                "median_first_pitch_deg, tap_ratio, ray_coverage_pct) "
+                "VALUES (%s, %s, %s, %s, 0, 0, 4, %s, 1.5, -6.0, 0.25, 90.0)",
+                (match_id, n, username, side, drift))
+            n += 1
+
+
+@pytest.fixture
+def recoil_rows(db_conn):
+    cur = db_conn.cursor()
+    ids = ["test-recoil-m1", "test-recoil-m2", "test-recoil-m3", "test-recoil-m4"]
+    try:
+        # 16 attacker rounds, drift falling 8 -> 2 over four matches: improving.
+        # 8 defender rounds, flat at 5.0: stable.
+        for i, mid in enumerate(ids):
+            played_at = datetime(2026, 8, 1 + i, tzinfo=timezone.utc)
+            _seed_recoil_rounds(cur, mid, played_at, {
+                "Attacker": [8.0 - 2 * i] * 4, "Defender": [5.0, 5.0]})
+            # SlowMover: attacker drift 6.0 for the first two matches, 5.0 for the last two -- a
+            # 1-degree move, big enough to read "improving" at RECOIL_TREND_STABLE_DEG (0.5) but
+            # not at the accuracy default (3.0), so this pins the recoil path to its own threshold.
+            slow_drift = 6.0 if i < 2 else 5.0
+            _seed_recoil_rounds(cur, mid, played_at, {"Attacker": [slow_drift] * 4},
+                                 username="SlowMover")
+            # DownDragger: attacker drift -2.0 then -5.0, so the muzzle ends further below
+            # where the burst started. Signed drift would call that improving; magnitude
+            # calls it declining.
+            down_drift = -2.0 if i < 2 else -5.0
+            _seed_recoil_rounds(cur, mid, played_at, {"Attacker": [down_drift] * 4},
+                                 username="DownDragger")
+        db_conn.commit()
+        yield
+    finally:
+        for mid in ids:
+            cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (mid,))
+        db_conn.commit()
+
+
+def test_get_coaching_signals_recoil_control_by_side_and_trend(recoil_rows):
+    signals = replay_ingest.get_coaching_signals("RecoilTester")
+    rc = signals["recoil_control"]
+    assert rc["rounds"] == 24
+    assert rc["bursts"] == 96
+    assert rc["ray_coverage_pct"] == 90.0
+    att, dfn = rc["by_side"]["Attacker"], rc["by_side"]["Defender"]
+    assert att["rounds"] == 16 and att["avg_vertical_drift_deg"] == pytest.approx(5.0)
+    assert att["trend"] == "improving"
+    assert dfn["trend"] == "stable"
+    assert att["tap_ratio"] == 0.25 and att["median_first_pitch_deg"] == -6.0
+
+
+def test_get_coaching_signals_recoil_control_recent_vs_baseline(recoil_rows):
+    rc = replay_ingest.get_coaching_signals("RecoilTester")["recoil_control"]
+    # Last three matches (attacker 6,4,2 and defender 5) vs the first (attacker 8, defender 5).
+    recent = (6 * 4 + 4 * 4 + 2 * 4 + 5 * 6) / 18
+    earlier = (8 * 4 + 5 * 2) / 6
+    assert rc["recent_vs_baseline"]["matches_recent"] == 3
+    assert rc["recent_vs_baseline"]["vertical_drift_delta_deg"] == pytest.approx(
+        round(recent - earlier, 2), abs=0.01)
+
+
+def test_get_coaching_signals_recoil_control_uses_recoil_threshold_not_accuracy_default(recoil_rows):
+    # 6.0 -> 5.0 is a 1-degree move: improving at RECOIL_TREND_STABLE_DEG (0.5), stable at the
+    # accuracy default (3.0). Only passes if the recoil path threads its own threshold through.
+    rc = replay_ingest.get_coaching_signals("SlowMover")["recoil_control"]
+    assert rc["by_side"]["Attacker"]["trend"] == "improving"
+
+
+def test_get_coaching_signals_recoil_control_trend_on_drift_magnitude(recoil_rows):
+    # Drift going -2 to -5 is more drift, not less, so it must read as declining and the
+    # baseline delta must be positive.
+    rc = replay_ingest.get_coaching_signals("DownDragger")["recoil_control"]
+    assert rc["by_side"]["Attacker"]["trend"] == "declining"
+    assert rc["recent_vs_baseline"]["vertical_drift_delta_deg"] == pytest.approx(2.0, abs=0.01)
+
+
+def test_get_coaching_signals_recoil_control_failure_does_not_null_other_signals(recoil_rows):
+    with mock.patch.object(replay_ingest, "_median", side_effect=RuntimeError("boom")):
+        signals = replay_ingest.get_coaching_signals("RecoilTester")
+    assert signals is not None
+    assert signals["total_rounds"] == 24
+    assert signals["recoil_control"] is None
+
+
+def test_get_coaching_signals_recoil_control_none_without_burst_rows(db_conn):
+    cur = db_conn.cursor()
+    ids = [f"test-recoil-nodata-{i}" for i in range(3)]
+    try:
+        for i, mid in enumerate(ids):
+            cur.execute("INSERT INTO replay_matches (match_id, source, match_type) "
+                        "VALUES (%s, 'rec-parser', 'Ranked')", (mid,))
+            for r in range(4):
+                cur.execute("INSERT INTO replay_operator_round_stats (match_id, round_number, "
+                            "username, side, kills, deaths, shots_fired, shots_hit, shot_accuracy_pct) "
+                            "VALUES (%s, %s, 'NoRayTester', 'Attacker', 0, 0, 10, 3, 30.0)", (mid, r))
+        db_conn.commit()
+        signals = replay_ingest.get_coaching_signals("NoRayTester")
+        assert signals is not None
+        assert signals["recoil_control"] is None
+    finally:
+        for mid in ids:
+            cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (mid,))
+        db_conn.commit()
+
+
+def test_accuracy_trend_threshold_parameter():
+    # Drifts shrinking by 1 degree: stable at the accuracy threshold (3.0), improving at the
+    # recoil threshold.
+    values = [-8.0, -8.0, -7.0, -7.0]
+    assert replay_ingest._accuracy_trend(values) == "stable"
+    assert replay_ingest._accuracy_trend(
+        values, stable_threshold=replay_ingest.RECOIL_TREND_STABLE_DEG) == "improving"

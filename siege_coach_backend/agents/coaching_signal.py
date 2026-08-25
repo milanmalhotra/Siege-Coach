@@ -1,7 +1,7 @@
 """Coaching-signal agent: answers questions about a player's weakest map, gunfight/duel
-win rate, holding-vs-swinging positioning approach, or shot-accuracy trend -- deterministic
-lookups against get_coaching_signals()'s replay-derived data, never routed through the Impact
-Score evaluation path.
+win rate, holding-vs-swinging positioning approach, shot-accuracy trend, or recoil control --
+deterministic lookups against get_coaching_signals()'s replay-derived data, never routed
+through the Impact Score evaluation path.
 
 Before this existed, these three questions were misclassified as "evaluation" and returned an
 unrelated operator's Impact Score breakdown as the structured answer -- the narration LLM
@@ -22,6 +22,8 @@ _NO_DATA_MESSAGES = {
     "first_shooter_win_rate": "Not enough engagement data yet to break down {u}'s gunfight win rate.",
     "positioning_approach": "Not enough positioning data yet for {u} (needs rec-parser-sourced replays).",
     "accuracy_trend": "Not enough replay data yet to show {u}'s accuracy trend.",
+    "recoil_control": ("Not enough recoil data yet for {u}: the replays on record predate "
+                       "per-shot aim data, or too few rounds carry it."),
 }
 
 # The dict key get_coaching_signals() actually returns each stat_type's data under, when it
@@ -40,6 +42,7 @@ _ROW_SHAPES = {
     "accuracy_trend": "one row per side, counting rounds on every map",
     "first_shooter_win_rate": "a single total, counting engagements on every map and both sides",
     "positioning_approach": "a single total, counting engagements on every map and both sides",
+    "recoil_control": "one row per side, counting bursts on every map",
 }
 
 _SCOPE_NOTE = (
@@ -64,6 +67,25 @@ _NARROW_MARGIN_NOTE = (
     "margin\", no \"clearly\", no \"by far\"."
 )
 
+_RECOIL_NOTE = (
+    "Recoil rows: avg_vertical_drift_deg is how far the aim climbed, in degrees, from the "
+    "first bullet of a burst to the last, averaged over bursts of two or more bullets; "
+    "positive means the muzzle rose and the fix is pulling down harder. avg_spread_deg is "
+    "how scattered the bullets were around the burst's own center. median_first_pitch_deg is "
+    "where the crosshair sat when the first bullet left; a value well below about -10 over "
+    "many rounds means the crosshair sits too low, but vertical play through floors and "
+    "hatches is legitimate in Siege, so treat this as a tendency over rounds, never a "
+    "verdict on one fight. tap_ratio is the share of single-bullet bursts. trend compares "
+    "the player's recent rounds with their earlier ones on the size of the drift regardless "
+    "of direction; improving means the aim ends a burst closer to where it started, and "
+    "dragging the muzzle further below the start point is not improvement. "
+    "ray_coverage_pct is the share of shots that could be attributed to a shooter; when it "
+    "is under 80, say that only roughly that share of shots in these rounds could be "
+    "attributed to a shooter, so the numbers rest on a partial view. "
+    "There is no reference for what a good number is yet: never give a grade, a score, a "
+    "percentile, or a comparison with other players."
+)
+
 
 def scope_note(stat_type: str, clear_weakest: Optional[bool] = None) -> Optional[str]:
     shape = _ROW_SHAPES.get(stat_type)
@@ -74,6 +96,8 @@ def scope_note(stat_type: str, clear_weakest: Optional[bool] = None) -> Optional
         note += " " + _WEAKEST_MAP_METRIC_NOTE
         if clear_weakest is False:
             note += " " + _NARROW_MARGIN_NOTE
+    if stat_type == "recoil_control":
+        note += " " + _RECOIL_NOTE
     return note
 
 
@@ -98,6 +122,11 @@ def _shape_rows(stat_type: str, signal) -> List[dict]:
             "not_shot_first_win_rate": signal["not_first_shooter"]["win_rate"],
             "not_shot_first_engagements": signal["not_first_shooter"]["engagements"],
         }]
+    if stat_type == "recoil_control":
+        return [
+            {"side": side, **signal["by_side"][side], "ray_coverage_pct": signal["ray_coverage_pct"]}
+            for side in _SIDE_ORDER if side in signal["by_side"]
+        ]
     return [{
         "holding_win_rate": signal["holding"]["win_rate"],
         "holding_engagements": signal["holding"]["engagements"],
@@ -110,11 +139,11 @@ def answer_coaching_signal(question: str, classification: dict) -> dict:
     """
     Returns {"sql": None, "rows": [...], "error": str|None, "retries": 0,
              "source": "replay_coaching_signal"}.
-    Handles stat_types "weakest_map", "first_shooter_win_rate", "positioning_approach", and
-    "accuracy_trend" -- single-player only, 100% local Postgres via get_coaching_signals(),
-    never touches the external r6data API (mirrors answer_match_history()'s scoping in
-    match_detail.py). Never raises -- matches every other live-data function's contract in
-    this codebase.
+    Handles stat_types "weakest_map", "first_shooter_win_rate", "positioning_approach",
+    "accuracy_trend", and "recoil_control" -- single-player only, 100% local Postgres via
+    get_coaching_signals(), never touches the external r6data API (mirrors
+    answer_match_history()'s scoping in match_detail.py). Never raises -- matches every other
+    live-data function's contract in this codebase.
 
     "weakest_map"'s rows are get_coaching_signals()'s map_accuracy: every map with enough
     rounds played, ascending by accuracy (weakest first), not just the single worst one
@@ -124,6 +153,9 @@ def answer_coaching_signal(question: str, classification: dict) -> dict:
     at least 1 round present, in canonical Attacker-then-Defender order (issue #214) -- a
     genuinely computed improving/declining/stable trend that previously reached only the
     evaluation explanation's LLM prompt, never a player-visible answer of its own.
+
+    "recoil_control"'s rows are get_coaching_signals()'s recoil_control, one row per side with
+    at least one burst present, in canonical Attacker-then-Defender order.
     """
     usernames = classification.get("usernames") or []
     stat_type = classification.get("stat_type")

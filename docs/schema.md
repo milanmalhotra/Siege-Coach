@@ -331,6 +331,7 @@ round-level tables into a per-match-per-player summary.
 erDiagram
     replay_matches ||--o{ replay_operator_round_stats : "has rounds"
     replay_matches ||--o{ replay_engagements : "has kills"
+    replay_matches ||--o{ replay_shot_bursts : "has bursts"
     replay_matches ||--o{ replay_match_player_summary : derives
     replay_operator_round_stats ||--o{ replay_match_player_summary : derives
     replay_matches ||--o{ replay_player_ranks : "has rank snapshots"
@@ -368,6 +369,12 @@ erDiagram
         numeric shot_accuracy_pct "NULL if 0 shots fired, never 0"
         int kills
         int deaths
+        int bursts "NULL when no shotRays for this player-round (v3.69)"
+        numeric avg_vertical_drift_deg "degrees over bursts with 2+ bullets"
+        numeric avg_spread_deg
+        numeric median_first_pitch_deg
+        numeric tap_ratio "single-bullet bursts over all bursts"
+        numeric ray_coverage_pct "per round: attributed rays over all rays"
     }
 
     replay_engagements {
@@ -379,6 +386,25 @@ erDiagram
         text first_shooter "derived heuristic, not from r6data"
         text winner "derived heuristic, not from r6data"
         text outcome
+    }
+
+    replay_shot_bursts {
+        bigint id PK
+        text match_id FK
+        int round_number
+        text username
+        text side
+        text operator
+        text weapon "loadout primary; the ray does not say which gun fired"
+        numeric started_at_secs "countdown clock"
+        int shots
+        numeric duration_secs
+        numeric first_pitch_deg
+        numeric vertical_drift_deg
+        numeric horizontal_drift_deg
+        numeric peak_vertical_deg
+        numeric spread_deg
+        int kills_in_burst
     }
 
     replay_player_ranks {
@@ -413,6 +439,15 @@ erDiagram
         text match_type
     }
 ```
+
+**Bursts, not raw shots (v3.69).** `replay_shot_bursts` groups one shooter's `shotRays` into
+bursts wherever the gap between consecutive bullets exceeds `BURST_GAP_SECS` (0.25s), separating
+an auto-fire string from a re-tap; `siege_coach_backend/domain/recoil.py` does the segmentation
+and the per-burst angle math. Bullet counts are as the parser recovered them, not an exact count,
+so nothing downstream may derive a rate of fire or magazine fraction from `shots`. A single-bullet
+burst is a tap: it is stored, but excluded from every drift and spread average, including the
+`avg_*` and `median_*` columns on `replay_operator_round_stats`. The table carries no
+`schema_embeddings` chunk, so LLM-generated SQL cannot reach it.
 
 **Not a real FK:** `ingested_replays.match_id` is a plain `TEXT` column populated after a
 successful upload, not a foreign-key constraint — the row exists (with `match_id = NULL`) even

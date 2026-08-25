@@ -248,6 +248,36 @@
     "expect": { "intent": "live_player", "stat_type": "positioning_approach" }
   },
   {
+    "id": "live_recoil_control_plain",
+    "question": "How is GreasyJam's recoil control?",
+    "expect": { "intent": "live_player", "stat_type": "recoil_control" },
+    "notes": "The plain form of the new stat_type."
+  },
+  {
+    "id": "live_recoil_control_spray",
+    "question": "Am I spraying too much when I play as GreasyJam?",
+    "expect": { "intent": "live_player", "stat_type": "recoil_control" },
+    "notes": "Spray vocabulary without the word recoil."
+  },
+  {
+    "id": "live_recoil_control_crosshair",
+    "question": "Is GreasyJam's crosshair placement good?",
+    "expect": { "intent": "live_player", "stat_type": "recoil_control" },
+    "notes": "Crosshair placement rides on recoil_control; it comes from the same rows."
+  },
+  {
+    "id": "live_recoil_control_by_side",
+    "question": "Does GreasyJam control spray better on attack or defense?",
+    "expect": { "intent": "live_player", "stat_type": "recoil_control" },
+    "notes": "Side split is in the rows; must not fall to evaluation."
+  },
+  {
+    "id": "live_accuracy_not_recoil",
+    "question": "What's GreasyJam's accuracy like lately?",
+    "expect": { "intent": "live_player", "stat_type": "accuracy_trend" },
+    "notes": "Near miss: hit rate over time stays accuracy_trend, not recoil_control."
+  },
+  {
     "id": "live_season_history_rank_over_seasons",
     "question": "How has GreasyJam's rank changed over the past few seasons?",
     "expect": { "intent": "live_player", "stat_type": "season_history" }

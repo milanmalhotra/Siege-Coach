@@ -9,7 +9,11 @@ ask_model call, temperature 1.0); no DB, no fixtures, no mocking. A case passes 
      model produced a bad narration or the guard over-rejected -- both are failures this
      suite exists to measure.
   2. Every "must_mention" substring appears case-insensitively in the narration.
-  3. Belt-and-suspenders: the runner independently re-checks the numeric guard's
+  3. No "must_not_mention" term appears in the narration (optional key; a case with nothing
+     forbidden to say omits it). A term made only of word characters must match on a word
+     boundary, so forbidding "score" does not trip on "scored"; a term carrying anything else,
+     such as "/10", is matched as a case-insensitive substring.
+  4. Belt-and-suspenders: the runner independently re-checks the numeric guard's
      invariant (every stated number is in the allowed set) and fails the case if
      narrate_rows somehow returned prose that violates it.
 
@@ -17,6 +21,7 @@ Usage: venv/Scripts/python eval/run_narration_eval.py
 """
 
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -48,12 +53,23 @@ def _numbers_ok(narration: str, case: dict) -> bool:
     return True
 
 
+def _mentions_forbidden(narration: str, term: str) -> bool:
+    """A word-character term matches only on a word boundary, so "score" does not trip on
+    "scored"; anything else, such as "/10", stays a case-insensitive substring."""
+    if re.fullmatch(r"\w+", term):
+        return re.search(r"\b" + re.escape(term) + r"\b", narration, re.IGNORECASE) is not None
+    return term.lower() in narration.lower()
+
+
 def check_case(case: dict, narration) -> tuple:
     if narration is None:
         return False, "narrate_rows returned None (model failure or #121 guard rejection)"
     for term in case.get("must_mention", []):
         if term.lower() not in narration.lower():
             return False, f"narration does not mention {term!r}: {narration!r}"
+    for term in case.get("must_not_mention", []):
+        if _mentions_forbidden(narration, term):
+            return False, f"narration mentions forbidden term {term!r}: {narration!r}"
     if not _numbers_ok(narration, case):
         return False, f"narration states a number outside the allowed set: {narration!r}"
     return True, ""

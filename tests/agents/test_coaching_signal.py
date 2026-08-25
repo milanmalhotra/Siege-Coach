@@ -23,6 +23,18 @@ SIGNALS = {
         "holding": {"win_rate": 47.62, "engagements": 21},
         "swinging": {"win_rate": 52.94, "engagements": 51},
     },
+    "recoil_control": {
+        "rounds": 24, "bursts": 96, "ray_coverage_pct": 90.0,
+        "by_side": {
+            "Defender": {"avg_vertical_drift_deg": 5.0, "avg_spread_deg": 1.5,
+                         "median_first_pitch_deg": -6.0, "tap_ratio": 0.25, "rounds": 8,
+                         "trend": "stable"},
+            "Attacker": {"avg_vertical_drift_deg": 5.0, "avg_spread_deg": 1.5,
+                         "median_first_pitch_deg": -6.0, "tap_ratio": 0.25, "rounds": 16,
+                         "trend": "improving"},
+        },
+        "recent_vs_baseline": {"vertical_drift_delta_deg": -2.2, "matches_recent": 3},
+    },
 }
 
 
@@ -115,6 +127,34 @@ def test_answer_coaching_signal_positioning_approach_flattens_nested_shape():
         "holding_win_rate": 47.62, "holding_engagements": 21,
         "swinging_win_rate": 52.94, "swinging_engagements": 51,
     }]
+
+
+def test_answer_coaching_signal_recoil_control_one_row_per_side_in_canonical_order():
+    with patch.object(coaching_signal, "get_coaching_signals", return_value=SIGNALS):
+        result = coaching_signal.answer_coaching_signal(
+            "How is GreasyJam's recoil control?", _classification("recoil_control"))
+    assert result["error"] is None
+    assert [r["side"] for r in result["rows"]] == ["Attacker", "Defender"]
+    assert result["rows"][0] == {
+        "side": "Attacker", "avg_vertical_drift_deg": 5.0, "avg_spread_deg": 1.5,
+        "median_first_pitch_deg": -6.0, "tap_ratio": 0.25, "rounds": 16,
+        "trend": "improving", "ray_coverage_pct": 90.0,
+    }
+    assert "degrees" in result["narration_context_note"]
+    assert "grade" in result["narration_context_note"]
+
+
+def test_answer_coaching_signal_recoil_control_no_data_message_names_the_parser_gap():
+    with patch.object(coaching_signal, "get_coaching_signals",
+                      return_value={**SIGNALS, "recoil_control": None}):
+        result = coaching_signal.answer_coaching_signal(
+            "How is GreasyJam's recoil control?", _classification("recoil_control"))
+    assert result["rows"] == []
+    assert "predate" in result["error"]
+
+
+def test_dispatch_routes_recoil_control_to_the_coaching_signal_agent():
+    assert "recoil_control" in dispatch.COACHING_SIGNAL_STAT_TYPES
 
 
 def test_answer_coaching_signal_no_data_yet_is_an_error_not_empty_success():

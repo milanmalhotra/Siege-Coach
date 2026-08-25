@@ -604,6 +604,15 @@ ranked on accuracy against the player's baseline rather than treated as losses.
   { "side": "Attacker", "accuracy": 28.4, "trend": "improving", "rounds": 20 },
   { "side": "Defender", "accuracy": 35.1, "trend": "stable", "rounds": 15 }
 ], ... }
+// recoil_control -- one row per side with burst data (v3.69)
+{ "rows": [
+  { "side": "Attacker", "avg_vertical_drift_deg": 5.2, "avg_spread_deg": 1.5,
+    "median_first_pitch_deg": -6.0, "tap_ratio": 0.25, "rounds": 16, "trend": "improving",
+    "ray_coverage_pct": 90.0 },
+  { "side": "Defender", "avg_vertical_drift_deg": 7.1, "avg_spread_deg": 2.0,
+    "median_first_pitch_deg": -8.0, "tap_ratio": 0.3, "rounds": 8, "trend": "declining",
+    "ray_coverage_pct": 90.0 }
+], ... }
 ```
 
 Win rates are 0-100 scale, not 0-1 fractions. `trend` is `"improving"` | `"declining"` |
@@ -623,7 +632,13 @@ verdict gains a "treat as provisional" caveat (issue #219). `accuracy_trend` ren
 tone for improving/declining) — a genuinely computed trend that previously reached only the
 evaluation explanation's LLM prompt, never a player-visible answer of its own (issue #214).
 100% local Postgres (added v3.36 — these questions previously misrouted to evaluation;
-dedicated viz added v3.59, issue #137).
+dedicated viz added v3.59, issue #137). `recoil_control` renders as a `tiles` card (RECOIL
+CONTROL, one tile per side showing average vertical drift in degrees with the same arrow and
+tone convention; `trend` runs on the magnitude of the drift, so improving means the aim
+ends a burst closer to where it started whichever direction it wandered; a COVERAGE tile
+appears only when under 80% of the round's shots could be attributed; a side with no
+multi-bullet bursts shows `taps only`). Degrees, not percentages: there is no reference for a
+good value yet, so no grade is shown.
 
 **The deterministic verdict line is a generic card mechanism, not specific to
 `rate-comparison`** (issue #218): any card sets a `verdict` string and the viz panel renders

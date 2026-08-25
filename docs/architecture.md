@@ -131,7 +131,7 @@ flowchart TD
 
     CI -->|live_player| ST{"stat_type?"}
     ST -->|evaluation| EVAL["answer_evaluation()<br/>deterministic Impact Score<br/>+ LLM explanation prose"]
-    ST -->|"weakest_map /<br/>first_shooter_win_rate /<br/>positioning_approach /<br/>accuracy_trend"| CS["answer_coaching_signal()<br/>100% local Postgres"]
+    ST -->|"weakest_map /<br/>first_shooter_win_rate /<br/>positioning_approach /<br/>accuracy_trend /<br/>recoil_control"| CS["answer_coaching_signal()<br/>100% local Postgres"]
     ST -->|match_history| MH["answer_match_history()<br/>100% local Postgres"]
     MH -->|"question is about<br/>exactly one match"| MD["answer_match_detail()<br/>round-by-round detail<br/>+ LLM explanation prose"]
     ST -->|"anything else<br/>(stats, operator_stats, ...)"| LIVE["answer_live()<br/>r6data API + cache<br/>+ shape_live_rows()  [LLM row selection]"]

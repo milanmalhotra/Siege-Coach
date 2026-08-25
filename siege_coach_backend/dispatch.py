@@ -80,7 +80,7 @@ def _backfill_self_into_comparison(
 
 
 COACHING_SIGNAL_STAT_TYPES = {"weakest_map", "first_shooter_win_rate", "positioning_approach",
-                               "accuracy_trend"}
+                               "accuracy_trend", "recoil_control"}
 
 # resolve_followup() transcript caps (issue #122): follow-ups reference recent turns, so only
 # the last FOLLOWUP_MAX_TURNS Q/A pairs are sent, and each answer (a narration, often several

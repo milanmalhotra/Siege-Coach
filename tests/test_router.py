@@ -445,6 +445,10 @@ def test_impact_score_pin_does_not_touch_other_questions():
     assert result["stat_type"] == "match_history"
 
 
+def test_router_prompt_lists_recoil_control():
+    assert '"recoil_control"' in router.CLASSIFY_SYSTEM_PROMPT
+
+
 def test_impact_score_pin_does_not_apply_to_historical_intent():
     with patch.object(router, "ask_model",
                       return_value=_classified("match_history", usernames=(), intent="historical")):

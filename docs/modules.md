@@ -120,7 +120,7 @@ into `{"error": ...}` or empty rows (see ADR-0005).
 | `live.py` | Live player stats: fetch via `data/live_stats`, then LLM-select the relevant rows. For a no-season "stats" question, also fetches the `career_stats` all-time rollup as a supplemental candidate (issue #154) | `answer_live()`, `shape_live_rows()` (output validated row-by-row against input) | `dispatch.py` |
 | `evaluation_flow.py` | Impact Score answers: deterministic scoring + LLM explanation prose | `answer_evaluation()` | `dispatch.py` |
 | `match_detail.py` | Ingested-replay match questions: "last N matches" lists and single-match round-by-round detail | `answer_match_history()`, `answer_match_detail()` | `dispatch.py` (history), history hands off to detail |
-| `coaching_signal.py` | Weakest map / first-shooter win rate / positioning — 100% local Postgres | `answer_coaching_signal()` | `dispatch.py` |
+| `coaching_signal.py` | Weakest map / first-shooter win rate / positioning / accuracy trend / recoil control — 100% local Postgres | `answer_coaching_signal()` | `dispatch.py` |
 | `narration.py` | All coach-voice prose: row narration (additive, best-effort) and the richer explanation step | `narrate_rows()`, `run_explanation_model()`, `_attach_narration()` | `dispatch.py`, `evaluation_flow.py`, `match_detail.py` |
 | `prompt_safety.py` | Strips match-detail kill-feed gamertag lines to a harmless charset at prompt-assembly time, before they reach the LLM | `sanitize_untrusted()` | `match_detail.py` |
 
@@ -143,7 +143,7 @@ into `{"error": ...}` or empty rows (see ADR-0005).
 | `live_stats.py` | Orchestrates a live lookup: cache → budget → API call → cache update → normalize into flat rows. The only module that decides whether a real API call happens | `get_live_stats()` | `agents/live.py`, `agents/evaluation_flow.py`, `server.py` (gamertag validation), `data/rank_enrichment.py` |
 | `replay_dir_detect.py` | Guesses the MatchReplay folder from Steam's `libraryfolders.vdf` and Ubisoft Connect's games dir; first existing folder wins, else None | `detect_replay_dir()` | `server.py` (`/api/setup-defaults`) |
 | `live_budget.py` | r6data rate-limit ledger (40/min, 200/hr, 400/day — confirmed from the v2 API's response headers); refuses calls near a cap | atomic reserve/release functions | `data/live_stats.py` |
-| `replay_ingest.py` | Everything replay: folder scanning, ingestion (via rec_parser_client), and the deterministic read APIs over ingested data | `sync_replays()`, `sync_replays_with_progress()`, `get_match_history()`, `get_match_detail()`, `get_coaching_signals()` | `server.py`, `cli.py`, the three replay-reading agents |
+| `replay_ingest.py` | Everything replay: folder scanning, ingestion (via rec_parser_client), and the deterministic read APIs over ingested data | `sync_replays()`, `sync_replays_with_progress()`, `get_match_history()`, `get_match_detail()`, `get_coaching_signals()`, `derive_local_bursts()` | `server.py`, `cli.py`, the three replay-reading agents |
 | `rank_enrichment.py` | Resolves each match participant's rank at match time from r6data's rank-points history, via `live_stats.py`'s cache/budget pipeline | `enrich_ranks()`, `resolve_rank_at_match()`, `find_unresolved_candidates()` | `data/replay_ingest.py`, `scripts/backfill_replay_ranks.py` |
 | `replay_positions.py` | Per-round player position/yaw extraction for the match replay viewer, resampled onto one shared 5 Hz timeline via `domain/position_resampling.py`; reads the same `raw_response` `replay_ingest.py` already stores, no new ingestion, no LLM. Never raises (ADR-0005): every failure folds into `{"available": False, "reason": ...}` | `get_match_replay()` | `server.py`'s `/api/replay/{match_id}/{round_number}` route only — outside `dispatch.answer()` entirely (ADR-0015) |
 
@@ -154,6 +154,7 @@ into `{"error": ...}` or empty rows (see ADR-0005).
 | `domain/impact_score.py` | Impact Score computation — pure functions, no DB/API/LLM, unit-testable in isolation | `score_operator()` and friends | `agents/evaluation_flow.py` |
 | `domain/position_resampling.py` | Fixed-rate resampling of the sparse position/yaw traces r6-rec-parser stores per player per round onto one shared timeline, converting its countdown-clock convention to elapsed-ascending — pure functions, no DB/API/LLM, unit-testable in isolation | `resample_position_trace()`, `resample_yaw()` | `data/replay_positions.py` |
 | `domain/date_phrases.py` | Deterministic resolution of a raw date/time phrase ("yesterday", "last Tuesday") into a [start, end) datetime range, given an injected reference clock — pure functions, no DB/API/LLM, unit-testable in isolation | `resolve_date_phrase()` | `agents/match_detail.py` |
+| `domain/recoil.py` | Burst segmentation (`BURST_GAP_SECS`) and per-burst angular metrics over r6-rec-parser's `shotRays`, pure functions, no DB/API/LLM | `segment_bursts()`, `burst_metrics()`, `unwrap_deg()` | `data/replay_ingest.py` |
 | `config/logging_config.py` | One-time stderr logging setup honoring `LOG_LEVEL` | `configure_logging()` | `cli.py`, `server.py` |
 
 ## 3. Frontend key modules (`siege_coach_frontend/src/`)

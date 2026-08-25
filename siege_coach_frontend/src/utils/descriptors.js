@@ -645,6 +645,25 @@ function coachingSignalCards(question, result) {
       ? 'MAP STRENGTH' : 'MAP ACCURACY'
     return [{ kind: 'bars', title, rows, verdict }]
   }
+  if (r.side !== undefined && r.avg_vertical_drift_deg !== undefined) {
+    // Recoil rows are keyed by side like accuracy_trend but carry drift in degrees, not a
+    // percentage. Less drift is better; the backend computes trend on drift magnitude, so
+    // improving is already the good direction.
+    const ARROWS = { improving: ' ↑', declining: ' ↓', stable: ' →' }
+    const TONES = { improving: 'good', declining: 'bad' }
+    const tiles = result.rows.map((s) => tile(
+      s.side.toUpperCase(),
+      s.avg_vertical_drift_deg === null || s.avg_vertical_drift_deg === undefined
+        ? 'taps only'
+        : `${s.avg_vertical_drift_deg}° drift${ARROWS[s.trend] ?? ''}`,
+      TONES[s.trend],
+    ))
+    const coverage = r.ray_coverage_pct
+    if (coverage !== null && coverage !== undefined && coverage < 80) {
+      tiles.push(tile('COVERAGE', `${coverage}% of shots attributed`))
+    }
+    return [tilesCard('RECOIL CONTROL', tiles)]
+  }
   if (r.side !== undefined) {
     // A genuinely computed improving/declining/stable trend that previously reached only
     // the evaluation LLM prompt, never a player-visible answer of its own (issue #214).
