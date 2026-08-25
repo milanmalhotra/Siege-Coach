@@ -3658,7 +3658,7 @@ def test_rederive_stored_matches_replaces_burst_rows(db_conn):
 
 # --- recoil_control signal -----------------------------------------------------------------
 
-def _seed_recoil_rounds(cur, match_id, played_at, drifts_by_side):
+def _seed_recoil_rounds(cur, match_id, played_at, drifts_by_side, username="RecoilTester"):
     """One match with one round per drift value. drifts_by_side: {side: [drift, ...]}."""
     cur.execute(
         "INSERT INTO replay_matches (match_id, source, played_at, match_type) "
@@ -3671,8 +3671,8 @@ def _seed_recoil_rounds(cur, match_id, played_at, drifts_by_side):
                 "INSERT INTO replay_operator_round_stats (match_id, round_number, username, side, "
                 "kills, deaths, bursts, avg_vertical_drift_deg, avg_spread_deg, "
                 "median_first_pitch_deg, tap_ratio, ray_coverage_pct) "
-                "VALUES (%s, %s, 'RecoilTester', %s, 0, 0, 4, %s, 1.5, -6.0, 0.25, 90.0)",
-                (match_id, n, side, drift))
+                "VALUES (%s, %s, %s, %s, 0, 0, 4, %s, 1.5, -6.0, 0.25, 90.0)",
+                (match_id, n, username, side, drift))
             n += 1
 
 
@@ -3684,8 +3684,15 @@ def recoil_rows(db_conn):
         # 16 attacker rounds, drift falling 8 -> 2 over four matches: improving.
         # 8 defender rounds, flat at 5.0: stable.
         for i, mid in enumerate(ids):
-            _seed_recoil_rounds(cur, mid, datetime(2026, 8, 1 + i, tzinfo=timezone.utc), {
+            played_at = datetime(2026, 8, 1 + i, tzinfo=timezone.utc)
+            _seed_recoil_rounds(cur, mid, played_at, {
                 "Attacker": [8.0 - 2 * i] * 4, "Defender": [5.0, 5.0]})
+            # SlowMover: attacker drift 6.0 for the first two matches, 5.0 for the last two -- a
+            # 1-degree move, big enough to read "improving" at RECOIL_TREND_STABLE_DEG (0.5) but
+            # not at the accuracy default (3.0), so this pins the recoil path to its own threshold.
+            slow_drift = 6.0 if i < 2 else 5.0
+            _seed_recoil_rounds(cur, mid, played_at, {"Attacker": [slow_drift] * 4},
+                                 username="SlowMover")
         db_conn.commit()
         yield
     finally:
@@ -3717,6 +3724,21 @@ def test_get_coaching_signals_recoil_control_recent_vs_baseline(recoil_rows):
         round(recent - earlier, 2), abs=0.01)
 
 
+def test_get_coaching_signals_recoil_control_uses_recoil_threshold_not_accuracy_default(recoil_rows):
+    # 6.0 -> 5.0 is a 1-degree move: improving at RECOIL_TREND_STABLE_DEG (0.5), stable at the
+    # accuracy default (3.0). Only passes if the recoil path threads its own threshold through.
+    rc = replay_ingest.get_coaching_signals("SlowMover")["recoil_control"]
+    assert rc["by_side"]["Attacker"]["trend"] == "improving"
+
+
+def test_get_coaching_signals_recoil_control_failure_does_not_null_other_signals(recoil_rows):
+    with mock.patch.object(replay_ingest, "_median", side_effect=RuntimeError("boom")):
+        signals = replay_ingest.get_coaching_signals("RecoilTester")
+    assert signals is not None
+    assert signals["total_rounds"] == 24
+    assert signals["recoil_control"] is None
+
+
 def test_get_coaching_signals_recoil_control_none_without_burst_rows(db_conn):
     cur = db_conn.cursor()
     ids = [f"test-recoil-nodata-{i}" for i in range(3)]
@@ -3739,7 +3761,9 @@ def test_get_coaching_signals_recoil_control_none_without_burst_rows(db_conn):
 
 
 def test_accuracy_trend_threshold_parameter():
-    # Drifts shrinking by 1 degree: stable at the accuracy threshold (3.0), improving at 0.5.
+    # Drifts shrinking by 1 degree: stable at the accuracy threshold (3.0), improving at the
+    # recoil threshold.
     values = [-8.0, -8.0, -7.0, -7.0]
     assert replay_ingest._accuracy_trend(values) == "stable"
-    assert replay_ingest._accuracy_trend(values, stable_threshold=0.5) == "improving"
+    assert replay_ingest._accuracy_trend(
+        values, stable_threshold=replay_ingest.RECOIL_TREND_STABLE_DEG) == "improving"

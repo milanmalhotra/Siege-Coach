@@ -1237,70 +1237,78 @@ def _accuracy_trend(values: List[float],
 def _recoil_control_signal(cur, username: str) -> Optional[dict]:
     """The recoil_control block of get_coaching_signals(). Reads the per-round aggregates
     derive_local_bursts() stored; None below MIN_COACHING_ROUNDS rounds with burst data.
-    Trend is on avg_vertical_drift_deg with the sign flipped, so less drift reads as improving."""
-    cur.execute(
-        """
-        SELECT ror.match_id, ror.side, ror.bursts, ror.avg_vertical_drift_deg,
-               ror.avg_spread_deg, ror.median_first_pitch_deg, ror.tap_ratio,
-               ror.ray_coverage_pct
-        FROM replay_operator_round_stats ror
-        JOIN replay_matches rm ON rm.match_id = ror.match_id
-        WHERE LOWER(ror.username) = LOWER(%s) AND ror.bursts IS NOT NULL
-        """ + _exclude_custom_sql("rm.match_type") + """
-        ORDER BY rm.played_at NULLS LAST, ror.match_id, ror.round_number
-        """,
-        (username,),
-    )
-    rows = cur.fetchall()
-    if len(rows) < MIN_COACHING_ROUNDS:
+    Trend is on avg_vertical_drift_deg with the sign flipped, so less drift reads as improving.
+    Failures here must not null out every other signal, so they are caught locally rather than
+    left to get_coaching_signals()'s outer handler."""
+    try:
+        cur.execute(
+            """
+            SELECT ror.match_id, ror.side, ror.bursts, ror.avg_vertical_drift_deg,
+                   ror.avg_spread_deg, ror.median_first_pitch_deg, ror.tap_ratio,
+                   ror.ray_coverage_pct
+            FROM replay_operator_round_stats ror
+            JOIN replay_matches rm ON rm.match_id = ror.match_id
+            WHERE LOWER(ror.username) = LOWER(%s) AND ror.bursts IS NOT NULL
+            """ + _exclude_custom_sql("rm.match_type") + """
+            ORDER BY rm.played_at NULLS LAST, ror.match_id, ror.round_number
+            """,
+            (username,),
+        )
+        rows = cur.fetchall()
+        if len(rows) < MIN_COACHING_ROUNDS:
+            return None
+
+        def f(x):
+            return None if x is None else float(x)
+
+        by_side: Dict[str, List[tuple]] = {}
+        match_order: List[str] = []
+        for match_id, side, bursts, drift, spread, pitch, tap, coverage in rows:
+            if match_id not in match_order:
+                match_order.append(match_id)
+            if side:
+                by_side.setdefault(side, []).append(
+                    (match_id, bursts, f(drift), f(spread), f(pitch), f(tap)))
+
+        def avg(values):
+            values = [v for v in values if v is not None]
+            return round(sum(values) / len(values), 2) if values else None
+
+        side_blocks = {}
+        for side, entries in by_side.items():
+            drifts = [e[2] for e in entries if e[2] is not None]
+            median_pitch = _median([e[4] for e in entries if e[4] is not None])
+            side_blocks[side] = {
+                "avg_vertical_drift_deg": avg(drifts),
+                "avg_spread_deg": avg(e[3] for e in entries),
+                "median_first_pitch_deg": None if median_pitch is None else round(median_pitch, 2),
+                "tap_ratio": avg(e[5] for e in entries),
+                "rounds": len(entries),
+                "trend": _accuracy_trend([-d for d in drifts], stable_threshold=RECOIL_TREND_STABLE_DEG),
+            }
+
+        recent_ids = set(match_order[-RECOIL_RECENT_MATCHES:])
+        earlier_ids = set(match_order) - recent_ids
+        recent = [f(r[3]) for r in rows if r[0] in recent_ids and r[3] is not None]
+        earlier = [f(r[3]) for r in rows if r[0] in earlier_ids and r[3] is not None]
+        recent_vs_baseline = None
+        if recent and earlier:
+            recent_vs_baseline = {
+                "vertical_drift_delta_deg": round(
+                    sum(recent) / len(recent) - sum(earlier) / len(earlier), 2),
+                "matches_recent": len(recent_ids),
+            }
+
+        return {
+            "rounds": len(rows),
+            "bursts": sum(r[2] for r in rows),
+            "ray_coverage_pct": avg(f(r[7]) for r in rows),
+            "by_side": side_blocks,
+            "recent_vs_baseline": recent_vs_baseline,
+        }
+    except Exception:
+        logger.exception("recoil_control failed for username=%s", username)
         return None
-
-    def f(x):
-        return None if x is None else float(x)
-
-    by_side: Dict[str, List[tuple]] = {}
-    match_order: List[str] = []
-    for match_id, side, bursts, drift, spread, pitch, tap, coverage in rows:
-        if match_id not in match_order:
-            match_order.append(match_id)
-        if side:
-            by_side.setdefault(side, []).append((match_id, bursts, f(drift), f(spread), f(pitch), f(tap)))
-
-    def avg(values):
-        values = [v for v in values if v is not None]
-        return round(sum(values) / len(values), 2) if values else None
-
-    side_blocks = {}
-    for side, entries in by_side.items():
-        drifts = [e[2] for e in entries if e[2] is not None]
-        median_pitch = _median([e[4] for e in entries if e[4] is not None])
-        side_blocks[side] = {
-            "avg_vertical_drift_deg": avg(drifts),
-            "avg_spread_deg": avg(e[3] for e in entries),
-            "median_first_pitch_deg": None if median_pitch is None else round(median_pitch, 2),
-            "tap_ratio": avg(e[5] for e in entries),
-            "rounds": len(entries),
-            "trend": _accuracy_trend([-d for d in drifts], stable_threshold=RECOIL_TREND_STABLE_DEG),
-        }
-
-    recent_ids = set(match_order[-RECOIL_RECENT_MATCHES:])
-    earlier_ids = set(match_order) - recent_ids
-    recent = [f(r[3]) for r in rows if r[0] in recent_ids and r[3] is not None]
-    earlier = [f(r[3]) for r in rows if r[0] in earlier_ids and r[3] is not None]
-    recent_vs_baseline = None
-    if recent and earlier:
-        recent_vs_baseline = {
-            "vertical_drift_delta_deg": round(sum(recent) / len(recent) - sum(earlier) / len(earlier), 2),
-            "matches_recent": len(recent_ids),
-        }
-
-    return {
-        "rounds": len(rows),
-        "bursts": sum(r[2] for r in rows),
-        "ray_coverage_pct": avg(f(r[7]) for r in rows),
-        "by_side": side_blocks,
-        "recent_vs_baseline": recent_vs_baseline,
-    }
 
 
 def _classify_positioning_approach(
@@ -1454,6 +1462,8 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                          "recent_vs_baseline": {"vertical_drift_delta_deg": float,
                                                  "matches_recent": int} | None}
                         | None when fewer than MIN_COACHING_ROUNDS rounds carry burst data.
+                        rounds counts every row with burst data; by_side counts only rows whose
+                        side is known, so the two need not reconcile.}
     """
     try:
         conn = get_conn()
