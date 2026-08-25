@@ -620,6 +620,27 @@ def _median(values: List[float]) -> Optional[float]:
     return s[mid] if len(s) % 2 else (s[mid - 1] + s[mid]) / 2
 
 
+def _assign_kills_to_bursts(kill_times: List[float], bursts: List[dict]) -> List[int]:
+    """Credits each kill to exactly one burst: the one whose [end, start] countdown window is
+    closest (0 when the kill falls inside it), provided that distance is within
+    KILL_IN_BURST_TOLERANCE_SECS. Ties go to the burst with the higher started_at_secs (earlier
+    in real time). A kill farther than the tolerance from every burst is credited to none."""
+    counts = [0] * len(bursts)
+    for t in kill_times:
+        best_i, best_dist = None, None
+        for i, m in enumerate(bursts):
+            start = m["started_at_secs"]
+            end = start - m["duration_secs"]
+            dist = 0.0 if end <= t <= start else min(abs(t - start), abs(t - end))
+            if best_dist is None or dist < best_dist or (
+                dist == best_dist and start > bursts[best_i]["started_at_secs"]
+            ):
+                best_dist, best_i = dist, i
+        if best_i is not None and best_dist <= KILL_IN_BURST_TOLERANCE_SECS:
+            counts[best_i] += 1
+    return counts
+
+
 def derive_local_bursts(round_json: dict) -> Tuple[List[dict], Dict[str, dict]]:
     """
     One burst row per run of bullets from one shooter (domain/recoil.py), plus per-player
@@ -628,7 +649,10 @@ def derive_local_bursts(round_json: dict) -> Tuple[List[dict], Dict[str, dict]]:
 
     Rays with shooter None count toward ray_coverage_pct only. Rays naming a player absent
     from players[] are dropped. Averages are over bursts with at least two bullets; a player
-    whose bursts are all taps gets None averages, never 0.
+    whose bursts are all taps gets None averages, never 0. A shooter whose rays raise partway
+    through segmentation or metrics (a malformed ray) is skipped entirely -- logged, not
+    fatal -- while the round's other shooters and this shooter's ray_coverage_pct contribution
+    are unaffected.
     """
     rays = round_json.get("shotRays") or []
     if not rays:
@@ -654,26 +678,24 @@ def derive_local_bursts(round_json: dict) -> Tuple[List[dict], Dict[str, dict]]:
     rows: List[dict] = []
     aggregates: Dict[str, dict] = {}
     for name, shooter_rays in by_shooter.items():
-        player = known[name]
-        team_index = player.get("teamIndex")
-        team_role = teams[team_index].get("role", "") if isinstance(team_index, int) and team_index < len(teams) else ""
-        side = SIDE_BY_TEAM_ROLE.get(team_role)
-        operator = (player.get("operator") or {}).get("name")
-        weapon = loadout_by_name.get(name, {}).get("primaryWeapon")
+        try:
+            player = known[name]
+            team_index = player.get("teamIndex")
+            team_role = teams[team_index].get("role", "") if isinstance(team_index, int) and team_index < len(teams) else ""
+            side = SIDE_BY_TEAM_ROLE.get(team_role)
+            operator = (player.get("operator") or {}).get("name")
+            weapon = loadout_by_name.get(name, {}).get("primaryWeapon")
 
-        player_rows = []
-        for burst in recoil.segment_bursts(shooter_rays):
-            m = recoil.burst_metrics(burst)
-            start = m["started_at_secs"]
-            end = start - m["duration_secs"]
-            kills = sum(
-                1 for t in kills_by_shooter.get(name, [])
-                if end - KILL_IN_BURST_TOLERANCE_SECS <= t <= start + KILL_IN_BURST_TOLERANCE_SECS
-            )
-            player_rows.append({
-                "username": name, "side": side, "operator": operator, "weapon": weapon,
-                "kills_in_burst": kills, **m,
-            })
+            metrics = [recoil.burst_metrics(b) for b in recoil.segment_bursts(shooter_rays)]
+            kill_counts = _assign_kills_to_bursts(kills_by_shooter.get(name, []), metrics)
+            player_rows = [
+                {"username": name, "side": side, "operator": operator, "weapon": weapon,
+                 "kills_in_burst": kills, **m}
+                for m, kills in zip(metrics, kill_counts)
+            ]
+        except Exception:
+            logger.warning("skipping malformed shot rays for shooter %s", name, exc_info=True)
+            continue
         rows.extend(player_rows)
 
         multi = [r for r in player_rows if r["shots"] >= 2]
@@ -891,6 +913,7 @@ def _ingest_one_folder(conn, folder: Path) -> int:
 
         cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (match_id,))
         cur.execute("DELETE FROM replay_engagements WHERE match_id = %s", (match_id,))
+        cur.execute("DELETE FROM replay_shot_bursts WHERE match_id = %s", (match_id,))
         inserted = _insert_derived_rows_local(cur, match_id, match_json)
 
         cur.execute(

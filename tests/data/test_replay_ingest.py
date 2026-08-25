@@ -950,6 +950,7 @@ def _cleanup_test_rows(conn, folder_name):
     cur = conn.cursor()
     cur.execute("DELETE FROM replay_engagements WHERE match_id = %s", (TEST_MATCH_ID,))
     cur.execute("DELETE FROM replay_operator_round_stats WHERE match_id = %s", (TEST_MATCH_ID,))
+    cur.execute("DELETE FROM replay_shot_bursts WHERE match_id = %s", (TEST_MATCH_ID,))
     cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (TEST_MATCH_ID,))
     cur.execute("DELETE FROM ingested_replays WHERE folder_name = %s", (folder_name,))
     conn.commit()
@@ -1053,6 +1054,32 @@ def test_ingest_one_folder_local_persists_new_columns(tmp_path, monkeypatch, db_
         raw = cur.fetchone()[0]
         assert raw["matchID"] == TEST_MATCH_ID
         assert len(raw["rounds"]) == 1
+    finally:
+        _cleanup_test_rows(db_conn, folder.name)
+
+
+def test_ingest_one_folder_local_deletes_stale_bursts_on_reingest(tmp_path, monkeypatch, db_conn):
+    # A re-ingest of the same match_id (parser upgrade, or any other run over an already-seen
+    # folder) goes through the ON CONFLICT DO UPDATE path on replay_matches, not a fresh INSERT
+    # -- so without an explicit delete first, replay_shot_bursts rows from the earlier ingest
+    # would survive alongside the freshly-derived ones and double the count.
+    folder = tmp_path / "Match-test-fixture-burst-reingest"
+    folder.mkdir()
+    (folder / "Match-test-fixture-burst-reingest-R01.rec").write_bytes(b"fake")
+
+    fake_match = _local_match([_local_round({"shotRays": [_ray(150.0), _ray(149.9)]})])
+    monkeypatch.setattr(replay_ingest.rec_parser_client, "parse_match_local", lambda f: fake_match)
+
+    _cleanup_test_rows(db_conn, folder.name)
+    try:
+        replay_ingest._ingest_one_folder(db_conn, folder)
+        replay_ingest._ingest_one_folder(db_conn, folder)  # re-ingest of the same match_id
+
+        cur = db_conn.cursor()
+        cur.execute(
+            "SELECT count(*) FROM replay_shot_bursts WHERE match_id = %s", (TEST_MATCH_ID,)
+        )
+        assert cur.fetchone()[0] == 1
     finally:
         _cleanup_test_rows(db_conn, folder.name)
 
@@ -3533,6 +3560,31 @@ def test_derive_local_bursts_skips_rays_for_unknown_players():
     rays = [_ray(150.0, shooter="nobody")]
     rows, aggs = replay_ingest.derive_local_bursts(_round_with_rays(rays))
     assert rows == [] and aggs == {}
+
+
+def test_derive_local_bursts_kill_in_overlap_credits_only_the_nearer_burst():
+    # Two single-shot bursts 0.4s apart: each burst's own +/-0.5s tolerance window overlaps the
+    # other's, so a naive per-burst window check would double-credit a kill that falls in the
+    # overlap. It must land on exactly one burst -- whichever is closer.
+    rays = [_ray(150.0), _ray(149.6)]
+    hits = [{"shooter": "alice", "victim": "bob", "timeSecs": 149.75,
+              "isKill": True, "headshot": False}]
+    rows, _ = replay_ingest.derive_local_bursts(_round_with_rays(rays, hits))
+    assert sum(r["kills_in_burst"] for r in rows) == 1
+    nearer = min(rows, key=lambda r: abs(r["started_at_secs"] - 149.75))
+    assert nearer["kills_in_burst"] == 1
+    assert sum(r["kills_in_burst"] for r in rows if r is not nearer) == 0
+
+
+def test_derive_local_bursts_skips_a_shooter_whose_ray_is_malformed(caplog):
+    bad_ray = {**_ray(150.0, shooter="alice"), "pitchDeg": None}
+    good_rays = [_ray(150.0, shooter="bob"), _ray(149.9, shooter="bob")]
+    with caplog.at_level("WARNING"):
+        rows, aggs = replay_ingest.derive_local_bursts(_round_with_rays([bad_ray] + good_rays))
+    assert all(r["username"] == "bob" for r in rows)
+    assert "alice" not in aggs
+    assert aggs["bob"]["bursts"] == 1
+    assert any("alice" in r.message for r in caplog.records)
 
 
 def test_insert_derived_rows_local_writes_bursts_and_round_aggregates(db_conn):
