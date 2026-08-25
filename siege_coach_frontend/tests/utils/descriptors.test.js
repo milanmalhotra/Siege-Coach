@@ -1038,6 +1038,42 @@ describe('replay_coaching_signal', () => {
     expect(cards[0].tiles[0]).toEqual({ label: 'ATTACKER', value: '30%', tone: undefined })
   })
 
+  it('recoil_control: one tile per side, drift in degrees with the trend arrow', () => {
+    const cards = structuredCards('how is my recoil control?', replayCoaching([
+      { side: 'Attacker', avg_vertical_drift_deg: 5.2, avg_spread_deg: 1.5, median_first_pitch_deg: -6,
+        tap_ratio: 0.25, rounds: 16, trend: 'improving', ray_coverage_pct: 90 },
+      { side: 'Defender', avg_vertical_drift_deg: 7.1, avg_spread_deg: 2.0, median_first_pitch_deg: -8,
+        tap_ratio: 0.3, rounds: 8, trend: 'declining', ray_coverage_pct: 90 },
+    ]))
+    expect(cards).toHaveLength(1)
+    expect(cards[0]).toMatchObject({
+      kind: 'tiles',
+      title: 'RECOIL CONTROL',
+      tiles: [
+        { label: 'ATTACKER', value: '5.2° drift ↑', tone: 'good' },
+        { label: 'DEFENDER', value: '7.1° drift ↓', tone: 'bad' },
+      ],
+    })
+  })
+
+  it('recoil_control: adds a coverage tile only when attribution was thin', () => {
+    const row = { side: 'Attacker', avg_vertical_drift_deg: 5.2, rounds: 16, trend: null, ray_coverage_pct: 62.5 }
+    const cards = structuredCards('recoil?', replayCoaching([row]))
+    expect(cards[0].tiles).toEqual([
+      { label: 'ATTACKER', value: '5.2° drift', tone: undefined, badge: undefined },
+      { label: 'COVERAGE', value: '62.5% of shots attributed', tone: undefined, badge: undefined },
+    ])
+  })
+
+  it('recoil_control: a side with no multi-bullet bursts shows no drift value', () => {
+    const cards = structuredCards('recoil?', replayCoaching([
+      { side: 'Attacker', avg_vertical_drift_deg: null, rounds: 3, trend: null, ray_coverage_pct: 95 },
+    ]))
+    expect(cards[0].tiles).toEqual([
+      { label: 'ATTACKER', value: 'taps only', tone: undefined, badge: undefined },
+    ])
+  })
+
   it('equal rates: verdict says "even" and names no winner', () => {
     const cards = structuredCards('gunfight win rate?', replayCoaching([
       {
