@@ -647,7 +647,8 @@ function coachingSignalCards(question, result) {
   }
   if (r.side !== undefined && r.avg_vertical_drift_deg !== undefined) {
     // Recoil rows are keyed by side like accuracy_trend but carry drift in degrees, not a
-    // percentage. Less drift is better, so the trend's tone is already sign-corrected upstream.
+    // percentage. Less drift is better; the backend computes trend on drift magnitude, so
+    // improving is already the good direction.
     const ARROWS = { improving: ' ↑', declining: ' ↓', stable: ' →' }
     const TONES = { improving: 'good', declining: 'bad' }
     const tiles = result.rows.map((s) => tile(

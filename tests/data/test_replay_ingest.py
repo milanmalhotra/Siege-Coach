@@ -3575,12 +3575,18 @@ def test_derive_local_bursts_warns_once_per_unknown_shooter(caplog):
     assert list(aggs) == ["alice"]
 
 
-@pytest.mark.parametrize("rays", ["garbage", [1, 2]])
-def test_derive_local_bursts_returns_empty_on_malformed_shot_rays(rays, caplog):
+@pytest.mark.parametrize("rays, extra", [
+    ("garbage", {}),
+    ([1, 2], {}),
+    # The warning names the round by its map, which is not always a dict.
+    ([1, 2], {"map": "Chalet"}),
+])
+def test_derive_local_bursts_returns_empty_on_malformed_shot_rays(rays, extra, caplog):
     # Raising here would abort ingest after the match was version-stamped, leaving it
     # un-retryable.
     with caplog.at_level("WARNING"):
-        assert replay_ingest.derive_local_bursts(_round_with_rays(rays)) == ([], {})
+        assert replay_ingest.derive_local_bursts(
+            {**_round_with_rays(rays), **extra}) == ([], {})
     assert any("malformed shotRays" in r.message for r in caplog.records)
 
 

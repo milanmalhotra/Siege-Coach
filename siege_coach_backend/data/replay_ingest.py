@@ -666,8 +666,9 @@ def derive_local_bursts(round_json: dict) -> Tuple[List[dict], Dict[str, dict]]:
     if not rays:
         return [], {}
     if not isinstance(rays, list) or not all(isinstance(r, dict) for r in rays):
+        raw_map = round_json.get("map")
         logger.warning("round on %s has malformed shotRays; no bursts derived",
-                       (round_json.get("map") or {}).get("name"))
+                       raw_map.get("name") if isinstance(raw_map, dict) else None)
         return [], {}
 
     known = {p["username"]: p for p in round_json.get("players") or []}

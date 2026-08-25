@@ -3,7 +3,7 @@
 ## v3.69 — Recoil Control From the Aim Ray
 
 **SQL eval 49/52. Live smoke 45/46. Router eval 70/70 (+5). Narration eval 10/10 (+1). pytest
-1305 passed, 1 skipped (+41). vitest 360/360 (+3). eslint clean. Retrieval eval not re-run: no
+1312 passed, 1 skipped (+48). vitest 360/360 (+3). eslint clean. Retrieval eval not re-run: no
 schema chunk changed. API eval not re-run: `server.py` unchanged. Both eval reds predate this work
 and are explained at the end. Issues #54, #69, #332, #333, and r6-rec-parser #39.**
 
