@@ -3654,3 +3654,92 @@ def test_rederive_stored_matches_replaces_burst_rows(db_conn):
         cur = db_conn.cursor()
         cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (match_id,))
         db_conn.commit()
+
+
+# --- recoil_control signal -----------------------------------------------------------------
+
+def _seed_recoil_rounds(cur, match_id, played_at, drifts_by_side):
+    """One match with one round per drift value. drifts_by_side: {side: [drift, ...]}."""
+    cur.execute(
+        "INSERT INTO replay_matches (match_id, source, played_at, match_type) "
+        "VALUES (%s, 'rec-parser', %s, 'Ranked') ON CONFLICT (match_id) DO NOTHING",
+        (match_id, played_at))
+    n = 0
+    for side, drifts in drifts_by_side.items():
+        for drift in drifts:
+            cur.execute(
+                "INSERT INTO replay_operator_round_stats (match_id, round_number, username, side, "
+                "kills, deaths, bursts, avg_vertical_drift_deg, avg_spread_deg, "
+                "median_first_pitch_deg, tap_ratio, ray_coverage_pct) "
+                "VALUES (%s, %s, 'RecoilTester', %s, 0, 0, 4, %s, 1.5, -6.0, 0.25, 90.0)",
+                (match_id, n, side, drift))
+            n += 1
+
+
+@pytest.fixture
+def recoil_rows(db_conn):
+    cur = db_conn.cursor()
+    ids = ["test-recoil-m1", "test-recoil-m2", "test-recoil-m3", "test-recoil-m4"]
+    try:
+        # 16 attacker rounds, drift falling 8 -> 2 over four matches: improving.
+        # 8 defender rounds, flat at 5.0: stable.
+        for i, mid in enumerate(ids):
+            _seed_recoil_rounds(cur, mid, datetime(2026, 8, 1 + i, tzinfo=timezone.utc), {
+                "Attacker": [8.0 - 2 * i] * 4, "Defender": [5.0, 5.0]})
+        db_conn.commit()
+        yield
+    finally:
+        for mid in ids:
+            cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (mid,))
+        db_conn.commit()
+
+
+def test_get_coaching_signals_recoil_control_by_side_and_trend(recoil_rows):
+    signals = replay_ingest.get_coaching_signals("RecoilTester")
+    rc = signals["recoil_control"]
+    assert rc["rounds"] == 24
+    assert rc["bursts"] == 96
+    assert rc["ray_coverage_pct"] == 90.0
+    att, dfn = rc["by_side"]["Attacker"], rc["by_side"]["Defender"]
+    assert att["rounds"] == 16 and att["avg_vertical_drift_deg"] == pytest.approx(5.0)
+    assert att["trend"] == "improving"
+    assert dfn["trend"] == "stable"
+    assert att["tap_ratio"] == 0.25 and att["median_first_pitch_deg"] == -6.0
+
+
+def test_get_coaching_signals_recoil_control_recent_vs_baseline(recoil_rows):
+    rc = replay_ingest.get_coaching_signals("RecoilTester")["recoil_control"]
+    # Last three matches (attacker 6,4,2 and defender 5) vs the first (attacker 8, defender 5).
+    recent = (6 * 4 + 4 * 4 + 2 * 4 + 5 * 6) / 18
+    earlier = (8 * 4 + 5 * 2) / 6
+    assert rc["recent_vs_baseline"]["matches_recent"] == 3
+    assert rc["recent_vs_baseline"]["vertical_drift_delta_deg"] == pytest.approx(
+        round(recent - earlier, 2), abs=0.01)
+
+
+def test_get_coaching_signals_recoil_control_none_without_burst_rows(db_conn):
+    cur = db_conn.cursor()
+    ids = [f"test-recoil-nodata-{i}" for i in range(3)]
+    try:
+        for i, mid in enumerate(ids):
+            cur.execute("INSERT INTO replay_matches (match_id, source, match_type) "
+                        "VALUES (%s, 'rec-parser', 'Ranked')", (mid,))
+            for r in range(4):
+                cur.execute("INSERT INTO replay_operator_round_stats (match_id, round_number, "
+                            "username, side, kills, deaths, shots_fired, shots_hit, shot_accuracy_pct) "
+                            "VALUES (%s, %s, 'NoRayTester', 'Attacker', 0, 0, 10, 3, 30.0)", (mid, r))
+        db_conn.commit()
+        signals = replay_ingest.get_coaching_signals("NoRayTester")
+        assert signals is not None
+        assert signals["recoil_control"] is None
+    finally:
+        for mid in ids:
+            cur.execute("DELETE FROM replay_matches WHERE match_id = %s", (mid,))
+        db_conn.commit()
+
+
+def test_accuracy_trend_threshold_parameter():
+    # Drifts shrinking by 1 degree: stable at the accuracy threshold (3.0), improving at 0.5.
+    values = [-8.0, -8.0, -7.0, -7.0]
+    assert replay_ingest._accuracy_trend(values) == "stable"
+    assert replay_ingest._accuracy_trend(values, stable_threshold=0.5) == "improving"
