@@ -3693,6 +3693,12 @@ def recoil_rows(db_conn):
             slow_drift = 6.0 if i < 2 else 5.0
             _seed_recoil_rounds(cur, mid, played_at, {"Attacker": [slow_drift] * 4},
                                  username="SlowMover")
+            # DownDragger: attacker drift -2.0 then -5.0, so the muzzle ends further below
+            # where the burst started. Signed drift would call that improving; magnitude
+            # calls it declining.
+            down_drift = -2.0 if i < 2 else -5.0
+            _seed_recoil_rounds(cur, mid, played_at, {"Attacker": [down_drift] * 4},
+                                 username="DownDragger")
         db_conn.commit()
         yield
     finally:
@@ -3729,6 +3735,14 @@ def test_get_coaching_signals_recoil_control_uses_recoil_threshold_not_accuracy_
     # accuracy default (3.0). Only passes if the recoil path threads its own threshold through.
     rc = replay_ingest.get_coaching_signals("SlowMover")["recoil_control"]
     assert rc["by_side"]["Attacker"]["trend"] == "improving"
+
+
+def test_get_coaching_signals_recoil_control_trend_on_drift_magnitude(recoil_rows):
+    # Drift going -2 to -5 is more drift, not less, so it must read as declining and the
+    # baseline delta must be positive.
+    rc = replay_ingest.get_coaching_signals("DownDragger")["recoil_control"]
+    assert rc["by_side"]["Attacker"]["trend"] == "declining"
+    assert rc["recent_vs_baseline"]["vertical_drift_delta_deg"] == pytest.approx(2.0, abs=0.01)
 
 
 def test_get_coaching_signals_recoil_control_failure_does_not_null_other_signals(recoil_rows):

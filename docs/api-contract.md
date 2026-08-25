@@ -634,7 +634,8 @@ evaluation explanation's LLM prompt, never a player-visible answer of its own (i
 100% local Postgres (added v3.36 — these questions previously misrouted to evaluation;
 dedicated viz added v3.59, issue #137). `recoil_control` renders as a `tiles` card (RECOIL
 CONTROL, one tile per side showing average vertical drift in degrees with the same arrow and
-tone convention; `trend` is sign-corrected so improving means less drift; a COVERAGE tile
+tone convention; `trend` runs on the magnitude of the drift, so improving means the aim
+ends a burst closer to where it started whichever direction it wandered; a COVERAGE tile
 appears only when under 80% of the round's shots could be attributed; a side with no
 multi-bullet bursts shows `taps only`). Degrees, not percentages: there is no reference for a
 good value yet, so no grade is shown.

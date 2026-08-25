@@ -1237,7 +1237,9 @@ def _accuracy_trend(values: List[float],
 def _recoil_control_signal(cur, username: str) -> Optional[dict]:
     """The recoil_control block of get_coaching_signals(). Reads the per-round aggregates
     derive_local_bursts() stored; None below MIN_COACHING_ROUNDS rounds with burst data.
-    Trend is on avg_vertical_drift_deg with the sign flipped, so less drift reads as improving.
+    Trend and the recent_vs_baseline delta run on the magnitude of avg_vertical_drift_deg, so
+    improving means the aim ends a burst closer to where it started, whichever direction it
+    wandered; dragging the muzzle further below the start point is not improvement.
     Failures here must not null out every other signal, so they are caught locally rather than
     left to get_coaching_signals()'s outer handler."""
     try:
@@ -1284,13 +1286,14 @@ def _recoil_control_signal(cur, username: str) -> Optional[dict]:
                 "median_first_pitch_deg": None if median_pitch is None else round(median_pitch, 2),
                 "tap_ratio": avg(e[5] for e in entries),
                 "rounds": len(entries),
-                "trend": _accuracy_trend([-d for d in drifts], stable_threshold=RECOIL_TREND_STABLE_DEG),
+                "trend": _accuracy_trend([-abs(d) for d in drifts],
+                                         stable_threshold=RECOIL_TREND_STABLE_DEG),
             }
 
         recent_ids = set(match_order[-RECOIL_RECENT_MATCHES:])
         earlier_ids = set(match_order) - recent_ids
-        recent = [f(r[3]) for r in rows if r[0] in recent_ids and r[3] is not None]
-        earlier = [f(r[3]) for r in rows if r[0] in earlier_ids and r[3] is not None]
+        recent = [abs(f(r[3])) for r in rows if r[0] in recent_ids and r[3] is not None]
+        earlier = [abs(f(r[3])) for r in rows if r[0] in earlier_ids and r[3] is not None]
         recent_vs_baseline = None
         if recent and earlier:
             recent_vs_baseline = {
@@ -1463,7 +1466,10 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                                                  "matches_recent": int} | None}
                         | None when fewer than MIN_COACHING_ROUNDS rounds carry burst data.
                         rounds counts every row with burst data; by_side counts only rows whose
-                        side is known, so the two need not reconcile.}
+                        side is known, so the two need not reconcile. trend and
+                        vertical_drift_delta_deg run on the magnitude of the drift: improving
+                        means the aim ends a burst closer to where it started, whichever
+                        direction it wandered, and a negative delta means less drift recently.}
     """
     try:
         conn = get_conn()
