@@ -89,10 +89,80 @@ RECRUIT_ROWS = [
 ]
 
 
+# Operators announced on ubisoft.com that r6data's catalog has not published yet. Unlike
+# RECRUIT_ROWS above, these are temporary: the catalog does pick each one up, at which point its
+# values supersede these and the row here can be deleted. Until then a fresh load would have no
+# Noor at all, and the ubisoft.com scrapers (load_operator_abilities.py, load_operator_gadgets.py)
+# would skip him too, since both match on an existing operators.safename.
+#
+# Sourced from https://www.ubisoft.com/en-us/game/rainbow-six/siege/game-info/operators/noor.
+# health/speed are the filled stars on that page (2 of 3 each). `unit` is the one field the page
+# omits -- it publishes a Squad for every other operator but not for Noor -- so it holds the
+# Egyptian special forces unit his biography names rather than a Rainbow squad.
+PENDING_OPERATOR_ROWS = [
+    ("Noor", "noor", "Ahmed Murad", "Beni Suef, Egypt", 28, "April 3rd",
+     "Y11S3", 2, 2, "Unit 777", "EG", ["ANTI-ENTRY", "CROWD CONTROL"], "defender"),
+]
+
+
+# Guns ubisoft.com publishes that r6data's weapon catalog has never carried, on the same
+# temporary footing as PENDING_OPERATOR_ROWS. Column order matches the weapons insert.
+#
+# Stats come from the Rainbow Six Fandom wiki (damage per hit, rate of fire, magazine, and for
+# the PMR90A2 the "21+120" total). r6data's `difficulty` and its enumerated
+# scopes/barrels/grips strings have no wiki equivalent and are left NULL rather than invented.
+PENDING_WEAPON_ROWS = [
+    ("PMR90A2", "Marksman Rifle", 62, 450, 20, 141, None, None, None, None),
+    ("XK23", "Assault Rifle", 49, 675, 35, None, None, None, None, None),
+    ("TACIT .45", "Handgun", 52, 450, 8, None, None, None, None, None),
+]
+
+# r6data misspells Caveira's Luison. The game's own replay data records LUISON and ubisoft.com
+# writes Luison; the string "Lusion" appears in neither. Corrected on the way in -- both for the
+# weapons row and for the junction, which resolves pairs by the catalog's own weapon name.
+WEAPON_NAME_CORRECTIONS = {"Lusion": "Luison"}
+
+# (operator safename, weapons.name) pairs the catalog does not produce. The junction is built
+# from each WEAPON's `operators` field, so a gun r6data has never heard of contributes nothing,
+# and a stale `operators` field silently drops a real pairing. Every pair below is confirmed
+# against the operator's own ubisoft.com loadout.
+#
+# Solid Snake accounts for three of these on his own: r6data lists him on no weapon at all.
+PENDING_OPERATOR_WEAPONS = [
+    ("noor", "Commando 9"),
+    ("noor", "Alda 5.56"),
+    ("noor", "1911 Tacops"),
+    ("noor", "Bailiff 410"),
+    ("solid snake", "F2"),
+    ("solid snake", "PMR90A2"),
+    ("solid snake", "TACIT .45"),
+    ("capitao", "PMR90A2"),
+    ("hibana", "PMR90A2"),
+    ("nokk", "PMR90A2"),
+    ("thatcher", "PMR90A2"),
+    ("dokkaebi", "XK23"),
+    ("flores", "T-95 LSW"),
+    ("maverick", "C75 Auto"),
+    ("maverick", "Reaper MK2"),
+    ("mozzie", "Super Shorty"),
+    ("thermite", "ITA12S"),
+]
+
+
+def _pending_rows_still_missing(api_rows, override_rows, api_field, row_index):
+    """Drop any override the catalog has caught up on. Overrides and catalog rows go into one
+    INSERT ... ON CONFLICT DO UPDATE, and Postgres rejects a statement whose values conflict on
+    the same key twice, so without this the load would start failing the day r6data publishes
+    the operator or season -- exactly when the override stops being needed."""
+    seen = {str(r.get(api_field) or "").strip().lower() for r in api_rows}
+    return [r for r in override_rows if str(r[row_index]).strip().lower() not in seen]
+
+
 def load_operators(cur):
     api_rows = _r6_get("operators")
     rows = [_map_operator_row(r) for r in api_rows]
     rows.extend(RECRUIT_ROWS)
+    rows.extend(_pending_rows_still_missing(api_rows, PENDING_OPERATOR_ROWS, "safename", 1))
     psycopg2.extras.execute_values(
         cur,
         """
@@ -120,9 +190,13 @@ def load_operators(cur):
     print(f"  operators: {len(rows)} rows")
 
 
+def _corrected_weapon_name(name):
+    return WEAPON_NAME_CORRECTIONS.get(name.strip(), name.strip())
+
+
 def _map_weapon_row(api_row):
     return (
-        api_row["name"].strip(),
+        _corrected_weapon_name(api_row["name"]),
         api_row.get("type") or None,
         _safe_int(api_row.get("stats_damage")),
         _safe_int(api_row.get("stats_firerate")),
@@ -138,6 +212,15 @@ def _map_weapon_row(api_row):
 def load_weapons_and_junction(cur):
     api_rows = _r6_get("weapons")
     weapon_rows = [_map_weapon_row(r) for r in api_rows]
+    weapon_rows.extend(_pending_rows_still_missing(api_rows, PENDING_WEAPON_ROWS, "name", 0))
+
+    # Rename in place ahead of the upsert. Going straight to the corrected name would insert it
+    # as a second row and strand the misspelled one, since ON CONFLICT keys on name; renaming
+    # keeps the existing id and everything referencing it.
+    for wrong, right in WEAPON_NAME_CORRECTIONS.items():
+        cur.execute("UPDATE weapons SET name = %s WHERE name = %s", (right, wrong))
+        if cur.rowcount:
+            print(f"  corrected weapon name {wrong!r} -> {right!r}")
 
     psycopg2.extras.execute_values(
         cur,
@@ -162,11 +245,12 @@ def load_weapons_and_junction(cur):
 
     op_weapon_pairs = []
     for r in api_rows:
-        weapon_name = r["name"].strip()
+        weapon_name = _corrected_weapon_name(r["name"])
         for op_name in (r.get("operators") or "").split(";"):
             op_name = op_name.strip()
             if op_name:
                 op_weapon_pairs.append((op_name, weapon_name))
+    op_weapon_pairs.extend(PENDING_OPERATOR_WEAPONS)
 
     cur.execute("SELECT id, name FROM weapons")
     weapon_id = {name: wid for wid, name in cur.fetchall()}
@@ -179,11 +263,19 @@ def load_weapons_and_junction(cur):
         op_by_safe[safe.lower()] = oid
 
     junction_rows = []
+    unresolved_overrides = []
     for op_name, weapon_name in op_weapon_pairs:
         wid = weapon_id.get(weapon_name)
         oid = op_by_name.get(op_name.lower()) or op_by_safe.get(op_name.lower())
         if wid and oid:
             junction_rows.append((oid, wid))
+        elif (op_name, weapon_name) in PENDING_OPERATOR_WEAPONS:
+            # Catalog pairs name operators and guns the catalog itself defines, so one failing to
+            # resolve is upstream noise. An override naming something that doesn't exist is a typo
+            # here, and silently dropping it recreates the missing-link bug it was added to fix.
+            unresolved_overrides.append((op_name, weapon_name))
+    if unresolved_overrides:
+        print(f"  WARNING: PENDING_OPERATOR_WEAPONS pairs that resolved to nothing: {unresolved_overrides}")
 
     # Full resync, not additive: a stale pairing (an operator losing a weapon in a balance
     # patch) would otherwise never be removed by an upsert, since junction rows have no
@@ -336,6 +428,22 @@ def _map_season_row(api_row):
     )
 
 
+# The season PENDING_OPERATOR_ROWS' operators debut in, on the same temporary footing: without
+# it, Noor's season_introduced names a season the DB has no row for. Column order matches the
+# seasons insert below. Sourced from ubisoft.com's seasons page.
+PENDING_SEASON_ROWS = [
+    ("Split Fire",
+     "Targeted map updates for Villa",
+     "Operation Split Fire delivers major content updates, including a brand-new shield-counter "
+     "Operator: Noor. He brings his Horus Lance gadget, a projectile that attaches to ballistic "
+     "shields or surfaces before emitting flames! This season also introduces the new Legend "
+     "Division for Ranked, a new 3v3 arcade mode, targeted map updates for Villa, and major "
+     "balancing changes.",
+     "Y11S3",
+     "2026-09-01"),
+]
+
+
 def load_seasons(cur):
     api_rows = _r6_get("seasons")
     # seasons.code is TEXT UNIQUE, and Postgres treats NULL != NULL -- so a code-less season
@@ -348,6 +456,7 @@ def load_seasons(cur):
             print(f"  WARNING: skipping season {api_row.get('name')!r} -- no code, cannot upsert")
             continue
         rows.append(_map_season_row(api_row))
+    rows.extend(_pending_rows_still_missing(api_rows, PENDING_SEASON_ROWS, "code", 3))
     psycopg2.extras.execute_values(
         cur,
         """

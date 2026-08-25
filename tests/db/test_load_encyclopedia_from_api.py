@@ -125,6 +125,114 @@ def test_recruit_override_rows():
         assert row[1] not in ("striker", "sentry", "recruit")
 
 
+def test_pending_operator_override_rows():
+    """Noor ships in Y11S3 but r6data's catalog does not carry him, so a static row stands in
+    until it does. Same column order as load_operators' insert."""
+    rows = enc_loader.PENDING_OPERATOR_ROWS
+    by_safename = {r[1]: r for r in rows}
+    assert "noor" in by_safename
+    noor = by_safename["noor"]
+    assert len(noor) == 13  # must match load_operators' insert column list
+    assert noor[0] == "Noor"
+    assert noor[6] == "Y11S3"
+    assert (noor[7], noor[8]) == (2, 2)
+    assert noor[-1] == "defender"
+
+
+def test_pending_operator_weapons_cover_the_audited_gaps():
+    """The junction is built from each weapon's `operators` field, so a gun the catalog has never
+    heard of contributes nothing and a stale `operators` field drops a real pairing. Each pair
+    here was confirmed against that operator's own ubisoft.com loadout."""
+    pairs = enc_loader.PENDING_OPERATOR_WEAPONS
+    assert len(pairs) == len(set(pairs))
+    # r6data lists Solid Snake on no weapon at all, and two of his three guns are PENDING_WEAPON_ROWS.
+    assert {w for op, w in pairs if op == "solid snake"} == {"F2", "PMR90A2", "TACIT .45"}
+    assert {op for op, w in pairs if w == "PMR90A2"} == {
+        "solid snake", "capitao", "hibana", "nokk", "thatcher",
+    }
+    assert ("dokkaebi", "XK23") in pairs
+    assert ("noor", "Commando 9") in pairs
+
+
+def test_pending_weapon_rows_match_the_weapons_insert():
+    rows = enc_loader.PENDING_WEAPON_ROWS
+    by_name = {r[0]: r for r in rows}
+    assert set(by_name) == {"PMR90A2", "XK23", "TACIT .45"}
+    for row in rows:
+        assert len(row) == 10  # must match load_weapons_and_junction's insert column list
+    assert by_name["PMR90A2"][1] == "Marksman Rifle"
+    # Every gun named by a pending pair must either exist upstream or be defined here.
+    pending_weapon_names = {w for _op, w in enc_loader.PENDING_OPERATOR_WEAPONS}
+    assert {"PMR90A2", "XK23", "TACIT .45"} <= pending_weapon_names
+
+
+def test_weapon_name_correction_applies_to_row_and_junction():
+    """r6data misspells Caveira's Luison. The correction has to reach the junction too, which
+    resolves pairs by the catalog's own weapon name -- correcting only the weapons row would
+    rename the gun and drop Caveira's link to it."""
+    assert enc_loader.WEAPON_NAME_CORRECTIONS["Lusion"] == "Luison"
+    row = enc_loader._map_weapon_row({"name": "Lusion", "type": "Handgun"})
+    assert row[0] == "Luison"
+    assert enc_loader._corrected_weapon_name(" Lusion ") == "Luison"
+    assert enc_loader._corrected_weapon_name(" F2 ") == "F2"
+
+
+class _FakeCursor:
+    """Returns the weapons SELECT then the operators SELECT, in the order the loader asks."""
+
+    def __init__(self, weapons, operators):
+        self._queued = [weapons, operators]
+        self._last = None
+        self.rowcount = 0
+        self.executed = []
+
+    def execute(self, sql, params=None):
+        self.executed.append((sql, params))
+        if "FROM weapons" in sql:
+            self._last = self._queued[0]
+        elif "FROM operators" in sql:
+            self._last = self._queued[1]
+        else:
+            self._last = []
+
+    def fetchall(self):
+        return self._last
+
+
+def test_junction_warns_when_an_override_pair_resolves_to_nothing(monkeypatch, capsys):
+    """Catalog pairs that fail to resolve are upstream noise, but an override naming a gun or
+    operator that doesn't exist is a typo here -- and dropping it silently is exactly the
+    missing-link bug the overrides were added to fix."""
+    monkeypatch.setattr(enc_loader, "_r6_get", lambda path, params=None: [])
+    monkeypatch.setattr(
+        enc_loader.psycopg2.extras, "execute_values", lambda cur, sql, rows, **k: None
+    )
+    monkeypatch.setattr(enc_loader, "PENDING_WEAPON_ROWS", [])
+    monkeypatch.setattr(
+        enc_loader,
+        "PENDING_OPERATOR_WEAPONS",
+        [("thatcher", "PMR90A2"), ("thatcher", "No Such Gun"), ("nobody", "PMR90A2")],
+    )
+
+    cur = _FakeCursor(weapons=[(1, "PMR90A2")], operators=[(7, "Thatcher", "thatcher")])
+    enc_loader.load_weapons_and_junction(cur)
+
+    out = capsys.readouterr().out
+    assert "PENDING_OPERATOR_WEAPONS pairs that resolved to nothing" in out
+    assert "No Such Gun" in out and "nobody" in out
+    assert "('thatcher', 'PMR90A2')" not in out  # the one that DID resolve
+
+
+def test_pending_rows_drop_out_once_the_catalog_carries_them():
+    """Overrides and catalog rows share one INSERT ... ON CONFLICT DO UPDATE, which Postgres
+    rejects if two values conflict on the same key -- so the day r6data publishes Noor, keeping
+    the override would break the load rather than merely duplicate it."""
+    api_rows = [{"safename": "Noor"}, {"safename": "denari"}]
+    overrides = enc_loader.PENDING_OPERATOR_ROWS
+    assert enc_loader._pending_rows_still_missing(api_rows, overrides, "safename", 1) == []
+    assert enc_loader._pending_rows_still_missing([], overrides, "safename", 1) == overrides
+
+
 def test_map_rank_row():
     api_row = {"name": "Copper 5", "min_mmr": 1000, "max_mmr": 1099}
     row = enc_loader._map_rank_row(api_row, "v6")
@@ -194,7 +302,8 @@ def test_load_seasons_skips_rows_with_no_code(monkeypatch):
     enc_loader.load_seasons(MagicMock())
 
     assert len(captured) == 1
-    assert [r[3] for r in captured[0]] == ["Y1S1"]
+    expected = ["Y1S1"] + [r[3] for r in enc_loader.PENDING_SEASON_ROWS]
+    assert [r[3] for r in captured[0]] == expected
 
 
 def test_map_season_row():

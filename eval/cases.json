@@ -81,7 +81,7 @@
     "expected_sql": "SELECT COUNT(*) AS count FROM operators WHERE side = 'defender'",
     "expected_answer": [
       {
-        "count": 40
+        "count": 41
       }
     ],
     "notes": "Mirror of op_count_attackers"
@@ -316,7 +316,7 @@
     "expected_sql": "SELECT COUNT(*) AS count FROM seasons",
     "expected_answer": [
       {
-        "count": 43
+        "count": 44
       }
     ],
     "notes": "Trivial single-table count on seasons"
@@ -413,7 +413,7 @@
     "expected_sql": "SELECT COUNT(DISTINCT o.id) AS count FROM operators o JOIN operator_weapons ow ON o.id = ow.operator_id JOIN weapons w ON ow.weapon_id = w.id WHERE w.type = 'Assault Rifle'",
     "expected_answer": [
       {
-        "count": 35
+        "count": 38
       }
     ],
     "notes": "Three-table join with COUNT DISTINCT to avoid double-counting operators with multiple ARs"

@@ -12,7 +12,18 @@ replaces.
 
 `operators`/`weapons`/`maps`/`ranks`/`seasons` are small reference tables, loaded from r6data's
 live catalog by `db/load_encyclopedia_from_api.py` (which superseded the stale Kaggle CSV
-snapshot `db/load.py` still carries). `rank_tiers` is derived from `ranks` by the same loader.
+snapshot `db/load.py` still carries). That catalog lags the live game and is not always right, so
+the loader also carries ubisoft.com-sourced corrections, each dropped automatically once r6data
+catches up: `PENDING_OPERATOR_ROWS`, `PENDING_WEAPON_ROWS` and `PENDING_SEASON_ROWS` for rows the
+catalog has never published, `PENDING_OPERATOR_WEAPONS` for `operator_weapons` pairs it fails to
+produce, and `WEAPON_NAME_CORRECTIONS` for names it spells wrong. `rank_tiers` is derived from
+`ranks` by the same loader.
+
+The `operator_weapons` pairs matter more than their size suggests: the junction is built from each
+weapon's `operators` field, so a gun r6data has never heard of contributes no pairs at all. That is
+why Solid Snake had none — r6data lists him on no weapon, and two of his three guns were absent
+from `weapons` entirely. Ballistic shields (Blitz, Clash, Fuze, Montagne) are deliberately absent:
+no source models them as weapons, so those four carry fewer pairs than their loadouts suggest.
 `round_performance` is the Season 5 ranked dump — one row per player per round, ~20 GB
 across 22 files (only 1 loaded by default). `operator_abilities` is scraped from ubisoft.com's
 public per-operator pages by `db/load_operator_abilities.py`, not r6data — one row per operator
