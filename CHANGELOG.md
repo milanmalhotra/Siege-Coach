@@ -1,5 +1,57 @@
 # Changelog
 
+## v3.70: Four Parked Branches Land
+
+**SQL eval 52/52 (+3). Live smoke 45/46. Narration eval 10/10 (a 9/10 run on both master and the
+branch showed the suite's own noise floor, with a different case missing each time). pytest 1326
+passed, 1 skipped (+14). vitest 360/360. eslint clean. Router, retrieval and API evals not re-run:
+`router.py`, the schema chunks and `server.py` are unchanged. Issues #308, #315, and the #325
+player-review fixes.**
+
+No new feature. Four branches had been sitting unmerged since 2026-08-23 and 2026-08-24, each
+finished under subagent-driven development but never landed, and master's SQL eval was red on three
+cases because the local database had been loaded from one of them. They were rebased onto v3.69 one
+at a time, smallest first, each gated on the suites its surface touches, and fast-forwarded.
+
+**#315, round winner from `teams[].startingScore`.** `_round_winner` now baselines each team's
+score delta on the `startingScore` the parser records for that round, falling back to the previous
+round's scores only when it is missing. The two never disagreed across all 148 live rounds, and the
+new baseline additionally resolves a recording that opens mid-match, where a 0-0 baseline was
+wrong.
+
+**#308, per-kill weapon cause persisted.** `replay_engagements` gains `kill_cause` and
+`kill_cause_confirmed`. The cause comes from the Kill event's own decoded cause, independent of
+the round's loadout; where no cause decodes, the killer's primary weapon is stored with
+`kill_cause_confirmed` FALSE, and any weapon-kill count must filter on that flag. After the
+re-derive of all 42 stored matches, 722 of 811 engagement rows carry a cause and 367 of those are
+confirmed.
+
+**Noor, and the operator_weapons repair.** `load_encyclopedia_from_api.py` gains a pending-rows
+mechanism for operators and weapons ubisoft.com has published but r6data's catalog has not: Noor,
+the PMR90A2, XK23 and TACIT .45, plus seventeen operator-weapon pairs the catalog drops (Solid
+Snake had no weapons at all). Each override is skipped automatically once the catalog catches up.
+r6data's "Lusion" is corrected to Luison on the way in. The three SQL eval cases that counted
+defenders, seasons and assault-rifle operators are re-pinned to 41, 44 and 38, which is what
+brings the suite back to 52/52.
+
+**#325 player-review fixes, five of them.** The narration prompt forbids renaming a metric into a
+neighbor (a duel win rate is not a round win rate; shooting first is not an opening kill), and the
+`first_shooter_win_rate` scope note says the same in the rows' own terms. The
+`replay_match_player_summary` view exposes `rounds_with_shot_data`, so a match whose accuracy
+covers three rounds while its kills cover nine no longer reads as "108 shots, 1 hit, 2 kills".
+The operator table's play-count columns are labeled ROUNDS ON THIS OP and MATCHES WITH THIS OP,
+since both are scoped to the operator and unscoped labels read as impossible. The player-review
+skill cross-checks its findings against an independent source. Two vitest cases that pinned the
+old labels were updated during the merge, and `docs/schema.md` gained the view column.
+
+**The local database is ahead of the parser's master.** All 30 ray-bearing matches now carry a
+`0.3.1` stamp: they were re-ingested against r6-rec-parser's `research/phase-5-ownership-link`
+branch, which Siege Coach's editable install follows, after the v3.69 entry was written. That
+branch attributes shooters from the file's weapon-to-pawn ownership link before falling back to
+geometry, which is why the re-derive now writes 3060 bursts across 566 player-rounds where v3.69
+recorded 2814 across 551. The parser's own master is still 0.3.0. #334 (signed drift mean) remains
+the open P1 on the recoil signal.
+
 ## v3.69 — Recoil Control From the Aim Ray
 
 **SQL eval 49/52. Live smoke 45/46. Router eval 70/70 (+5). Narration eval 10/10 (+1). pytest
