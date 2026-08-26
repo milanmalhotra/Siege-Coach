@@ -281,7 +281,7 @@ describe('live:operator_stats', () => {
     const table = cards.find((c) => c.kind === 'table')
     expect(table.columns).toEqual([
       'OPERATOR', 'SIDE', 'KD', 'ROUND WIN RATE', 'MATCH WIN RATE',
-      'HEADSHOT PERCENT', 'ROUNDS PLAYED', 'MATCHES PLAYED',
+      'HEADSHOT PERCENT', 'ROUNDS ON THIS OP', 'MATCHES WITH THIS OP',
     ])
     expect(table.rows[0]).toEqual(['Osa', 'Attacker', '1.06', '50%', '44.1%', '29.4%', '31', '24'])
   })
@@ -290,8 +290,8 @@ describe('live:operator_stats', () => {
     const table = cards.find((c) => c.kind === 'table')
     expect(table.columns).toContain('ROUND WIN RATE')
     expect(table.columns).toContain('MATCH WIN RATE')
-    expect(table.columns).toContain('ROUNDS PLAYED')
-    expect(table.columns).toContain('MATCHES PLAYED')
+    expect(table.columns).toContain('ROUNDS ON THIS OP')
+    expect(table.columns).toContain('MATCHES WITH THIS OP')
     expect(table.columns).not.toContain('WIN RATE')
   })
   it('ambiguous question → one bars card per metric, each naming its denominator', () => {
