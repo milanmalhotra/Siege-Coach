@@ -450,6 +450,7 @@ erDiagram
         bigint shots_hit
         numeric shot_accuracy_pct
         text match_type
+        bigint rounds_with_shot_data "rounds carrying shot data; accuracy covers only these"
     }
 ```
 
