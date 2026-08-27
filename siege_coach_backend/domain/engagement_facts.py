@@ -1,0 +1,135 @@
+"""
+Deterministic facts about one two-player engagement, from the resampled frames and the
+attributed shots the replay viewer draws. Pure functions: no DB, API, or LLM. "In view" is a
+facing cone and a range, not line of sight; walls are not in the data.
+"""
+
+import math
+from typing import Dict, List, Optional
+
+SIGHT_HALF_ANGLE_DEG = 45.0   # matches the viewer's facing cone
+SIGHT_RANGE_M = 30.0
+FIGHT_WINDOW_S = 10.0         # a fight can start this long before the kill, not earlier
+CLIP_LEAD_S = 3.0
+CLIP_TAIL_S = 1.0
+MOVING_THRESHOLD_M = 0.5
+SLOW_REACTION_S = 0.5
+
+
+def _angle_diff_deg(a: float, b: float) -> float:
+    return abs((a - b + 180.0) % 360.0 - 180.0)
+
+
+def _ground_distance(p: dict, q: dict) -> float:
+    return math.hypot(q["x"] - p["x"], q["y"] - p["y"])
+
+
+def in_view(viewer: dict, other: dict) -> bool:
+    """True when other is inside viewer's facing cone and within SIGHT_RANGE_M."""
+    if viewer.get("yaw") is None:
+        return False
+    dist = _ground_distance(viewer, other)
+    if dist > SIGHT_RANGE_M or dist == 0:
+        return False
+    bearing = math.degrees(math.atan2(other["y"] - viewer["y"], other["x"] - viewer["x"]))
+    return _angle_diff_deg(bearing, float(viewer["yaw"])) <= SIGHT_HALF_ANGLE_DEG
+
+
+def frame_at(frames: List[dict], t: float) -> Optional[dict]:
+    """The latest frame whose t is not after t; None before the first frame or with no frames."""
+    best = None
+    for f in frames:
+        if f["t"] <= t + 1e-9:
+            best = f
+        else:
+            break
+    return best
+
+
+def _first_sight_t(viewer_frames, other_frames, start, end) -> Optional[float]:
+    for f in viewer_frames:
+        if f["t"] < start or f["t"] > end:
+            continue
+        o = frame_at(other_frames, f["t"])
+        if o is not None and in_view(f, o):
+            return round(f["t"], 3)
+    return None
+
+
+def _first_shot_t(shots, start, end) -> Optional[float]:
+    ts = [s["t"] for s in shots if start <= s["t"] <= end]
+    return round(min(ts), 3) if ts else None
+
+
+def _first_of(a_name, b_name, a_t, b_t) -> dict:
+    if a_t is None and b_t is None:
+        return {"player": None, "t": None, "lead_s": None}
+    if b_t is None or (a_t is not None and a_t <= b_t):
+        return {"player": a_name, "t": a_t, "lead_s": None if b_t is None else round(b_t - a_t, 3)}
+    return {"player": b_name, "t": b_t, "lead_s": None if a_t is None else round(a_t - b_t, 3)}
+
+
+def _hits(shots, start, end) -> Optional[int]:
+    flagged = [s for s in shots if start <= s["t"] <= end and isinstance(s.get("hit"), bool)]
+    return sum(1 for s in flagged if s["hit"]) if flagged else None
+
+
+def _closest_miss(shots, other_name, start, end) -> Optional[float]:
+    misses = [
+        s["target"]["miss_deg"] for s in shots
+        if start <= s["t"] <= end and s.get("hit") is not True and s.get("target")
+        and str(s["target"].get("player", "")).lower() == other_name.lower()
+        and s["target"].get("miss_deg") is not None
+    ]
+    return round(min(misses), 2) if misses else None
+
+
+def engagement_facts(a: dict, b: dict, kill_t: float, duration_s: float) -> Dict:
+    """Facts for the engagement in which a killed b at elapsed kill_t. a and b carry
+    "username", "frames" (5 Hz, ascending) and "shots" (elapsed, ascending)."""
+    start = max(0.0, kill_t - FIGHT_WINDOW_S)
+    end = kill_t
+    a_frames, b_frames = a.get("frames") or [], b.get("frames") or []
+    a_shots, b_shots = a.get("shots") or [], b.get("shots") or []
+
+    a_sight = _first_sight_t(a_frames, b_frames, start, end)
+    b_sight = _first_sight_t(b_frames, a_frames, start, end)
+    first_sight = _first_of(a["username"], b["username"], a_sight, b_sight)
+
+    a_shot = _first_shot_t(a_shots, start, end)
+    b_shot = _first_shot_t(b_shots, start, end)
+    first_shot = _first_of(a["username"], b["username"], a_shot, b_shot)
+
+    reaction = None
+    if first_sight["player"] is not None:
+        own_shot = a_shot if first_sight["player"] == a["username"] else b_shot
+        if own_shot is not None:
+            reaction = round(own_shot - first_sight["t"], 3)
+
+    a_at_kill, b_at_kill = frame_at(a_frames, kill_t), frame_at(b_frames, kill_t)
+    distance = (round(_ground_distance(a_at_kill, b_at_kill), 3)
+                if a_at_kill and b_at_kill else None)
+
+    b_before = frame_at(b_frames, kill_t - 1.0)
+    moving = (_ground_distance(b_before, b_at_kill) > MOVING_THRESHOLD_M
+              if b_before and b_at_kill else None)
+
+    candidates = [t for t in (first_sight["t"], first_shot["t"], kill_t) if t is not None]
+    clip = {"start_t": round(max(0.0, min(candidates) - CLIP_LEAD_S), 3),
+            "end_t": round(min(duration_s, kill_t + CLIP_TAIL_S), 3)}
+
+    return {
+        "clip": clip,
+        "first_sight": first_sight,
+        "first_shot": first_shot,
+        "reaction_s": reaction,
+        "shots": {"a": sum(1 for s in a_shots if start <= s["t"] <= end),
+                  "b": sum(1 for s in b_shots if start <= s["t"] <= end)},
+        "hits": {"a": _hits(a_shots, start, end), "b": _hits(b_shots, start, end)},
+        "closest_miss_deg": {"a": _closest_miss(a_shots, b["username"], start, end),
+                             "b": _closest_miss(b_shots, a["username"], start, end)},
+        "distance_m": distance,
+        "victim_moving": moving,
+        "coverage": {"a_rays": bool(a_shots), "b_rays": bool(b_shots),
+                     "a_trace": bool(a_frames), "b_trace": bool(b_frames)},
+    }

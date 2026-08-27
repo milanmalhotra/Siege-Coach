@@ -155,6 +155,7 @@ into `{"error": ...}` or empty rows (see ADR-0005).
 | `domain/position_resampling.py` | Fixed-rate resampling of the sparse position/yaw traces r6-rec-parser stores per player per round onto one shared timeline, converting its countdown-clock convention to elapsed-ascending — pure functions, no DB/API/LLM, unit-testable in isolation | `resample_position_trace()`, `resample_yaw()` | `data/replay_positions.py` |
 | `domain/date_phrases.py` | Deterministic resolution of a raw date/time phrase ("yesterday", "last Tuesday") into a [start, end) datetime range, given an injected reference clock — pure functions, no DB/API/LLM, unit-testable in isolation | `resolve_date_phrase()` | `agents/match_detail.py` |
 | `domain/recoil.py` | Burst segmentation (`BURST_GAP_SECS`) and per-burst angular metrics over r6-rec-parser's `shotRays`, pure functions, no DB/API/LLM | `segment_bursts()`, `burst_metrics()`, `unwrap_deg()` | `data/replay_ingest.py` |
+| `domain/engagement_facts.py` | Deterministic facts for one two-player engagement (first sight in a facing cone, first shot, reaction, shots, distance, clip window) from resampled frames and attributed shots; pure functions | `engagement_facts()`, `in_view()`, `frame_at()` | `data/replay_positions.py` |
 | `config/logging_config.py` | One-time stderr logging setup honoring `LOG_LEVEL` | `configure_logging()` | `cli.py`, `server.py` |
 
 ## 3. Frontend key modules (`siege_coach_frontend/src/`)
