@@ -419,6 +419,7 @@ erDiagram
         numeric peak_vertical_deg
         numeric spread_deg
         int kills_in_burst
+        jsonb path "[[dyaw, dpitch], ...] degrees from the first bullet; NULL before v3.72"
     }
 
     replay_player_ranks {

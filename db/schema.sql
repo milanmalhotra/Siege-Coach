@@ -585,6 +585,10 @@ CREATE TABLE IF NOT EXISTS replay_shot_bursts (
 CREATE INDEX IF NOT EXISTS idx_rsb_match_id ON replay_shot_bursts(match_id);
 CREATE INDEX IF NOT EXISTS idx_rsb_username_match ON replay_shot_bursts(LOWER(username), match_id);
 
+-- Per-bullet aim path as [[dyaw, dpitch], ...] degrees from the burst's first bullet; a third
+-- element per entry is reserved for a hit flag once the parser links rays to hits.
+ALTER TABLE replay_shot_bursts ADD COLUMN IF NOT EXISTS path JSONB;
+
 -- Per-round recoil aggregates. NULL means no shotRays for this player-round (a match parsed
 -- before the parser emitted them, or a player with no position trace to attribute against),
 -- distinct from 0. ray_coverage_pct is per round, not per player: attributed rays over all rays.

@@ -836,13 +836,13 @@ def _insert_derived_rows_local(cur, match_id: str, match_json: dict) -> int:
                 INSERT INTO replay_shot_bursts
                     (match_id, round_number, username, side, operator, weapon, started_at_secs,
                      shots, duration_secs, first_pitch_deg, vertical_drift_deg,
-                     horizontal_drift_deg, peak_vertical_deg, spread_deg, kills_in_burst)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                     horizontal_drift_deg, peak_vertical_deg, spread_deg, kills_in_burst, path)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (match_id, round_number, b["username"], b["side"], b["operator"], b["weapon"],
                  b["started_at_secs"], b["shots"], b["duration_secs"], b["first_pitch_deg"],
                  b["vertical_drift_deg"], b["horizontal_drift_deg"], b["peak_vertical_deg"],
-                 b["spread_deg"], b["kills_in_burst"]),
+                 b["spread_deg"], b["kills_in_burst"], psycopg2.extras.Json(b["path"])),
             )
         prev_scores = tuple(t.get("score") for t in (round_data.get("teams") or []))
     return inserted

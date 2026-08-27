@@ -3732,9 +3732,10 @@ def test_insert_derived_rows_local_writes_bursts_and_round_aggregates(db_conn):
         replay_ingest._insert_derived_rows_local(
             cur, match_id, {"rounds": [_round_with_rays(rays)]})
 
-        cur.execute("SELECT shots, vertical_drift_deg FROM replay_shot_bursts "
+        cur.execute("SELECT shots, vertical_drift_deg, path FROM replay_shot_bursts "
                     "WHERE match_id = %s ORDER BY started_at_secs DESC", (match_id,))
-        assert [(r[0], float(r[1])) for r in cur.fetchall()] == [(2, 2.0), (1, 0.0)]
+        assert [(r[0], float(r[1]), r[2]) for r in cur.fetchall()] == [
+            (2, 2.0, [[0.0, 0.0], [0.0, 2.0]]), (1, 0.0, [[0.0, 0.0]])]
 
         cur.execute("SELECT bursts, avg_vertical_drift_deg, avg_abs_vertical_drift_deg, tap_ratio, "
                     "ray_coverage_pct FROM replay_operator_round_stats "
