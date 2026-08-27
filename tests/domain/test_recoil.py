@@ -99,3 +99,20 @@ def test_burst_metrics_single_bullet_tap():
     assert m["peak_vertical_deg"] == 0.0
     assert m["spread_deg"] == 0.0
     assert m["first_pitch_deg"] == -12.0
+
+
+def test_burst_metrics_path_is_per_bullet_offset_from_first():
+    rays = [ray(150.0, pitch=0.0, yaw=10.0), ray(149.9, pitch=1.5, yaw=10.4),
+            ray(149.8, pitch=3.25, yaw=9.9)]
+    m = burst_metrics(rays)
+    assert m["path"] == [[0.0, 0.0], [0.4, 1.5], [-0.1, 3.25]]
+    assert len(m["path"]) == m["shots"]
+
+
+def test_burst_metrics_path_unwraps_yaw_across_360():
+    rays = [ray(150.0, yaw=359.5), ray(149.9, yaw=0.5)]
+    assert burst_metrics(rays)["path"] == [[0.0, 0.0], [1.0, 0.0]]
+
+
+def test_burst_metrics_tap_path_is_single_origin():
+    assert burst_metrics([ray(150.0, pitch=-4.0, yaw=45.0)])["path"] == [[0.0, 0.0]]

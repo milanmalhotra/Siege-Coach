@@ -41,10 +41,17 @@ def _angle_between_deg(a: List[float], b: List[float]) -> float:
 
 
 def burst_metrics(burst: List[dict]) -> dict:
-    """Angular metrics for one burst (earliest ray first), in degrees. Degrees are
-    range-independent; a consumer can multiply by rangeM to get meters at the wall."""
+    """Angular metrics for one burst (earliest ray first), in degrees, plus the per-bullet
+    path as [dyaw, dpitch] offsets from the first bullet. Degrees are range-independent; a
+    consumer can multiply by rangeM to get meters at the wall."""
     first, last = burst[0], burst[-1]
     first_pitch = float(first["pitchDeg"])
+    first_yaw = float(first["yawDeg"])
+    path = [
+        [round(unwrap_deg(float(r["yawDeg"]) - first_yaw), 2),
+         round(float(r["pitchDeg"]) - first_pitch, 2)]
+        for r in burst
+    ]
     excursions = [float(r["pitchDeg"]) - first_pitch for r in burst]
     peak = max(excursions, key=abs)
 
@@ -67,4 +74,5 @@ def burst_metrics(burst: List[dict]) -> dict:
             unwrap_deg(float(last["yawDeg"]) - float(first["yawDeg"])), 2),
         "peak_vertical_deg": round(peak, 2),
         "spread_deg": round(spread, 2),
+        "path": path,
     }
