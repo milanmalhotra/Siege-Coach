@@ -3814,6 +3814,20 @@ def _seed_recoil_rounds(cur, match_id, played_at, drifts_by_side, username="Reco
             n += 1
 
 
+def _seed_bursts(cur, match_id, username, weapon, count, shots=4, kills=0, marker=0.0,
+                 round_number=0):
+    """count bursts of `shots` bullets on one weapon in one round. marker is the pitch of the
+    second path point, so a test can tell which seeded batch a returned path came from."""
+    for i in range(count):
+        path = [[0.0, 0.0]] + [[0.0, marker]] * (shots - 1)
+        cur.execute(
+            "INSERT INTO replay_shot_bursts (match_id, round_number, username, side, weapon, "
+            "started_at_secs, shots, vertical_drift_deg, spread_deg, kills_in_burst, path) "
+            "VALUES (%s, %s, %s, 'Attacker', %s, %s, %s, %s, 1.0, %s, %s)",
+            (match_id, round_number, username, weapon, 170.0 - i, shots, -marker, kills,
+             psycopg2.extras.Json(path)))
+
+
 @pytest.fixture
 def recoil_rows(db_conn):
     cur = db_conn.cursor()
@@ -3843,6 +3857,14 @@ def recoil_rows(db_conn):
             flip = (0.0, 6.0) if i < 2 else (0.0, 3.0)
             _seed_recoil_rounds(cur, mid, played_at, {"Attacker": [flip] * 4},
                                  username="SignFlipper")
+            # RecoilTester sprays: 11 PDW9 bursts per match (44, above the 40 cap, so the four
+            # oldest drop), 1 AK-12 burst per match (4, below the 5-burst floor), and 2-shot
+            # PDW9 bursts that never qualify. Match i's bursts carry marker i + 1. The last
+            # match's PDW9 bursts have a kill each.
+            _seed_bursts(cur, mid, "RecoilTester", "PDW9", 11, marker=float(i + 1),
+                         kills=1 if i == 3 else 0)
+            _seed_bursts(cur, mid, "RecoilTester", "AK-12", 1, marker=float(i + 1))
+            _seed_bursts(cur, mid, "RecoilTester", "PDW9", 3, shots=2, marker=99.0)
         db_conn.commit()
         yield
     finally:
@@ -3888,6 +3910,42 @@ def test_get_coaching_signals_recoil_control_survives_in_round_sign_cancellation
     assert att["avg_abs_vertical_drift_deg"] == pytest.approx(4.5)
     assert att["trend"] == "improving"
     assert rc["recent_vs_baseline"]["vertical_drift_delta_deg"] == pytest.approx(-2.0, abs=0.01)
+
+
+def test_recoil_spray_ranks_weapons_and_applies_floor_and_cap(recoil_rows):
+    spray = replay_ingest.get_coaching_signals("RecoilTester")["recoil_control"]["spray"]
+    assert spray["min_shots"] == 3
+    assert [w["weapon"] for w in spray["weapons"]] == ["PDW9"]   # AK-12 has 4, under the floor
+    pdw = spray["weapons"][0]
+    assert pdw["bursts"] == 44 and pdw["shown"] == 40
+    assert len(pdw["paths"]) == 40 and len(pdw["kills"]) == 40
+    # Chronological: the four oldest (match 1) dropped, so 7 remain from match 1, then 11 each.
+    markers = [p[1][1] for p in pdw["paths"]]
+    assert markers == [1.0] * 7 + [2.0] * 11 + [3.0] * 11 + [4.0] * 11
+    assert pdw["kills"] == [0] * 29 + [1] * 11
+    assert pdw["kill_bursts"] == 11
+    # Averages over the shown 40 only: |drift| is the marker, spread is 1.0 for every burst.
+    assert pdw["avg_abs_vertical_drift_deg"] == pytest.approx(
+        (7 * 1 + 11 * 2 + 11 * 3 + 11 * 4) / 40, abs=0.01)
+    assert pdw["avg_spread_deg"] == pytest.approx(1.0)
+
+
+def test_recoil_spray_is_none_below_the_floor(recoil_rows):
+    assert replay_ingest.get_coaching_signals("SlowMover")["recoil_control"]["spray"] is None
+
+
+def test_recoil_spray_excludes_custom_matches(recoil_rows, db_conn):
+    cur = db_conn.cursor()
+    cur.execute("INSERT INTO replay_matches (match_id, source, played_at, match_type) VALUES "
+                "('test-recoil-custom', 'rec-parser', %s, 'CustomGameOnline')",
+                (datetime(2026, 8, 9, tzinfo=timezone.utc),))
+    _seed_bursts(cur, "test-recoil-custom", "SlowMover", "MP5", 6, marker=5.0)
+    db_conn.commit()
+    try:
+        assert replay_ingest.get_coaching_signals("SlowMover")["recoil_control"]["spray"] is None
+    finally:
+        cur.execute("DELETE FROM replay_matches WHERE match_id = 'test-recoil-custom'")
+        db_conn.commit()
 
 
 def test_get_coaching_signals_recoil_control_trend_on_drift_magnitude(recoil_rows):

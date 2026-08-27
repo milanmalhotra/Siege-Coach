@@ -45,6 +45,11 @@ TREND_STABLE_THRESHOLD_PCT = 3.0
 RECOIL_TREND_STABLE_DEG = 0.5
 RECOIL_RECENT_MATCHES = 3
 
+SPRAY_MIN_SHOTS = 3        # a 2-bullet burst is a line, not a spray
+SPRAY_MIN_BURSTS = 5
+SPRAY_MAX_WEAPONS = 3
+SPRAY_MAX_PATHS = 40
+
 # Issue #68: positioning-approach signal. A movement-intensity score (position displacement in
 # meters + cumulative absolute yaw rotation in degrees, summed) inside the window before an
 # engagement's first shot. Below POSITIONING_HOLD_MAX_SCORE = holding a static angle; at or
@@ -1276,6 +1281,49 @@ def _accuracy_trend(values: List[float],
     return "improving" if diff > 0 else "declining"
 
 
+def _recoil_spray(cur, username: str) -> Optional[dict]:
+    """Per-weapon burst paths for the spray overlay: the top SPRAY_MAX_WEAPONS weapons by
+    qualifying burst count, each with its most recent SPRAY_MAX_PATHS paths in chronological
+    order. None when no weapon has SPRAY_MIN_BURSTS qualifying bursts."""
+    cur.execute(
+        """
+        SELECT rsb.weapon, rsb.vertical_drift_deg, rsb.spread_deg, rsb.kills_in_burst, rsb.path
+        FROM replay_shot_bursts rsb
+        JOIN replay_matches rm ON rm.match_id = rsb.match_id
+        WHERE LOWER(rsb.username) = LOWER(%s) AND rsb.shots >= %s
+          AND rsb.path IS NOT NULL AND rsb.weapon IS NOT NULL
+        """ + _exclude_custom_sql("rm.match_type") + """
+        ORDER BY rm.played_at NULLS LAST, rsb.match_id, rsb.round_number,
+                 rsb.started_at_secs DESC
+        """,
+        (username, SPRAY_MIN_SHOTS),
+    )
+    by_weapon: Dict[str, List[tuple]] = {}
+    for weapon, drift, spread, kills, path in cur.fetchall():
+        by_weapon.setdefault(weapon, []).append((float(drift), float(spread), int(kills), path))
+
+    ranked = sorted(by_weapon.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+    weapons = []
+    for weapon, bursts in ranked[:SPRAY_MAX_WEAPONS]:
+        if len(bursts) < SPRAY_MIN_BURSTS:
+            continue
+        shown = bursts[-SPRAY_MAX_PATHS:]
+        kills = [1 if b[2] > 0 else 0 for b in shown]
+        weapons.append({
+            "weapon": weapon,
+            "bursts": len(bursts),
+            "shown": len(shown),
+            "avg_abs_vertical_drift_deg": round(sum(abs(b[0]) for b in shown) / len(shown), 2),
+            "avg_spread_deg": round(sum(b[1] for b in shown) / len(shown), 2),
+            "kill_bursts": sum(kills),
+            "paths": [b[3] for b in shown],
+            "kills": kills,
+        })
+    if not weapons:
+        return None
+    return {"min_shots": SPRAY_MIN_SHOTS, "weapons": weapons}
+
+
 def _recoil_control_signal(cur, username: str) -> Optional[dict]:
     """The recoil_control block of get_coaching_signals(). Reads the per-round aggregates
     derive_local_bursts() stored; None below MIN_COACHING_ROUNDS rounds with burst data.
@@ -1352,6 +1400,7 @@ def _recoil_control_signal(cur, username: str) -> Optional[dict]:
             "ray_coverage_pct": avg(f(r[7]) for r in rows),
             "by_side": side_blocks,
             "recent_vs_baseline": recent_vs_baseline,
+            "spray": _recoil_spray(cur, username),
         }
     except Exception:
         logger.exception("recoil_control failed for username=%s", username)
@@ -1508,14 +1557,23 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                                              "trend": "improving"|"declining"|"stable"|None},
                                      ...},
                          "recent_vs_baseline": {"vertical_drift_delta_deg": float,
-                                                 "matches_recent": int} | None}
+                                                 "matches_recent": int} | None,
+                         "spray": {"min_shots": 3,
+                                   "weapons": [{"weapon": str, "bursts": int, "shown": int,
+                                                "avg_abs_vertical_drift_deg": float,
+                                                "avg_spread_deg": float, "kill_bursts": int,
+                                                "paths": [[[dyaw, dpitch], ...], ...],
+                                                "kills": [0|1, ...]}, ...]} | None}
                         | None when fewer than MIN_COACHING_ROUNDS rounds carry burst data.
                         rounds counts every row with burst data; by_side counts only rows whose
                         side is known, so the two need not reconcile. avg_vertical_drift_deg is
                         signed (which way the muzzle tends to go); avg_abs_vertical_drift_deg is
                         the size of the drift, and trend and vertical_drift_delta_deg run on it:
                         improving means the aim ends a burst closer to where it started, whichever
-                        direction it wandered, and a negative delta means less drift recently.}
+                        direction it wandered, and a negative delta means less drift recently.
+                        spray carries the top three weapons by qualifying burst count (3+
+                        bullets, at least 5 bursts), each with its most recent 40 paths in
+                        chronological order; None when no weapon qualifies.}
     """
     try:
         conn = get_conn()
