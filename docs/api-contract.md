@@ -507,7 +507,9 @@ to everyone else in the lobby.
 
 `rounds[].engagements` carries the same list as the replay endpoint for that round, built by the
 same `replay_positions` helpers off the same stored JSON, so the card and the clip agree. It is
-`[]` for a round with no stored raw data or no captured positions.
+`[]` for a round with no stored raw data, no captured positions, or a positions block that
+cannot be read -- that last case is contained per round, so a malformed round costs only its own
+engagements, never the scoreboard or the match card.
 
 The flat `engagements` and `play_by_play` fields were removed in v3.53 (issue #60) rather than
 kept alongside the per-round shape -- single consumer, no external API contract to preserve.

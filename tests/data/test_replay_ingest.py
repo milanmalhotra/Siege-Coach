@@ -8,6 +8,7 @@ import psycopg2.extras
 import pytest
 
 import siege_coach_backend.data.replay_ingest as replay_ingest
+from siege_coach_backend.data import replay_positions
 
 # --- derive_local_round_stats (issue #66: r6-rec-parser ingestion) ---------------------------
 
@@ -2110,31 +2111,43 @@ def test_get_match_detail_rounds_carry_engagements(match_history_fixture):
     assert all("engagements" in r and isinstance(r["engagements"], list) for r in detail["rounds"])
 
 
-def test_get_match_detail_engagements_carry_the_clip_and_facts(match_history_fixture):
+def _seed_positions_round(conn, players, engagement=True):
+    """Gives test-mh-3 a raw_response whose round 0 carries the given positions players, plus
+    (by default) one stored engagement for that round. Returns nothing; the fixture's
+    replay_matches delete cascades the engagement away."""
     raw = {"rounds": [{
         "teams": [{"score": 1}, {"score": 0}],
         "players": [{"username": MATCH_HISTORY_USERNAME, "teamIndex": 0}],
-        "positions": {"players": [
-            {"username": MATCH_HISTORY_USERNAME,
-             "trace": [[2.0, 0.0, 0.0, 0.0], [0.0, 5.0, 0.0, 0.0]],
-             "yaw": [[2.0, 0.0]], "death": None},
-            {"username": "Mxagic",
-             "trace": [[2.0, 10.0, 10.0, 0.0], [1.0, 10.0, 10.0, 0.0]],
-             "yaw": [[2.0, 180.0]],
-             "death": {"timeSecs": 1.0, "x": 10.0, "y": 10.0, "z": 0.0}},
-        ]},
+        "positions": {"players": players},
     }]}
-    cur = match_history_fixture.cursor()
-    cur.execute("UPDATE replay_matches SET raw_response = %s WHERE match_id = 'test-mh-3'",
-                (psycopg2.extras.Json(raw),))
-    cur.execute(
-        """
-        INSERT INTO replay_engagements
-            (match_id, round_number, player_a, player_b, time_in_seconds, headshot)
-        VALUES ('test-mh-3', 0, %s, 'Mxagic', 1.0, TRUE)
-        """,
-        (MATCH_HISTORY_USERNAME,))
-    match_history_fixture.commit()
+    cur = conn.cursor()
+    cur.execute("UPDATE replay_matches SET raw_response = %s, source = 'rec-parser' "
+                "WHERE match_id = 'test-mh-3'", (psycopg2.extras.Json(raw),))
+    if engagement:
+        cur.execute(
+            """
+            INSERT INTO replay_engagements
+                (match_id, round_number, player_a, player_b, time_in_seconds, headshot)
+            VALUES ('test-mh-3', 0, %s, 'Mxagic', 1.0, TRUE)
+            """,
+            (MATCH_HISTORY_USERNAME,))
+    conn.commit()
+
+
+def _two_traced_players():
+    return [
+        {"username": MATCH_HISTORY_USERNAME,
+         "trace": [[2.0, 0.0, 0.0, 0.0], [0.0, 5.0, 0.0, 0.0]],
+         "yaw": [[2.0, 0.0]], "death": None},
+        {"username": "Mxagic",
+         "trace": [[2.0, 10.0, 10.0, 0.0], [1.0, 10.0, 10.0, 0.0]],
+         "yaw": [[2.0, 180.0]],
+         "death": {"timeSecs": 1.0, "x": 10.0, "y": 10.0, "z": 0.0}},
+    ]
+
+
+def test_get_match_detail_engagements_carry_the_clip_and_facts(match_history_fixture):
+    _seed_positions_round(match_history_fixture, _two_traced_players())
 
     detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME)
 
@@ -2146,6 +2159,36 @@ def test_get_match_detail_engagements_carry_the_clip_and_facts(match_history_fix
     assert e["kill_t"] == 1.0 and e["headshot"] is True
     assert set(e["clip"]) == {"start_t", "end_t"}
     assert e["facts"]["coverage"]["a_trace"] is True
+
+
+def test_get_match_detail_engagements_equal_the_replay_endpoints(match_history_fixture):
+    # ADR-0021's central claim: the card and the clip are built by the same two helpers off the
+    # same stored JSON, so their engagement lists are the same list.
+    _seed_positions_round(match_history_fixture, _two_traced_players())
+
+    detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME)
+    endpoint = replay_positions.get_match_replay("test-mh-3", 0)
+
+    assert endpoint["available"] is True
+    assert len(endpoint["engagements"]) == 1
+    assert detail["rounds"][0]["engagements"] == endpoint["engagements"]
+
+
+def test_get_match_detail_survives_a_round_whose_positions_cannot_be_read(match_history_fixture):
+    # A trace entry with no values raises out of round_players_for_facts. Before per-round
+    # containment that reached get_match_detail's outer except and nulled the whole match card,
+    # losing a scoreboard that has nothing to do with positions.
+    _seed_positions_round(match_history_fixture, [
+        {"username": MATCH_HISTORY_USERNAME, "trace": [[]], "yaw": [], "death": None},
+    ])
+
+    detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME)
+
+    assert detail is not None
+    assert detail["match_id"] == "test-mh-3"
+    assert detail["rounds"][0]["engagements"] == []
+    assert [p["username"] for p in detail["rounds"][0]["attack"]] == [MATCH_HISTORY_USERNAME]
+    assert detail["rounds"][0]["attack"][0]["kills"] == 1
 
 
 def test_get_match_history_derives_won_from_stored_raw_response(match_history_fixture):

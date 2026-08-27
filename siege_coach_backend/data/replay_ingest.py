@@ -2123,8 +2123,10 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
     kill_feed is parsed from raw_response at answer time (empty for matches ingested before
     that column existed, since raw_response is NULL for those). engagements is built by
     replay_positions from the same raw_response, so the card's list equals the replay
-    endpoint's (ADR-0021); it is [] whenever that round has no positions. Never raises: any DB
-    error or missing match folds into None, matching get_coaching_signals()'s existing contract.
+    endpoint's (ADR-0021); it is [] whenever that round has no positions or its positions
+    cannot be read, which never costs the round its scoreboard or the match its card.
+    Never raises: any DB error or missing match folds into None, matching
+    get_coaching_signals()'s existing contract.
     """
     # kept local: replay_ingest and replay_positions read the same raw_response, and neither
     # may import the other at module load.
@@ -2219,12 +2221,19 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
                 entry["round_won"] = round_results.get(round_number)
                 if 0 <= round_number < len(raw_rounds):
                     entry["kill_feed"] = _build_kill_feed(raw_rounds[round_number])
-                    players_out, dur, org, _ = replay_positions.round_players_for_facts(
-                        raw_rounds[round_number])
-                    entry["engagements"] = (
-                        replay_positions.round_engagements(cur, m_id, round_number, players_out,
-                                                           dur, org)
-                        if dur is not None else [])
+                    # contained per round: a positions block this round cannot be read from must
+                    # cost that round its engagements, not the whole match card.
+                    try:
+                        players_out, dur, org, _ = replay_positions.round_players_for_facts(
+                            raw_rounds[round_number])
+                        entry["engagements"] = (
+                            replay_positions.round_engagements(cur, m_id, round_number,
+                                                               players_out, dur, org)
+                            if dur is not None else [])
+                    except Exception:
+                        logger.exception(
+                            "engagements failed for match_id=%s round=%s", m_id, round_number)
+                        entry["engagements"] = []
 
             rounds = [by_round[n] for n in sorted(by_round)]
 
