@@ -2103,6 +2103,51 @@ def test_get_match_detail_rounds_carry_round_won(match_history_fixture):
     assert detail["rounds"][0]["round_won"] is True
 
 
+def test_get_match_detail_rounds_carry_engagements(match_history_fixture):
+    # The fixture's match has no raw_response, so the round has no positions to compute from --
+    # the key must still be there, so the card never has to guess whether it was omitted.
+    detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME)
+    assert all("engagements" in r and isinstance(r["engagements"], list) for r in detail["rounds"])
+
+
+def test_get_match_detail_engagements_carry_the_clip_and_facts(match_history_fixture):
+    raw = {"rounds": [{
+        "teams": [{"score": 1}, {"score": 0}],
+        "players": [{"username": MATCH_HISTORY_USERNAME, "teamIndex": 0}],
+        "positions": {"players": [
+            {"username": MATCH_HISTORY_USERNAME,
+             "trace": [[2.0, 0.0, 0.0, 0.0], [0.0, 5.0, 0.0, 0.0]],
+             "yaw": [[2.0, 0.0]], "death": None},
+            {"username": "Mxagic",
+             "trace": [[2.0, 10.0, 10.0, 0.0], [1.0, 10.0, 10.0, 0.0]],
+             "yaw": [[2.0, 180.0]],
+             "death": {"timeSecs": 1.0, "x": 10.0, "y": 10.0, "z": 0.0}},
+        ]},
+    }]}
+    cur = match_history_fixture.cursor()
+    cur.execute("UPDATE replay_matches SET raw_response = %s WHERE match_id = 'test-mh-3'",
+                (psycopg2.extras.Json(raw),))
+    cur.execute(
+        """
+        INSERT INTO replay_engagements
+            (match_id, round_number, player_a, player_b, time_in_seconds, headshot)
+        VALUES ('test-mh-3', 0, %s, 'Mxagic', 1.0, TRUE)
+        """,
+        (MATCH_HISTORY_USERNAME,))
+    match_history_fixture.commit()
+
+    detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME)
+
+    assert detail["match_id"] == "test-mh-3"
+    engagements = detail["rounds"][0]["engagements"]
+    assert len(engagements) == 1
+    e = engagements[0]
+    assert e["killer"] == MATCH_HISTORY_USERNAME and e["victim"] == "Mxagic"
+    assert e["kill_t"] == 1.0 and e["headshot"] is True
+    assert set(e["clip"]) == {"start_t", "end_t"}
+    assert e["facts"]["coverage"]["a_trace"] is True
+
+
 def test_get_match_history_derives_won_from_stored_raw_response(match_history_fixture):
     # Issue #140: each history row carries the player's own win/loss, derived from the stored
     # raw_response's last round exactly like get_match_detail does -- never from blue/orange

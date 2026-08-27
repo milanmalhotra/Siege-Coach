@@ -480,7 +480,8 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
           // false. Consumers must not present an unconfirmed cause as fact -- the chat UI dims
           // the icon and appends "(weapon not confirmed)" to its label. kill_cause is null only
           // when neither a named cause nor a loadout primary exists, and the flag is then false.
-        ]
+        ],
+        "engagements": [ /* the replay endpoint's shape for this round; [] when unavailable */ ]
       }
     ]
   },
@@ -504,9 +505,14 @@ to the first round when absent or unmatched) and tone-highlights `username`'s ow
 row (issue #217), instead of always opening on R1 and rendering the asked player identically
 to everyone else in the lobby.
 
+`rounds[].engagements` carries the same list as the replay endpoint for that round, built by the
+same `replay_positions` helpers off the same stored JSON, so the card and the clip agree. It is
+`[]` for a round with no stored raw data or no captured positions.
+
 The flat `engagements` and `play_by_play` fields were removed in v3.53 (issue #60) rather than
 kept alongside the per-round shape -- single consumer, no external API contract to preserve.
-`replay_engagements` the table still exists and still backs the coaching-signal path.
+`replay_engagements` the table still exists, still backs the coaching-signal path, and is what
+`rounds[].engagements` above is built from.
 
 ### The replay endpoint this answer's "View Match Replay" card opens: GET `/api/replay/{match_id}/{round_number}`
 
@@ -547,6 +553,28 @@ Response, one of two shapes, both `200` (never a non-2xx — the never-raise con
     }
   ],
   "unattributed_shots": 374,    // rays with no shooter this round; never placed on a player
+  "engagements": [              // this round's stored kills, kill_t ascending (v3.73); [] if none
+    {
+      "id": 8412,
+      "killer": "GreasyJam", "victim": "Mxagic",
+      "kill_t": 94.2,                   // elapsed seconds, the same basis as frames[].t
+      "first_shooter": "GreasyJam",     // from replay_engagements, not recomputed here
+      "outcome": "won", "headshot": true,
+      "kill_cause": "R4-C", "kill_cause_confirmed": true,
+      "clip": { "start_t": 88.9, "end_t": 95.2 },   // clamped to [0, duration_s]
+      "facts": {
+        "first_sight": { "player": "GreasyJam", "t": 91.9, "lead_s": 0.4 },
+        "first_shot":  { "player": "GreasyJam", "t": 92.4, "lead_s": 0.6 },
+        "reaction_s": 0.5,              // first sight to that player's own first shot; null if either is unknown
+        "shots": { "a": 6, "b": 2 },    // a is the killer, b the victim, over the 10 s before the kill
+        "hits": { "a": 3, "b": 1 },     // null until the parser links rays to hits
+        "closest_miss_deg": { "a": 1.2, "b": 4.8 },   // null when no miss was aimed at the other player
+        "distance_m": 11.3,             // ground distance at the kill; null without both traces
+        "victim_moving": true,          // moved more than 0.5 m in the second before dying; null without frames
+        "coverage": { "a_rays": true, "b_rays": true, "a_trace": true, "b_trace": true }
+      }
+    }
+  ]
 }
 // available: false — no stored data, wrong source, out-of-range round, or no captured positions
 { "available": false, "reason": "no positions captured for this round" }
@@ -566,6 +594,16 @@ dropped, never guessed onto a player.
 (it passes through players); `hit` is `true`/`false` only when the parser emitted `hitIndex`,
 `null` before that; `target` is the parser's nearest-player judgment `{player, miss_deg,
 distance_m}` when present.
+
+`engagements` joins the stored `replay_engagements` rows for this round to the frames and shots
+above. The row supplies the identities and the outcome (`first_shooter`, `outcome`, `headshot`,
+`kill_cause`); `clip` and `facts` are computed at request time by the pure functions in
+`domain/engagement_facts.py`, never stored (ADR-0021). `kill_t` converts the row's countdown
+`time_in_seconds` to elapsed via the same `origin` basis as `frames`. "In view" behind
+`first_sight` is a 45-degree facing cone within 30 m, not line of sight -- walls are not in the
+data. A row whose player is missing from `players` still appears, with empty frames and shots
+and the `coverage` flags saying so. Any failure computing the list degrades it to `[]`; the
+frames are never disturbed.
 
 `teams` comes from `raw_response.rounds[i].teams`, always 2 entries named literally `"YOUR
 TEAM"`/`"ENEMY TEAM"` (the replay header's own labels, from the recording player's perspective,

@@ -31,3 +31,4 @@ as the change they describe.
 | [0018](0018-hosted-proxy-with-invite-codes.md) | One hosted proxy holds the vendor keys, gated by invite codes |
 | [0019](0019-tauri-desktop-packaging.md) | Desktop packaging — Tauri shell, PyInstaller sidecar, embedded Postgres |
 | [0020](0020-first-run-seed-with-example-data.md) | First-run seed ships real GreasyJam data as the Example Data identity |
+| [0021](0021-replay-endpoint-carries-shots-and-engagement-facts.md) | The replay endpoint carries per-bullet shots and computed engagement facts |

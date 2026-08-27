@@ -71,7 +71,11 @@ Key properties visible at this level:
 - **`GET /api/replay/{match_id}/{round_number}` sits outside this diagram's `DISP` path
   entirely.** It's a direct UI-triggered fetch by `match_id`/`round_number` from the match
   replay viewer's "View Match Replay" button, not a natural-language question, so it never
-  touches `dispatch.answer()`'s classify → agent → narrate pipeline (ADR-0015).
+  touches `dispatch.answer()`'s classify → agent → narrate pipeline (ADR-0015). Alongside the
+  position frames it now carries per-bullet shot rays and the round's engagements, each with
+  deterministic facts (who saw whom first, who fired first, reaction time, shots, distance)
+  from `domain/engagement_facts.py`. Those facts are computed at request time from the stored
+  parser JSON, never at ingest, so changing the viewer or the facts never needs a re-derive.
 
 ### 1a. The desktop distribution
 

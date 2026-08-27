@@ -430,3 +430,49 @@ def test_get_match_replay_skips_ray_with_malformed_origin_without_blanking_round
     assert [s["t"] for s in me["shots"]] == [1.0]
     assert len(me["frames"]) > 0
     assert out["unattributed_shots"] == 0
+
+
+def _insert_engagement(conn, round_number, killer, victim, kill_time_secs, **cols):
+    cur = conn.cursor()
+    fields = {"first_shooter": killer, "winner": killer, "outcome": "won", "headshot": False,
+              "is_trade": False, "kill_sequence": 1, "kill_cause": "R4-C",
+              "kill_cause_confirmed": True, **cols}
+    cur.execute(
+        "INSERT INTO replay_engagements (match_id, round_number, player_a, player_b, time_in_seconds, "
+        + ", ".join(fields) + ") VALUES (%s, %s, %s, %s, %s, " + ", ".join(["%s"] * len(fields)) + ") RETURNING id",
+        (TEST_MATCH_ID, round_number, killer, victim, kill_time_secs, *fields.values()))
+    eid = cur.fetchone()[0]
+    conn.commit()
+    return eid
+
+
+def test_get_match_replay_lists_engagements_with_facts_in_kill_order(db_conn):
+    round_data = _round_with_positions()
+    round_data["shotRays"] = [_ray(1.6, "GreasyJam", yaw=45.0), _ray(1.4, "Mxagic", yaw=225.0)]
+    _insert_match(db_conn, {"rounds": [round_data]})
+    late = _insert_engagement(db_conn, 0, "GreasyJam", "Mxagic", 1.0, headshot=True)
+    early = _insert_engagement(db_conn, 0, "Mxagic", "GreasyJam", 1.5)
+    out = replay_positions.get_match_replay(TEST_MATCH_ID, 0)
+    assert [e["id"] for e in out["engagements"]] == [early, late]
+    e = out["engagements"][1]
+    assert e["killer"] == "GreasyJam" and e["victim"] == "Mxagic"
+    assert e["kill_t"] == 1.0 and e["headshot"] is True and e["kill_cause"] == "R4-C"
+    assert e["facts"]["shots"] == {"a": 1, "b": 1}
+    assert e["facts"]["first_shot"]["player"] == "GreasyJam"     # fired at elapsed 0.4, before 0.6
+    assert e["clip"]["end_t"] == 1.0 + 1.0 or e["clip"]["end_t"] == out["duration_s"]
+    assert e["facts"]["coverage"]["a_trace"] and e["facts"]["coverage"]["b_trace"]
+
+
+def test_get_match_replay_engagements_empty_when_none_stored(db_conn):
+    _insert_match(db_conn, {"rounds": [_round_with_positions()]})
+    assert replay_positions.get_match_replay(TEST_MATCH_ID, 0)["engagements"] == []
+
+
+def test_get_match_replay_engagement_failure_leaves_frames_intact(db_conn, monkeypatch):
+    _insert_match(db_conn, {"rounds": [_round_with_positions()]})
+    _insert_engagement(db_conn, 0, "GreasyJam", "Mxagic", 1.0)
+    monkeypatch.setattr(replay_positions, "engagement_facts",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    out = replay_positions.get_match_replay(TEST_MATCH_ID, 0)
+    assert out["available"] is True and len(out["players"]) == 2
+    assert out["engagements"] == []
