@@ -621,6 +621,27 @@ ranked on accuracy against the player's baseline rather than treated as losses.
 is the size of the drift, and `trend` runs on it, since a round mixing rising and falling bursts
 cancels toward 0 in the signed mean (issue #334).
 
+`recoil_control` answers also carry a top-level `spray` key beside `rows` (v3.72), the data for
+the per-weapon spray cards; it is `null` when no weapon has at least 5 bursts of 3+ bullets:
+
+```jsonc
+"spray": {
+  "min_shots": 3,
+  "weapons": [
+    { "weapon": "PDW9", "bursts": 46, "shown": 40,
+      "avg_abs_vertical_drift_deg": 2.75, "avg_spread_deg": 2.36, "kill_bursts": 6,
+      "paths": [ [[0, 0], [0.3, 1.1], [0.5, 2.4]], /* ...up to 40, oldest first */ ],
+      "kills": [0, 1, 0 /* parallel to paths */] }
+    /* ...up to 3 weapons, most bursts first */
+  ]
+}
+```
+
+A path entry is `[dyaw, dpitch]` in degrees from the burst's first bullet, pitch positive up. A
+third element (`1` hit, `0` miss) is reserved for when the parser links rays to hits; readers must
+accept both lengths. `weapon` is the loadout primary, not confirmed per bullet. Narration never
+sees `spray`.
+
 Win rates are 0-100 scale, not 0-1 fractions. `trend` is `"improving"` | `"declining"` |
 `"stable"` | `null` (too few rounds on that side to say).
 

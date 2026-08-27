@@ -86,7 +86,8 @@ _RECOIL_NOTE = (
     "ray_coverage_pct is the share of shots that could be attributed to a shooter; when it "
     "is under 80, say the numbers rest on only roughly that share of shots. "
     "Quote the drift and the trend for each side and at most one other figure; do not walk "
-    "through every column. "
+    "through every column. A spray chart per weapon is shown beside this text, so do not "
+    "describe individual bursts. "
     "There is no reference for what a good number is yet: never give a grade, a score, a "
     "percentile, or a comparison with other players."
 )
@@ -172,7 +173,8 @@ def answer_coaching_signal(question: str, classification: dict) -> dict:
     evaluation explanation's LLM prompt, never a player-visible answer of its own.
 
     "recoil_control"'s rows are get_coaching_signals()'s recoil_control, one row per side with
-    at least one burst present, in canonical Attacker-then-Defender order.
+    at least one burst present, in canonical Attacker-then-Defender order. "recoil_control"
+    also returns "spray" (get_coaching_signals()'s recoil_control["spray"], or None) beside rows.
     """
     usernames = classification.get("usernames") or []
     stat_type = classification.get("stat_type")
@@ -196,7 +198,12 @@ def answer_coaching_signal(question: str, classification: dict) -> dict:
             "error": _NO_DATA_MESSAGES[stat_type].format(u=username),
         }
 
-    return {"sql": None, "rows": _shape_rows(stat_type, signal), "error": None,
-            "retries": 0, "source": "replay_coaching_signal",
-            "narration_context_note": scope_note(
-                stat_type, signals.get("clear_weakest_map"))}
+    result = {"sql": None, "rows": _shape_rows(stat_type, signal), "error": None,
+              "retries": 0, "source": "replay_coaching_signal",
+              "narration_context_note": scope_note(
+                  stat_type, signals.get("clear_weakest_map"))}
+    if stat_type == "recoil_control":
+        # Per-weapon burst paths for the spray card. Kept out of rows so the narration prompt
+        # never sees a coordinate.
+        result["spray"] = signal.get("spray")
+    return result

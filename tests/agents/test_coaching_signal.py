@@ -34,6 +34,12 @@ SIGNALS = {
                          "trend": "improving"},
         },
         "recent_vs_baseline": {"vertical_drift_delta_deg": -2.2, "matches_recent": 3},
+        "spray": {"min_shots": 3, "weapons": [
+            {"weapon": "PDW9", "bursts": 46, "shown": 40,
+             "avg_abs_vertical_drift_deg": 2.75, "avg_spread_deg": 2.36, "kill_bursts": 6,
+             "paths": [[[0.0, 0.0], [0.3, 1.1], [0.5, 2.4]]] * 40,
+             "kills": [1] * 6 + [0] * 34},
+        ]},
     },
 }
 
@@ -151,6 +157,36 @@ def test_answer_coaching_signal_recoil_control_no_data_message_names_the_parser_
             "How is GreasyJam's recoil control?", _classification("recoil_control"))
     assert result["rows"] == []
     assert "predate" in result["error"]
+
+
+def test_answer_coaching_signal_recoil_control_carries_spray_beside_rows():
+    with patch.object(coaching_signal, "get_coaching_signals", return_value=SIGNALS):
+        result = coaching_signal.answer_coaching_signal(
+            "How is GreasyJam's recoil control?", _classification("recoil_control"))
+    assert result["spray"] == SIGNALS["recoil_control"]["spray"]
+    # Rows are unchanged: one per side, no paths anywhere near the LLM.
+    assert {r["side"] for r in result["rows"]} == {"Attacker", "Defender"}
+    assert all("paths" not in r and "spray" not in r for r in result["rows"])
+
+
+def test_answer_coaching_signal_recoil_control_spray_none_passes_through():
+    signals = {**SIGNALS, "recoil_control": {**SIGNALS["recoil_control"], "spray": None}}
+    with patch.object(coaching_signal, "get_coaching_signals", return_value=signals):
+        result = coaching_signal.answer_coaching_signal(
+            "How is GreasyJam's recoil control?", _classification("recoil_control"))
+    assert result["spray"] is None
+
+
+def test_answer_coaching_signal_other_stat_types_have_no_spray_key():
+    with patch.object(coaching_signal, "get_coaching_signals", return_value=SIGNALS):
+        result = coaching_signal.answer_coaching_signal(
+            "Which map is GreasyJam weakest on?", _classification("weakest_map"))
+    assert "spray" not in result
+
+
+def test_recoil_note_tells_the_model_the_chart_exists():
+    note = coaching_signal.scope_note("recoil_control")
+    assert "spray chart" in note and "individual bursts" in note
 
 
 def test_dispatch_routes_recoil_control_to_the_coaching_signal_agent():
