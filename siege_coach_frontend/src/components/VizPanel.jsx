@@ -15,6 +15,7 @@ export const RENDERERS = {
   radar: EChart,
   bars: EChart,
   line: EChart,
+  spray: EChart,
   tiles: TileRow,
   rank: RankCard,
   table: DataTable,

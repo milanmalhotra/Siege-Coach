@@ -1082,6 +1082,39 @@ describe('replay_coaching_signal', () => {
     ])
   })
 
+  it('recoil_control: one spray card per weapon after the tiles, weapon as title', () => {
+    const result = {
+      ...replayCoaching([
+        { side: 'Attacker', avg_vertical_drift_deg: 5.2, avg_abs_vertical_drift_deg: 5.6,
+          rounds: 16, trend: 'improving', ray_coverage_pct: 90 },
+      ]),
+      spray: { min_shots: 3, weapons: [
+        { weapon: 'PDW9', bursts: 46, shown: 40, avg_abs_vertical_drift_deg: 2.75,
+          avg_spread_deg: 2.36, kill_bursts: 1,
+          paths: [[[0, 0], [0.3, 1.1]], [[0, 0], [-0.2, 0.4]]], kills: [1, 0] },
+        { weapon: 'AK-12', bursts: 29, shown: 29, avg_abs_vertical_drift_deg: 3.68,
+          avg_spread_deg: 3.8, kill_bursts: 0, paths: [[[0, 0], [0, 2]]], kills: [0] },
+      ] },
+    }
+    const cards = structuredCards('how is my recoil control?', result)
+    expect(cards.map((c) => c.kind)).toEqual(['tiles', 'spray', 'spray'])
+    expect(cards[1]).toEqual({
+      kind: 'spray', title: 'PDW9',
+      subtitle: '40 of 46 bursts, 2.8° drift, 2.4° spread, 1° is 17 cm at 10 m',
+      bursts: [
+        { points: [[0, 0], [0.3, 1.1]], kill: true },
+        { points: [[0, 0], [-0.2, 0.4]], kill: false },
+      ],
+    })
+    expect(cards[2].title).toBe('AK-12')
+  })
+
+  it('recoil_control: no spray card when spray is null or absent', () => {
+    const rows = [{ side: 'Attacker', avg_vertical_drift_deg: 5.2, rounds: 16, trend: null, ray_coverage_pct: 90 }]
+    expect(structuredCards('recoil?', { ...replayCoaching(rows), spray: null }).map((c) => c.kind)).toEqual(['tiles'])
+    expect(structuredCards('recoil?', replayCoaching(rows)).map((c) => c.kind)).toEqual(['tiles'])
+  })
+
   it('equal rates: verdict says "even" and names no winner', () => {
     const cards = structuredCards('gunfight win rate?', replayCoaching([
       {

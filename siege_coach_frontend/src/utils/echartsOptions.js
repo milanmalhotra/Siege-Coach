@@ -189,11 +189,69 @@ function lineOption(card, palette) {
   }
 }
 
+// Symmetric axes sized to the 95th percentile of every point's absolute excursion, so one
+// wild burst does not shrink the rest into the origin. Never under 2 degrees.
+function sprayHalfWidth(bursts) {
+  const excursions = bursts
+    .flatMap((b) => b.points.flatMap((p) => [Math.abs(p[0]), Math.abs(p[1])]))
+    .sort((a, b) => a - b)
+  if (!excursions.length) return 2
+  const p95 = excursions[Math.min(excursions.length - 1, Math.floor(excursions.length * 0.95))]
+  return Math.max(2, Math.ceil(p95))
+}
+
+// ECharts title text never wraps, so the whole subtitle on one line overruns a half-width
+// card and clips at both ends. The closing scale hint starts at the last comma and reads
+// fine on its own line.
+function sprayCaption(subtitle) {
+  const cut = subtitle.lastIndexOf(', ')
+  return cut === -1 ? subtitle : `${subtitle.slice(0, cut + 1)}\n${subtitle.slice(cut + 2)}`
+}
+
+function sprayOption(card, palette) {
+  const half = sprayHalfWidth(card.bursts)
+  const axis = (name) => ({
+    type: 'value', min: -half, max: half, name, nameLocation: 'middle', nameGap: 18,
+    nameTextStyle: { ...axisText(palette), fontSize: 10 },
+    axisLabel: axisText(palette),
+    splitLine: { lineStyle: { color: palette.border } },
+  })
+  return {
+    title: {
+      text: 'muzzle climb', subtext: sprayCaption(card.subtitle), left: 'center', top: 0,
+      textStyle: { color: palette.textDim, fontFamily: palette.fontMono, fontSize: 10 },
+      subtextStyle: { color: palette.textDim, fontFamily: palette.fontMono, fontSize: 10 },
+    },
+    // Square plot so a degree of yaw is as long as a degree of pitch.
+    grid: { left: 'center', top: 58, width: 176, height: 176 },
+    xAxis: axis('yaw (deg)'),
+    yAxis: axis('pitch (deg)'),
+    series: card.bursts.map((b) => ({
+      type: 'line', data: b.points, symbol: 'none', silent: true,
+      // Points [dyaw, dpitch] are already offsets from each burst's own first bullet, so
+      // every path starts at the origin and overlap darkens where sprays agree.
+      lineStyle: b.kill
+        ? { color: palette.good, width: 1.2, opacity: 0.8 }
+        : { color: palette.accent, width: 1, opacity: 0.3 },
+      // Dashed crosshair through the origin on the first series only.
+      ...(b === card.bursts[0] ? {
+        markLine: {
+          silent: true, symbol: 'none',
+          lineStyle: { color: palette.textDim, type: 'dashed', opacity: 0.6 },
+          label: { show: false },
+          data: [{ xAxis: 0 }, { yAxis: 0 }],
+        },
+      } : {}),
+    })),
+  }
+}
+
 export function buildOption(card, palette) {
   let option
   if (card.kind === 'radar') option = radarOption(card, palette)
   else if (card.kind === 'line') option = lineOption(card, palette)
   else if (card.kind === 'bars') option = card.rows ? barsRowsOption(card, palette) : barsGroupedOption(card, palette)
+  else if (card.kind === 'spray') option = sprayOption(card, palette)
   else throw new Error(`No ECharts option builder for card kind: ${card.kind}`)
 
   // Lets ECharts auto-generate a text description of the chart for screen readers --

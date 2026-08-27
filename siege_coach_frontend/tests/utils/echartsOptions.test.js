@@ -247,4 +247,40 @@ describe('buildOption', () => {
     }, palette)
     expect(opt.series[0].markLine).toBeUndefined()
   })
+  it('spray: one line series per burst on symmetric value axes sized to the 95th percentile', () => {
+    const points = (y) => [[0, 0], [0, y]]
+    // Nineteen bursts reaching 3 degrees and one reaching 30: the 95th percentile ignores the outlier.
+    const bursts = [...Array(19)].map(() => ({ points: points(3), kill: false }))
+    bursts.push({ points: points(30), kill: true })
+    const opt = buildOption({ kind: 'spray', title: 'PDW9', subtitle: 's', bursts }, palette)
+    expect(opt.series).toHaveLength(20)
+    expect(opt.series.every((s) => s.type === 'line' && s.symbol === 'none')).toBe(true)
+    expect(opt.xAxis.min).toBe(-3)
+    expect(opt.xAxis.max).toBe(3)
+    expect(opt.yAxis.min).toBe(-3)
+    expect(opt.yAxis.max).toBe(3)
+    // Kill bursts take the good tone; the rest the accent at low opacity.
+    expect(opt.series[19].lineStyle.color).toBe(palette.good)
+    expect(opt.series[0].lineStyle.color).toBe(palette.accent)
+    expect(opt.series[0].lineStyle.opacity).toBeLessThan(0.5)
+  })
+
+  it('spray: axis half-width never drops under 2 degrees', () => {
+    const bursts = [{ points: [[0, 0], [0.1, 0.2]], kill: false }]
+    const opt = buildOption({ kind: 'spray', title: 'X', subtitle: 's', bursts }, palette)
+    expect(opt.xAxis.max).toBe(2)
+    expect(opt.yAxis.min).toBe(-2)
+  })
+
+  it('spray: breaks the closing scale hint onto its own line so the caption does not clip', () => {
+    const subtitle = '40 of 46 bursts, 2.8° drift, 2.4° spread, 1° is 17 cm at 10 m'
+    const opt = buildOption({ kind: 'spray', title: 'X', subtitle, bursts: [{ points: [[0, 0]], kill: false }] }, palette)
+    expect(opt.title.subtext).toBe('40 of 46 bursts, 2.8° drift, 2.4° spread,\n1° is 17 cm at 10 m')
+  })
+
+  it('spray: carries the subtitle and the muzzle climb label', () => {
+    const opt = buildOption({ kind: 'spray', title: 'X', subtitle: 'hello', bursts: [{ points: [[0, 0]], kill: false }] }, palette)
+    expect(opt.title.subtext).toBe('hello')
+    expect(JSON.stringify(opt)).toContain('muzzle climb')
+  })
 })

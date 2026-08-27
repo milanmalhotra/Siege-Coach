@@ -618,6 +618,20 @@ function rateComparisonCard(title, a, b) {
   }
 }
 
+// One degree subtends 17.5 cm at 10 m; the hint rounds so the subtitle stays short.
+const DEG_AT_10M_CM = 17
+
+function sprayCards(spray) {
+  if (!spray?.weapons?.length) return []
+  return spray.weapons.map((w) => ({
+    kind: 'spray',
+    title: w.weapon,
+    subtitle: `${w.shown} of ${w.bursts} bursts, ${w.avg_abs_vertical_drift_deg.toFixed(1)}° drift, `
+      + `${w.avg_spread_deg.toFixed(1)}° spread, 1° is ${DEG_AT_10M_CM} cm at 10 m`,
+    bursts: w.paths.map((points, i) => ({ points, kill: w.kills?.[i] === 1 })),
+  }))
+}
+
 function coachingSignalCards(question, result) {
   const r = result.rows[0]
   if (!r) return [null]
@@ -671,7 +685,7 @@ function coachingSignalCards(question, result) {
     if (coverage !== null && coverage !== undefined && coverage < 80) {
       tiles.push(tile('COVERAGE', `${coverage}% of shots attributed`))
     }
-    return [tilesCard('RECOIL CONTROL', tiles)]
+    return [tilesCard('RECOIL CONTROL', tiles), ...sprayCards(result.spray)]
   }
   if (r.side !== undefined) {
     // A genuinely computed improving/declining/stable trend that previously reached only

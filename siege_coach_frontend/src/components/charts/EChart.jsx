@@ -2,7 +2,7 @@ import ReactECharts from 'echarts-for-react'
 import { buildOption } from '../../utils/echartsOptions.js'
 
 // The radar is taller than it reads: its legend sits inside the chart box, below the plot.
-const HEIGHTS = { radar: 300, bars: 220, line: 240 }
+const HEIGHTS = { radar: 300, bars: 220, line: 240, spray: 260 }
 
 function cssVar(name) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
