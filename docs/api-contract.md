@@ -539,9 +539,14 @@ Response, one of two shapes, both `200` (never a non-2xx — the never-raise con
         { "t": 0.2, "x": 12.6, "y": -3.0, "z": 0.0, "yaw": 88.1 }
       ],
       "death": { "t": 94.2, "x": 10.1, "y": -1.4, "z": 0.0 },  // or null if the player survived the round
-      "shot_times": [12.4, 12.8, 45.0]                        // elapsed seconds of each trigger-pull; [] if none/unresolved
+      "shot_times": [12.4, 12.8, 45.0],                       // elapsed seconds of each trigger-pull; [] if none/unresolved
+      "shots": [                                               // one per ray attributed to this player, elapsed ascending (v3.73)
+        { "t": 12.4, "x": 12.4, "y": -3.1, "z": 1.18, "yaw": 87.5, "pitch": -2.0, "range_m": 14.2,
+          "hit": null, "target": null }                        // hit/target populate once the parser links rays to hits
+      ]
     }
-  ]
+  ],
+  "unattributed_shots": 374,    // rays with no shooter this round; never placed on a player
 }
 // available: false — no stored data, wrong source, out-of-range round, or no captured positions
 { "available": false, "reason": "no positions captured for this round" }
@@ -556,6 +561,11 @@ yaw traces are resampled from their sparse, sparse-and-independent source rates 
 continuous firing state) grouped by `shooter` username and converted to elapsed seconds via the
 same `origin` basis as `frames`/`death`. A shot with no resolved `shooter` (unattributed) is
 dropped, never guessed onto a player.
+
+`shots` come from `raw_response.rounds[i].shotRays`; `range_m` is where the ray met the level
+(it passes through players); `hit` is `true`/`false` only when the parser emitted `hitIndex`,
+`null` before that; `target` is the parser's nearest-player judgment `{player, miss_deg,
+distance_m}` when present.
 
 `teams` comes from `raw_response.rounds[i].teams`, always 2 entries named literally `"YOUR
 TEAM"`/`"ENEMY TEAM"` (the replay header's own labels, from the recording player's perspective,

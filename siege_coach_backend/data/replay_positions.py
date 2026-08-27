@@ -135,6 +135,33 @@ def get_match_replay(match_id: str, round_number: int) -> dict:
                 if 0 <= elapsed_t <= duration_s:
                     shot_times_by_shooter.setdefault(shooter, []).append(elapsed_t)
 
+            # One entry per attributed ray, the bullet's own origin and aim; unattributed rays
+            # are counted, never guessed onto a player. hit and target are None until the
+            # parser links rays to hits.
+            shots_by_shooter: dict[str, list[dict]] = {}
+            unattributed_shots = 0
+            for ray in round_data.get("shotRays") or []:
+                shooter = ray.get("shooter")
+                time_secs = ray.get("timeSecs")
+                if time_secs is None:
+                    continue
+                if not shooter:
+                    unattributed_shots += 1
+                    continue
+                elapsed_t = round(origin - time_secs, 3)
+                if not (0 <= elapsed_t <= duration_s):
+                    continue
+                ox, oy, oz = (ray.get("origin") or [None, None, None])[:3]
+                target = ray.get("target")
+                shots_by_shooter.setdefault(shooter, []).append({
+                    "t": elapsed_t, "x": ox, "y": oy, "z": oz,
+                    "yaw": ray.get("yawDeg"), "pitch": ray.get("pitchDeg"),
+                    "range_m": ray.get("rangeM"),
+                    "hit": (ray["hitIndex"] is not None) if "hitIndex" in ray else None,
+                    "target": ({"player": target.get("player"), "miss_deg": target.get("missDeg"),
+                                "distance_m": target.get("distanceM")} if target else None),
+                })
+
             players = []
             for pp in players_positions:
                 username = pp.get("username")
@@ -168,6 +195,7 @@ def get_match_replay(match_id: str, round_number: int) -> dict:
                     "frames": frames,
                     "death": death_out,
                     "shot_times": sorted(shot_times_by_shooter.get(username, [])),
+                    "shots": sorted(shots_by_shooter.get(username, []), key=lambda s: s["t"]),
                 })
 
             # `origin` is the round's nominal timer at round start (see above) -- exposed so the
@@ -179,6 +207,7 @@ def get_match_replay(match_id: str, round_number: int) -> dict:
                 "origin": round(origin, 3),
                 "teams": teams_out,
                 "players": players,
+                "unattributed_shots": unattributed_shots,
             }
         finally:
             conn.close()

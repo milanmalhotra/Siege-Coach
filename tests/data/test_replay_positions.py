@@ -1,5 +1,6 @@
 import pytest
 
+from siege_coach_backend.data import replay_positions
 from siege_coach_backend.data.connection import get_conn
 from siege_coach_backend.data.replay_positions import get_match_replay
 
@@ -374,3 +375,42 @@ def test_get_match_replay_extends_duration_to_cover_a_late_death(db_conn):
     assert result["players"][0]["death"]["t"] == 60.0
 
     _cleanup(db_conn)
+
+
+def _ray(t, shooter, x=0.0, y=0.0, yaw=0.0, pitch=0.0, range_m=10.0, **extra):
+    return {"timeSecs": t, "shooter": shooter, "shooterUnknownReason": None if shooter else "no_trace_match",
+            "attribution": "geometric", "origin": [x, y, 1.18], "direction": [1.0, 0.0, 0.0],
+            "yawDeg": yaw, "pitchDeg": pitch, "rangeM": range_m, "shotIndex": None, **extra}
+
+
+def test_get_match_replay_extracts_shots_per_player_and_counts_unattributed(db_conn):
+    round_data = _round_with_positions()
+    round_data["shotRays"] = [
+        _ray(1.9, "GreasyJam"),                                   # elapsed 0.1, 0.3.1 shape
+        _ray(1.8, "GreasyJam", hitIndex=3, target={"player": "Mxagic", "missDeg": 0.0, "distanceM": 9.5}),
+        _ray(1.5, "GreasyJam", hitIndex=None, target=None),      # linked-shape ray that missed
+        _ray(1.0, "GreasyJam", range_m=None),                    # parser no-hit sentinel
+        _ray(1.2, None),                                          # unattributed, counted only
+    ]
+    _insert_match(db_conn, {"rounds": [round_data]})
+    out = replay_positions.get_match_replay(TEST_MATCH_ID, 0)
+    me = next(p for p in out["players"] if p["username"] == "GreasyJam")
+    assert [s["t"] for s in me["shots"]] == [0.1, 0.2, 0.5, 1.0]        # origin is 2.0
+    first = me["shots"][0]
+    assert first == {"t": 0.1, "x": 0.0, "y": 0.0, "z": 1.18, "yaw": 0.0, "pitch": 0.0,
+                     "range_m": 10.0, "hit": None, "target": None}
+    assert me["shots"][3]["range_m"] is None
+    assert me["shots"][1] == {"t": 0.2, "x": 0.0, "y": 0.0, "z": 1.18, "yaw": 0.0, "pitch": 0.0,
+                              "range_m": 10.0, "hit": True,
+                              "target": {"player": "Mxagic", "miss_deg": 0.0, "distance_m": 9.5}}
+    assert me["shots"][2]["hit"] is False and me["shots"][2]["target"] is None
+    assert out["unattributed_shots"] == 1
+    other = next(p for p in out["players"] if p["username"] == "Mxagic")
+    assert other["shots"] == []
+
+
+def test_get_match_replay_shots_absent_when_round_has_no_rays(db_conn):
+    _insert_match(db_conn, {"rounds": [_round_with_positions()]})
+    out = replay_positions.get_match_replay(TEST_MATCH_ID, 0)
+    assert all(p["shots"] == [] for p in out["players"])
+    assert out["unattributed_shots"] == 0
