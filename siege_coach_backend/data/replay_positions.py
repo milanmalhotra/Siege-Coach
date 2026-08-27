@@ -142,16 +142,20 @@ def get_match_replay(match_id: str, round_number: int) -> dict:
             unattributed_shots = 0
             for ray in round_data.get("shotRays") or []:
                 shooter = ray.get("shooter")
-                time_secs = ray.get("timeSecs")
-                if time_secs is None:
-                    continue
                 if not shooter:
                     unattributed_shots += 1
+                    continue
+                time_secs = ray.get("timeSecs")
+                if time_secs is None:
                     continue
                 elapsed_t = round(origin - time_secs, 3)
                 if not (0 <= elapsed_t <= duration_s):
                     continue
-                ox, oy, oz = (ray.get("origin") or [None, None, None])[:3]
+                ray_origin = ray.get("origin")
+                if not (isinstance(ray_origin, (list, tuple)) and len(ray_origin) >= 3):
+                    logger.debug("shot ray has a malformed origin, skipping: %r", ray_origin)
+                    continue
+                ox, oy, oz = ray_origin[:3]
                 target = ray.get("target")
                 shots_by_shooter.setdefault(shooter, []).append({
                     "t": elapsed_t, "x": ox, "y": oy, "z": oz,

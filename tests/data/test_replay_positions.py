@@ -391,6 +391,7 @@ def test_get_match_replay_extracts_shots_per_player_and_counts_unattributed(db_c
         _ray(1.5, "GreasyJam", hitIndex=None, target=None),      # linked-shape ray that missed
         _ray(1.0, "GreasyJam", range_m=None),                    # parser no-hit sentinel
         _ray(1.2, None),                                          # unattributed, counted only
+        _ray(1.3, None, timeSecs=None),                          # unattributed with no time, still counted
     ]
     _insert_match(db_conn, {"rounds": [round_data]})
     out = replay_positions.get_match_replay(TEST_MATCH_ID, 0)
@@ -404,7 +405,7 @@ def test_get_match_replay_extracts_shots_per_player_and_counts_unattributed(db_c
                               "range_m": 10.0, "hit": True,
                               "target": {"player": "Mxagic", "miss_deg": 0.0, "distance_m": 9.5}}
     assert me["shots"][2]["hit"] is False and me["shots"][2]["target"] is None
-    assert out["unattributed_shots"] == 1
+    assert out["unattributed_shots"] == 2
     other = next(p for p in out["players"] if p["username"] == "Mxagic")
     assert other["shots"] == []
 
@@ -413,4 +414,19 @@ def test_get_match_replay_shots_absent_when_round_has_no_rays(db_conn):
     _insert_match(db_conn, {"rounds": [_round_with_positions()]})
     out = replay_positions.get_match_replay(TEST_MATCH_ID, 0)
     assert all(p["shots"] == [] for p in out["players"])
+    assert out["unattributed_shots"] == 0
+
+
+def test_get_match_replay_skips_ray_with_malformed_origin_without_blanking_round(db_conn):
+    round_data = _round_with_positions()
+    round_data["shotRays"] = [
+        _ray(1.9, "GreasyJam", origin=[1.0]),   # malformed origin, must be skipped, not raise
+        _ray(1.0, "GreasyJam"),                  # good ray, must still come through
+    ]
+    _insert_match(db_conn, {"rounds": [round_data]})
+    out = replay_positions.get_match_replay(TEST_MATCH_ID, 0)
+    assert out["available"] is True
+    me = next(p for p in out["players"] if p["username"] == "GreasyJam")
+    assert [s["t"] for s in me["shots"]] == [1.0]
+    assert len(me["frames"]) > 0
     assert out["unattributed_shots"] == 0
