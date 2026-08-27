@@ -381,7 +381,8 @@ erDiagram
         int kills
         int deaths
         int bursts "NULL when no shotRays for this player-round (v3.69)"
-        numeric avg_vertical_drift_deg "degrees over bursts with 2+ bullets"
+        numeric avg_vertical_drift_deg "signed, degrees over bursts with 2+ bullets"
+        numeric avg_abs_vertical_drift_deg "same bursts, magnitude; the trend runs on this"
         numeric avg_spread_deg
         numeric median_first_pitch_deg
         numeric tap_ratio "single-bullet bursts over all bursts"

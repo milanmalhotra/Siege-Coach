@@ -360,6 +360,7 @@
       {
         "side": "Attacker",
         "avg_vertical_drift_deg": 5.2,
+        "avg_abs_vertical_drift_deg": 5.6,
         "avg_spread_deg": 1.5,
         "median_first_pitch_deg": -6.0,
         "tap_ratio": 0.25,
@@ -370,6 +371,7 @@
       {
         "side": "Defender",
         "avg_vertical_drift_deg": 7.1,
+        "avg_abs_vertical_drift_deg": 7.4,
         "avg_spread_deg": 2.0,
         "median_first_pitch_deg": -8.0,
         "tap_ratio": 0.3,
@@ -378,7 +380,7 @@
         "ray_coverage_pct": 90.0
       }
     ],
-    "context_note": "Note: these rows are one row per side, counting bursts on every map, drawn from every match this player has recorded. Nothing here is filtered by opponent, playlist, or date. If the question names a scope these rows do not carry, say plainly that these are the player's overall numbers -- never restate a figure as though it described that map, side, operator, or period. Recoil rows: avg_vertical_drift_deg is how far the aim climbed, in degrees, from the first bullet of a burst to the last, averaged over bursts of two or more bullets; positive means the muzzle rose and the fix is pulling down harder. avg_spread_deg is how scattered the bullets were around the burst's own center. median_first_pitch_deg is where the crosshair sat when the first bullet left; a value well below about -10 over many rounds means the crosshair sits too low, but vertical play through floors and hatches is legitimate in Siege, so treat this as a tendency over rounds, never a verdict on one fight. tap_ratio is the share of single-bullet bursts. trend compares the player's recent rounds with their earlier ones on the size of the drift regardless of direction; improving means the aim ends a burst closer to where it started, and dragging the muzzle further below the start point is not improvement. ray_coverage_pct is the share of shots that could be attributed to a shooter; when it is under 80, say that only roughly that share of shots in these rounds could be attributed to a shooter, so the numbers rest on a partial view. There is no reference for what a good number is yet: never give a grade, a score, a percentile, or a comparison with other players.",
+    "context_note": "Note: these rows are one row per side, counting bursts on every map, drawn from every match this player has recorded. Nothing here is filtered by opponent, playlist, or date. If the question names a scope these rows do not carry, say plainly that these are the player's overall numbers -- never restate a figure as though it described that map, side, operator, or period. Recoil rows: avg_abs_vertical_drift_deg is how far the aim moved, in degrees, from the first bullet of a burst to the last, averaged over bursts of two or more bullets; this is the drift figure to quote, always as a number of degrees and never by its column name. avg_vertical_drift_deg is the same drift with its sign: never quote it, only use it to say whether the muzzle tends to rise (positive, so pull down harder) or dip (negative). avg_spread_deg is how scattered the bullets were around the burst's own center. median_first_pitch_deg is where the crosshair sat when the first bullet left; a value well below about -10 over many rounds means the crosshair sits too low, but vertical play through floors and hatches is legitimate in Siege, so treat this as a tendency over rounds, never a verdict on one fight. tap_ratio is the share of single-bullet bursts as a 0-1 fraction; quote it as written, never as a percentage. trend compares the player's recent rounds with their earlier ones on the size of the drift regardless of direction; improving means the aim ends a burst closer to where it started, and dragging the muzzle further below the start point is not improvement. ray_coverage_pct is the share of shots that could be attributed to a shooter; when it is under 80, say the numbers rest on only roughly that share of shots. Quote the drift and the trend for each side and at most one other figure; do not walk through every column. There is no reference for what a good number is yet: never give a grade, a score, a percentile, or a comparison with other players.",
     "must_mention": [
       "degrees",
       "attack",

@@ -655,16 +655,18 @@ function coachingSignalCards(question, result) {
   if (r.side !== undefined && r.avg_vertical_drift_deg !== undefined) {
     // Recoil rows are keyed by side like accuracy_trend but carry drift in degrees, not a
     // percentage. Less drift is better; the backend computes trend on drift magnitude, so
-    // improving is already the good direction.
+    // improving is already the good direction. The tile shows that magnitude too: the signed
+    // mean can sit near 0 while bursts rise and fall, and would contradict the arrow.
     const ARROWS = { improving: ' ↑', declining: ' ↓', stable: ' →' }
     const TONES = { improving: 'good', declining: 'bad' }
-    const tiles = result.rows.map((s) => tile(
-      s.side.toUpperCase(),
-      s.avg_vertical_drift_deg === null || s.avg_vertical_drift_deg === undefined
-        ? 'taps only'
-        : `${s.avg_vertical_drift_deg}° drift${ARROWS[s.trend] ?? ''}`,
-      TONES[s.trend],
-    ))
+    const tiles = result.rows.map((s) => {
+      const drift = s.avg_abs_vertical_drift_deg ?? s.avg_vertical_drift_deg
+      return tile(
+        s.side.toUpperCase(),
+        drift === null || drift === undefined ? 'taps only' : `${drift}° drift${ARROWS[s.trend] ?? ''}`,
+        TONES[s.trend],
+      )
+    })
     const coverage = r.ray_coverage_pct
     if (coverage !== null && coverage !== undefined && coverage < 80) {
       tiles.push(tile('COVERAGE', `${coverage}% of shots attributed`))

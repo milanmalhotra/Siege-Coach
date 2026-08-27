@@ -590,6 +590,9 @@ CREATE INDEX IF NOT EXISTS idx_rsb_username_match ON replay_shot_bursts(LOWER(us
 -- distinct from 0. ray_coverage_pct is per round, not per player: attributed rays over all rays.
 ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS bursts INTEGER;
 ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS avg_vertical_drift_deg NUMERIC(6,2);
+-- Signed mean says which way the muzzle tends to go; the abs mean is the size of the drift and is
+-- what the trend runs on, since a +3 and a -3 burst cancel to 0 in the signed mean.
+ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS avg_abs_vertical_drift_deg NUMERIC(6,2);
 ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS avg_spread_deg NUMERIC(6,2);
 ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS median_first_pitch_deg NUMERIC(6,2);
 ALTER TABLE replay_operator_round_stats ADD COLUMN IF NOT EXISTS tap_ratio NUMERIC(5,4);

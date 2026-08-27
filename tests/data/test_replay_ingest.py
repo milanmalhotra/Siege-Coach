@@ -3624,6 +3624,17 @@ def test_derive_local_bursts_taps_excluded_from_averages_but_counted():
     assert a["median_first_pitch_deg"] == pytest.approx(-4.5)
 
 
+def test_derive_local_bursts_mixed_sign_bursts_keep_their_magnitude():
+    # One burst climbs 3 degrees, the next drops 3. The signed mean is 0, which reads as
+    # flawless control; the magnitude mean is what the trend must run on.
+    rays = [_ray(150.0, pitch=0.0), _ray(149.9, pitch=3.0),
+            _ray(140.0, pitch=0.0), _ray(139.9, pitch=-3.0)]
+    _, aggs = replay_ingest.derive_local_bursts(_round_with_rays(rays))
+    a = aggs["alice"]
+    assert a["avg_vertical_drift_deg"] == pytest.approx(0.0)
+    assert a["avg_abs_vertical_drift_deg"] == pytest.approx(3.0)
+
+
 def test_derive_local_bursts_averages_are_none_when_only_taps():
     rays = [_ray(150.0), _ray(140.0)]
     _, aggs = replay_ingest.derive_local_bursts(_round_with_rays(rays))
@@ -3725,11 +3736,12 @@ def test_insert_derived_rows_local_writes_bursts_and_round_aggregates(db_conn):
                     "WHERE match_id = %s ORDER BY started_at_secs DESC", (match_id,))
         assert [(r[0], float(r[1])) for r in cur.fetchall()] == [(2, 2.0), (1, 0.0)]
 
-        cur.execute("SELECT bursts, avg_vertical_drift_deg, tap_ratio, ray_coverage_pct "
-                    "FROM replay_operator_round_stats WHERE match_id = %s AND username = 'alice'",
-                    (match_id,))
-        bursts, drift, tap, cov = cur.fetchone()
-        assert (bursts, float(drift), float(tap), float(cov)) == (2, 2.0, 0.5, 100.0)
+        cur.execute("SELECT bursts, avg_vertical_drift_deg, avg_abs_vertical_drift_deg, tap_ratio, "
+                    "ray_coverage_pct FROM replay_operator_round_stats "
+                    "WHERE match_id = %s AND username = 'alice'", (match_id,))
+        bursts, drift, abs_drift, tap, cov = cur.fetchone()
+        assert (bursts, float(drift), float(abs_drift), float(tap), float(cov)) == (
+            2, 2.0, 2.0, 0.5, 100.0)
 
         cur.execute("SELECT bursts FROM replay_operator_round_stats "
                     "WHERE match_id = %s AND username <> 'alice'", (match_id,))
@@ -3782,7 +3794,8 @@ def test_rederive_stored_matches_replaces_burst_rows(db_conn):
 # --- recoil_control signal -----------------------------------------------------------------
 
 def _seed_recoil_rounds(cur, match_id, played_at, drifts_by_side, username="RecoilTester"):
-    """One match with one round per drift value. drifts_by_side: {side: [drift, ...]}."""
+    """One match with one round per drift value. drifts_by_side: {side: [drift, ...]}, where a
+    drift is a signed mean or a (signed_mean, magnitude_mean) pair for a mixed-sign round."""
     cur.execute(
         "INSERT INTO replay_matches (match_id, source, played_at, match_type) "
         "VALUES (%s, 'rec-parser', %s, 'Ranked') ON CONFLICT (match_id) DO NOTHING",
@@ -3790,12 +3803,13 @@ def _seed_recoil_rounds(cur, match_id, played_at, drifts_by_side, username="Reco
     n = 0
     for side, drifts in drifts_by_side.items():
         for drift in drifts:
+            signed, magnitude = drift if isinstance(drift, tuple) else (drift, abs(drift))
             cur.execute(
                 "INSERT INTO replay_operator_round_stats (match_id, round_number, username, side, "
-                "kills, deaths, bursts, avg_vertical_drift_deg, avg_spread_deg, "
-                "median_first_pitch_deg, tap_ratio, ray_coverage_pct) "
-                "VALUES (%s, %s, %s, %s, 0, 0, 4, %s, 1.5, -6.0, 0.25, 90.0)",
-                (match_id, n, username, side, drift))
+                "kills, deaths, bursts, avg_vertical_drift_deg, avg_abs_vertical_drift_deg, "
+                "avg_spread_deg, median_first_pitch_deg, tap_ratio, ray_coverage_pct) "
+                "VALUES (%s, %s, %s, %s, 0, 0, 4, %s, %s, 1.5, -6.0, 0.25, 90.0)",
+                (match_id, n, username, side, signed, magnitude))
             n += 1
 
 
@@ -3822,6 +3836,12 @@ def recoil_rows(db_conn):
             down_drift = -2.0 if i < 2 else -5.0
             _seed_recoil_rounds(cur, mid, played_at, {"Attacker": [down_drift] * 4},
                                  username="DownDragger")
+            # SignFlipper: every round mixes a rising and a falling burst, so the signed mean
+            # is 0 throughout while the magnitude shrinks 6 -> 3. Signed drift would call that
+            # stable at zero; magnitude calls it improving.
+            flip = (0.0, 6.0) if i < 2 else (0.0, 3.0)
+            _seed_recoil_rounds(cur, mid, played_at, {"Attacker": [flip] * 4},
+                                 username="SignFlipper")
         db_conn.commit()
         yield
     finally:
@@ -3858,6 +3878,15 @@ def test_get_coaching_signals_recoil_control_uses_recoil_threshold_not_accuracy_
     # accuracy default (3.0). Only passes if the recoil path threads its own threshold through.
     rc = replay_ingest.get_coaching_signals("SlowMover")["recoil_control"]
     assert rc["by_side"]["Attacker"]["trend"] == "improving"
+
+
+def test_get_coaching_signals_recoil_control_survives_in_round_sign_cancellation(recoil_rows):
+    rc = replay_ingest.get_coaching_signals("SignFlipper")["recoil_control"]
+    att = rc["by_side"]["Attacker"]
+    assert att["avg_vertical_drift_deg"] == pytest.approx(0.0)
+    assert att["avg_abs_vertical_drift_deg"] == pytest.approx(4.5)
+    assert att["trend"] == "improving"
+    assert rc["recent_vs_baseline"]["vertical_drift_delta_deg"] == pytest.approx(-2.0, abs=0.01)
 
 
 def test_get_coaching_signals_recoil_control_trend_on_drift_magnitude(recoil_rows):

@@ -1,5 +1,35 @@
 # Changelog
 
+## v3.71: Recoil Drift Stops Cancelling
+
+**Narration eval 10/10 on two back-to-back runs. Live smoke 45/46 on two back-to-back runs (the
+one red is #333, the 15.625 rounding tie, unchanged). pytest 1328 passed, 1 skipped (+2). vitest
+361/361 (+1). eslint clean. SQL, router, retrieval and API evals not re-run: `sql.py`,
+`router.py`, the schema chunks and `server.py` are unchanged. Issue #334.**
+
+`derive_local_bursts()` stored `avg_vertical_drift_deg` as the signed mean of a round's
+multi-bullet bursts, so a round with a +3 degree burst and a -3 degree burst stored about 0 and
+read as flawless control. v3.69 had already moved the trend and the recent-versus-baseline delta
+onto the drift magnitude, but one layer too high: it took the absolute value of a per-round mean
+that had already cancelled. In the stored data 161 of 515 player-rounds carried a negative signed
+mean, the magnitude recovered from the signed column averaged 2.87 degrees against a true 3.51,
+and 119 rounds understated their drift by a degree or more.
+
+`replay_operator_round_stats` gains `avg_abs_vertical_drift_deg`, the mean of each burst's
+absolute drift. The signed column stays, because its sign is a real coaching message (the muzzle
+tends to rise, or to dip). `_recoil_control_signal()` runs the per-side trend and the
+recent-versus-baseline delta on the new column and exposes both figures per side. The recoil tile
+shows the magnitude next to its trend arrow, since a signed 0 beside an improving arrow would have
+been the bug in miniature. All 22 ray-bearing matches were re-derived.
+
+The narration note was rewritten in the same change, and it took three passes. The first draft
+described both drift fields and the model dutifully quoted both, pushing a case that already sat
+at 544 to 619 characters over the 600-character cap about half the time. The note now names the
+magnitude as the one drift figure to quote, forbids quoting the signed value, forbids turning
+`tap_ratio` 0.3 into "30%" (which the number guard rejects), and limits the prose to drift and
+trend per side plus one other figure. Eight sampled narrations landed between 353 and 490
+characters with no guard hits.
+
 ## v3.70: Four Parked Branches Land
 
 **SQL eval 52/52 (+3). Live smoke 45/46. Narration eval 10/10 (a 9/10 run on both master and the

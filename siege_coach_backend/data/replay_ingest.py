@@ -743,6 +743,9 @@ def derive_local_bursts(round_json: dict) -> Tuple[List[dict], Dict[str, dict]]:
             "bursts": len(player_rows),
             "avg_vertical_drift_deg": (
                 round(sum(r["vertical_drift_deg"] for r in multi) / len(multi), 2) if multi else None),
+            "avg_abs_vertical_drift_deg": (
+                round(sum(abs(r["vertical_drift_deg"]) for r in multi) / len(multi), 2)
+                if multi else None),
             "avg_spread_deg": (
                 round(sum(r["spread_deg"] for r in multi) / len(multi), 2) if multi else None),
             "median_first_pitch_deg": round(_median([r["first_pitch_deg"] for r in player_rows]), 2),
@@ -798,16 +801,17 @@ def _insert_derived_rows_local(cur, match_id: str, match_json: dict) -> int:
                     (match_id, round_number, username, operator, side, shots_fired,
                      shots_hit, shot_accuracy_pct, kills, deaths, headshots, headshot_pct,
                      primary_weapon, secondary_weapon, is_clutch,
-                     bursts, avg_vertical_drift_deg, avg_spread_deg, median_first_pitch_deg,
-                     tap_ratio, ray_coverage_pct)
+                     bursts, avg_vertical_drift_deg, avg_abs_vertical_drift_deg, avg_spread_deg,
+                     median_first_pitch_deg, tap_ratio, ray_coverage_pct)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                        %s, %s, %s, %s, %s, %s)
+                        %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (match_id, round_number, row["username"], row["operator"], row["side"],
                  row["shots_fired"], row["shots_hit"], row["shot_accuracy_pct"],
                  row["kills"], row["deaths"], row["headshots"], row["headshot_pct"],
                  row["primary_weapon"], row["secondary_weapon"], row["is_clutch"],
-                 agg.get("bursts"), agg.get("avg_vertical_drift_deg"), agg.get("avg_spread_deg"),
+                 agg.get("bursts"), agg.get("avg_vertical_drift_deg"),
+                 agg.get("avg_abs_vertical_drift_deg"), agg.get("avg_spread_deg"),
                  agg.get("median_first_pitch_deg"), agg.get("tap_ratio"),
                  agg.get("ray_coverage_pct")),
             )
@@ -1275,9 +1279,10 @@ def _accuracy_trend(values: List[float],
 def _recoil_control_signal(cur, username: str) -> Optional[dict]:
     """The recoil_control block of get_coaching_signals(). Reads the per-round aggregates
     derive_local_bursts() stored; None below MIN_COACHING_ROUNDS rounds with burst data.
-    Trend and the recent_vs_baseline delta run on the magnitude of avg_vertical_drift_deg, so
-    improving means the aim ends a burst closer to where it started, whichever direction it
-    wandered; dragging the muzzle further below the start point is not improvement.
+    Trend and the recent_vs_baseline delta run on avg_abs_vertical_drift_deg, the per-round mean
+    of each burst's drift magnitude, so improving means the aim ends a burst closer to where it
+    started, whichever direction it wandered. The signed mean cannot serve: a round with a +3 and
+    a -3 burst stores 0 there and would read as flawless.
     Failures here must not null out every other signal, so they are caught locally rather than
     left to get_coaching_signals()'s outer handler."""
     try:
@@ -1285,7 +1290,7 @@ def _recoil_control_signal(cur, username: str) -> Optional[dict]:
             """
             SELECT ror.match_id, ror.side, ror.bursts, ror.avg_vertical_drift_deg,
                    ror.avg_spread_deg, ror.median_first_pitch_deg, ror.tap_ratio,
-                   ror.ray_coverage_pct
+                   ror.ray_coverage_pct, ror.avg_abs_vertical_drift_deg
             FROM replay_operator_round_stats ror
             JOIN replay_matches rm ON rm.match_id = ror.match_id
             WHERE LOWER(ror.username) = LOWER(%s) AND ror.bursts IS NOT NULL
@@ -1303,12 +1308,12 @@ def _recoil_control_signal(cur, username: str) -> Optional[dict]:
 
         by_side: Dict[str, List[tuple]] = {}
         match_order: List[str] = []
-        for match_id, side, bursts, drift, spread, pitch, tap, coverage in rows:
+        for match_id, side, bursts, drift, spread, pitch, tap, coverage, abs_drift in rows:
             if match_id not in match_order:
                 match_order.append(match_id)
             if side:
                 by_side.setdefault(side, []).append(
-                    (match_id, bursts, f(drift), f(spread), f(pitch), f(tap)))
+                    (match_id, bursts, f(drift), f(spread), f(pitch), f(tap), f(abs_drift)))
 
         def avg(values):
             values = [v for v in values if v is not None]
@@ -1316,22 +1321,23 @@ def _recoil_control_signal(cur, username: str) -> Optional[dict]:
 
         side_blocks = {}
         for side, entries in by_side.items():
-            drifts = [e[2] for e in entries if e[2] is not None]
+            magnitudes = [e[6] for e in entries if e[6] is not None]
             median_pitch = _median([e[4] for e in entries if e[4] is not None])
             side_blocks[side] = {
-                "avg_vertical_drift_deg": avg(drifts),
+                "avg_vertical_drift_deg": avg(e[2] for e in entries),
+                "avg_abs_vertical_drift_deg": avg(magnitudes),
                 "avg_spread_deg": avg(e[3] for e in entries),
                 "median_first_pitch_deg": None if median_pitch is None else round(median_pitch, 2),
                 "tap_ratio": avg(e[5] for e in entries),
                 "rounds": len(entries),
-                "trend": _accuracy_trend([-abs(d) for d in drifts],
+                "trend": _accuracy_trend([-m for m in magnitudes],
                                          stable_threshold=RECOIL_TREND_STABLE_DEG),
             }
 
         recent_ids = set(match_order[-RECOIL_RECENT_MATCHES:])
         earlier_ids = set(match_order) - recent_ids
-        recent = [abs(f(r[3])) for r in rows if r[0] in recent_ids and r[3] is not None]
-        earlier = [abs(f(r[3])) for r in rows if r[0] in earlier_ids and r[3] is not None]
+        recent = [f(r[8]) for r in rows if r[0] in recent_ids and r[8] is not None]
+        earlier = [f(r[8]) for r in rows if r[0] in earlier_ids and r[8] is not None]
         recent_vs_baseline = None
         if recent and earlier:
             recent_vs_baseline = {
@@ -1495,6 +1501,7 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                               rec-parser-sourced engagement data exists yet (issue #68),
      "recoil_control": {"rounds": int, "bursts": int, "ray_coverage_pct": float,
                          "by_side": {side: {"avg_vertical_drift_deg": float,
+                                             "avg_abs_vertical_drift_deg": float,
                                              "avg_spread_deg": float,
                                              "median_first_pitch_deg": float,
                                              "tap_ratio": float, "rounds": int,
@@ -1504,9 +1511,10 @@ def get_coaching_signals(username: str) -> Optional[dict]:
                                                  "matches_recent": int} | None}
                         | None when fewer than MIN_COACHING_ROUNDS rounds carry burst data.
                         rounds counts every row with burst data; by_side counts only rows whose
-                        side is known, so the two need not reconcile. trend and
-                        vertical_drift_delta_deg run on the magnitude of the drift: improving
-                        means the aim ends a burst closer to where it started, whichever
+                        side is known, so the two need not reconcile. avg_vertical_drift_deg is
+                        signed (which way the muzzle tends to go); avg_abs_vertical_drift_deg is
+                        the size of the drift, and trend and vertical_drift_delta_deg run on it:
+                        improving means the aim ends a burst closer to where it started, whichever
                         direction it wandered, and a negative delta means less drift recently.}
     """
     try:

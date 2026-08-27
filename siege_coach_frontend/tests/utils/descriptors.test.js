@@ -1056,6 +1056,14 @@ describe('replay_coaching_signal', () => {
     })
   })
 
+  it('recoil_control: the tile shows drift magnitude, not the signed mean that can cancel to 0', () => {
+    const cards = structuredCards('how is my recoil control?', replayCoaching([
+      { side: 'Attacker', avg_vertical_drift_deg: 0.0, avg_abs_vertical_drift_deg: 4.5,
+        rounds: 16, trend: 'improving', ray_coverage_pct: 90 },
+    ]))
+    expect(cards[0].tiles[0]).toEqual({ label: 'ATTACKER', value: '4.5° drift ↑', tone: 'good' })
+  })
+
   it('recoil_control: adds a coverage tile only when attribution was thin', () => {
     const row = { side: 'Attacker', avg_vertical_drift_deg: 5.2, rounds: 16, trend: null, ray_coverage_pct: 62.5 }
     const cards = structuredCards('recoil?', replayCoaching([row]))

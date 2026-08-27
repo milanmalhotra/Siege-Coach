@@ -608,14 +608,18 @@ ranked on accuracy against the player's baseline rather than treated as losses.
 ], ... }
 // recoil_control -- one row per side with burst data (v3.69)
 { "rows": [
-  { "side": "Attacker", "avg_vertical_drift_deg": 5.2, "avg_spread_deg": 1.5,
-    "median_first_pitch_deg": -6.0, "tap_ratio": 0.25, "rounds": 16, "trend": "improving",
-    "ray_coverage_pct": 90.0 },
-  { "side": "Defender", "avg_vertical_drift_deg": 7.1, "avg_spread_deg": 2.0,
-    "median_first_pitch_deg": -8.0, "tap_ratio": 0.3, "rounds": 8, "trend": "declining",
-    "ray_coverage_pct": 90.0 }
+  { "side": "Attacker", "avg_vertical_drift_deg": 5.2, "avg_abs_vertical_drift_deg": 5.6,
+    "avg_spread_deg": 1.5, "median_first_pitch_deg": -6.0, "tap_ratio": 0.25, "rounds": 16,
+    "trend": "improving", "ray_coverage_pct": 90.0 },
+  { "side": "Defender", "avg_vertical_drift_deg": 7.1, "avg_abs_vertical_drift_deg": 7.4,
+    "avg_spread_deg": 2.0, "median_first_pitch_deg": -8.0, "tap_ratio": 0.3, "rounds": 8,
+    "trend": "declining", "ray_coverage_pct": 90.0 }
 ], ... }
 ```
+
+`avg_vertical_drift_deg` is signed (which way the muzzle tends to go); `avg_abs_vertical_drift_deg`
+is the size of the drift, and `trend` runs on it, since a round mixing rising and falling bursts
+cancels toward 0 in the signed mean (issue #334).
 
 Win rates are 0-100 scale, not 0-1 fractions. `trend` is `"improving"` | `"declining"` |
 `"stable"` | `null` (too few rounds on that side to say).
