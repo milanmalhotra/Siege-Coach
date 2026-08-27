@@ -1291,7 +1291,8 @@ def _recoil_spray(cur, username: str) -> Optional[dict]:
         FROM replay_shot_bursts rsb
         JOIN replay_matches rm ON rm.match_id = rsb.match_id
         WHERE LOWER(rsb.username) = LOWER(%s) AND rsb.shots >= %s
-          AND rsb.path IS NOT NULL AND rsb.weapon IS NOT NULL
+          AND rsb.path IS NOT NULL AND rsb.vertical_drift_deg IS NOT NULL
+          AND rsb.spread_deg IS NOT NULL AND rsb.weapon IS NOT NULL
         """ + _exclude_custom_sql("rm.match_type") + """
         ORDER BY rm.played_at NULLS LAST, rsb.match_id, rsb.round_number,
                  rsb.started_at_secs DESC
@@ -1394,13 +1395,19 @@ def _recoil_control_signal(cur, username: str) -> Optional[dict]:
                 "matches_recent": len(recent_ids),
             }
 
+        try:
+            spray = _recoil_spray(cur, username)
+        except Exception:
+            logger.exception("recoil spray failed for username=%s", username)
+            spray = None
+
         return {
             "rounds": len(rows),
             "bursts": sum(r[2] for r in rows),
             "ray_coverage_pct": avg(f(r[7]) for r in rows),
             "by_side": side_blocks,
             "recent_vs_baseline": recent_vs_baseline,
-            "spray": _recoil_spray(cur, username),
+            "spray": spray,
         }
     except Exception:
         logger.exception("recoil_control failed for username=%s", username)

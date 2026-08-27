@@ -3948,6 +3948,26 @@ def test_recoil_spray_excludes_custom_matches(recoil_rows, db_conn):
         db_conn.commit()
 
 
+def test_recoil_spray_failure_leaves_the_tiles_intact(recoil_rows):
+    with mock.patch.object(replay_ingest, "_recoil_spray", side_effect=RuntimeError("boom")):
+        rc = replay_ingest.get_coaching_signals("RecoilTester")["recoil_control"]
+    assert rc is not None and "Attacker" in rc["by_side"]
+    assert rc["spray"] is None
+
+
+def test_recoil_spray_keeps_top_three_weapons_by_count_then_name(recoil_rows, db_conn):
+    cur = db_conn.cursor()
+    for weapon, n in (("MP5", 7), ("AK-12", 9), ("417", 7), ("R4-C", 6)):
+        _seed_bursts(cur, "test-recoil-m4", "CapTester", weapon, n, marker=1.0)
+    # CapTester also needs MIN_COACHING_ROUNDS rounds of burst data for the block to exist.
+    _seed_recoil_rounds(cur, "test-recoil-m4", datetime(2026, 8, 4, tzinfo=timezone.utc),
+                        {"Attacker": [2.0] * 10}, username="CapTester")
+    db_conn.commit()
+    spray = replay_ingest.get_coaching_signals("CapTester")["recoil_control"]["spray"]
+    assert [(w["weapon"], w["bursts"]) for w in spray["weapons"]] == [
+        ("AK-12", 9), ("417", 7), ("MP5", 7)]
+
+
 def test_get_coaching_signals_recoil_control_trend_on_drift_magnitude(recoil_rows):
     # Drift going -2 to -5 is more drift, not less, so it must read as declining and the
     # baseline delta must be positive.
