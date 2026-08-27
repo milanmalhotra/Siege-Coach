@@ -2,11 +2,12 @@
 
 ## v3.72: The Spray Itself
 
-**Narration eval 10/10 on two back-to-back runs, including `recoil_control_two_sides` near the
-600-character cap on both. Live smoke 45/46 on two back-to-back runs (the one red is #333, the
-15.625 rounding tie, unchanged). pytest 1338 passed, 1 skipped (+10). vitest 367/367 (+6). eslint
-clean. SQL, router and retrieval evals not re-run: `sql.py`, `router.py` and the schema chunks are
-unchanged. API eval not re-run: `server.py` untouched. Issue #336.**
+**Narration eval 10/10 on two back-to-back runs, including `recoil_control_two_sides` at 429 and
+405 characters against the 600-character cap. Live smoke 45/46 on two back-to-back runs (the
+one red is #333, the 15.625 rounding tie, unchanged). pytest 1340 passed, 1 skipped (+12).
+vitest 367/367 (+6). eslint clean. SQL, router and retrieval evals not re-run: `sql.py`,
+`router.py` and the schema chunks are unchanged. API eval not re-run: `server.py` untouched.
+Issue #336.**
 
 The spray overlay is live end to end. `burst_metrics()` now keeps each burst's per-bullet path,
 `[dyaw, dpitch]` in degrees from the burst's first bullet with pitch positive up, instead of
@@ -19,7 +20,8 @@ no weapon clears the floor. `answer_coaching_signal()` returns `spray` alongside
 never sees it, and its note gained one sentence telling the model the chart already shows the
 spray pattern so it doesn't try to describe the geometry itself. The frontend renders one card per
 weapon: a square yaw-by-pitch scatter of every kept path, origin-anchored, muzzle climb as the
-title.
+title. A spray-computation failure now degrades to `spray: null` rather than nulling out the rest
+of `recoil_control`, so the per-side tiles still render with their own data intact.
 
 Re-deriving all 42 stored matches (`scripts/rederive_replays.py`) wrote 0 failures and left every
 one of 3060 stored bursts with a path. GreasyJam's top three weapons by the card's own ranking are
