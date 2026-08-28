@@ -1,5 +1,55 @@
 # Changelog
 
+## v3.73: The Fight Itself
+
+**Narration eval 11/11 on two back-to-back runs (up from 10 cases; the new
+`engagement_caption_saw_first_fired_second` case passed both). API eval 12/12 on two
+back-to-back runs. Live smoke 45/46 on two back-to-back runs (the one red is #333, the 15.625
+rounding tie, unchanged). pytest 1363 passed, 1 skipped (+23). vitest 377/377 (+10). eslint
+clean. SQL, router and retrieval evals not re-run: `sql.py`, `router.py` and the schema chunks
+are unchanged.**
+
+A player can now see the fight itself, not just its outcome. The replay endpoint gains
+`players[].shots`, one entry per bullet with its firing origin, yaw, pitch and range; `hit` and
+`target` are on the wire already but populate only once matches are re-ingested against
+r6-rec-parser 0.4.0 (below). It also gains `unattributed_shots`, rays the parser could not link
+to a shooter, and `engagements[]`, one per kill, each carrying a `facts` block computed by pure
+functions in `domain/engagement_facts.py`: first sight (whoever had the other inside a 45 degree
+facing cone within 30 meters first, and by how many seconds), first shot, reaction time, shots
+fired per side, distance at the kill, whether the victim was moving, and coverage flags for
+whether each side has rays and position frames. First sight is a field-of-view claim, not a
+line-of-sight one; walls are not in the data, and the facts and their narration say "field of
+view," never "could see." The clip window itself is 3 seconds before whichever comes first among
+first sight, first shot or the kill, and 1 second after the kill, bounded by a 10 second fight
+window. `get_match_detail()` calls the same helper, so the match-detail card's `engagements` list
+and its `origin` carry the identical facts and clocks the replay viewer uses, and
+`answer_match_detail()` captions up to two of the asked player's fights in the highlighted round
+through `narrate_rows()`, budgeted by `ENGAGEMENT_CAPTIONS_MAX`. ADR-0021 records the decision to
+compute facts at request time from the same frames the viewer draws rather than a new table or a
+separate endpoint.
+
+The frontend adds a FIGHTS list to the round tabs, each entry with a Play action that opens the
+replay viewer straight into clip mode: playback confined to the engagement's window at half
+speed, the map cropped to the two players with a 3x zoom cap so a point-blank fight does not fill
+the viewport with two operator icons, shot lines with a 0.25 second lifetime, bystanders dimmed,
+and the caption shown under the controls.
+
+Three fix rounds landed alongside the feature. A malformed ray now gets skipped rather than
+blanking the whole round's shots. An engagement-facts failure on match detail is contained per
+round instead of failing the request. Shot lines, which only ever made sense inside a clip's
+narrow window, are now scoped to clip mode rather than drawn across full playback.
+
+**Deferred, on purpose.** The first-person panel is phase 2. Hit flashes and miss angles are
+phase 3: they need `hit`, `hitIndex`, `hitLink` and `target` on every ray, which r6-rec-parser
+0.4.0 (released 2026-08-27 as 14060d5) now emits, but no match in the local database has been
+re-ingested against it yet, and the ray channel still misses some bullets on the parser's own
+side (parser #41). Routing "show me the fight where X killed me" straight into a clip, instead of
+requiring the round tabs, is Siege Coach #338. The FIGHTS caption passes `kill_cause` straight
+into `narrate_rows()` without checking `kill_cause_confirmed`, so it can state a cause as fact
+in the same sentence where the kill feed itself hedges with a fallback weapon; noted here as a
+follow-up to file, not filed. The replay viewer's round tabs still map by array index rather than
+round number.
+
 ## v3.72: The Spray Itself
 
 **Narration eval 10/10 on two back-to-back runs, including `recoil_control_two_sides` at 429 and
