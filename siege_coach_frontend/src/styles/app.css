@@ -1049,6 +1049,15 @@
   min-width: 46px;
 }
 
+/* FightsListView only, since its rows span every round, unlike RoundTabs' kill feed which
+   is already scoped to the active tab. */
+.engagement-round {
+  color: var(--accent);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  min-width: 28px;
+}
+
 .engagement-text {
   color: var(--text);
 }
@@ -1427,6 +1436,14 @@
   padding: 0;
 }
 
+.replay-clip-title {
+  color: var(--text);
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  margin: 0 0 8px;
+}
+
 .replay-clip-caption {
   color: var(--text-dim);
   font-size: var(--font-size-base);
@@ -1439,6 +1456,12 @@
   margin: 4px 0 0;
 }
 
+.replay-launch-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .replay-launch-button {
   background: var(--accent);
   border: none;
@@ -1446,6 +1469,20 @@
   color: var(--accent-contrast);
   cursor: pointer;
   padding: 8px 16px;
+}
+
+.replay-fights-button {
+  background: none;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  color: var(--accent);
+  cursor: pointer;
+  padding: 8px 16px;
+}
+
+.replay-fights-button:hover {
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
 
 .replay-launch-unavailable {
@@ -1589,6 +1626,13 @@
   top: 12px;
   transform: translateX(-50%);
   z-index: 1;
+}
+
+.replay-score-bar-inline {
+  margin: 0 auto 8px;
+  position: static;
+  transform: none;
+  width: fit-content;
 }
 
 .replay-score-team {

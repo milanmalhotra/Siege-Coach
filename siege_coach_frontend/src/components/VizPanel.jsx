@@ -9,6 +9,7 @@ import MatchReplayLaunch from './charts/MatchReplayLaunch.jsx'
 import EmptyCard from './charts/EmptyCard.jsx'
 import ComparePanel from './charts/ComparePanel.jsx'
 import MatchReplayView from './MatchReplayView.jsx'
+import FightsListView from './FightsListView.jsx'
 import SourceBadge from './SourceBadge.jsx'
 
 export const RENDERERS = {
@@ -28,10 +29,28 @@ export const RENDERERS = {
 
 export default function VizPanel({ spec, onAsk }) {
   const [openReplay, setOpenReplay] = useState(null)
+  const [openFights, setOpenFights] = useState(null)
   const [prevSpec, setPrevSpec] = useState(spec)
   if (spec !== prevSpec) {
     setPrevSpec(spec)
     setOpenReplay(null)
+    setOpenFights(null)
+  }
+
+  function openFightsFor(launchCard) {
+    const roundTabsCard = spec.cards.find((c) => c.kind === 'round-tabs')
+    const fights = (roundTabsCard?.rounds ?? []).flatMap((r) => (r.engagements ?? []).map((e) => ({
+      ...e,
+      roundLabel: r.label,
+      roundNumber: r.roundNumber,
+    })))
+    setOpenFights({
+      matchId: launchCard.match_id,
+      map: launchCard.map,
+      roundsCount: launchCard.rounds_count,
+      focalUsername: launchCard.focal_username,
+      fights,
+    })
   }
 
   if (openReplay) {
@@ -43,7 +62,25 @@ export default function VizPanel({ spec, onAsk }) {
         focalUsername={openReplay.focalUsername}
         initialRoundNumber={openReplay.roundNumber ?? 0}
         clip={openReplay.clip ?? null}
+        backLabel={openFights ? 'Fights List' : 'Match Summary'}
         onBack={() => setOpenReplay(null)}
+      />
+    )
+  }
+
+  if (openFights) {
+    return (
+      <FightsListView
+        fights={openFights.fights}
+        onSelectFight={(fight) => setOpenReplay({
+          matchId: openFights.matchId,
+          map: openFights.map,
+          roundsCount: openFights.roundsCount,
+          focalUsername: openFights.focalUsername,
+          roundNumber: fight.roundNumber,
+          clip: fight,
+        })}
+        onBack={() => setOpenFights(null)}
       />
     )
   }
@@ -75,7 +112,7 @@ export default function VizPanel({ spec, onAsk }) {
                   )}
                 </p>
               )}
-              <Renderer card={card} onOpenReplay={setOpenReplay} onAsk={onAsk} />
+              <Renderer card={card} onOpenReplay={setOpenReplay} onOpenFights={openFightsFor} onAsk={onAsk} />
               {card.verdict && <p className="rajdhani card-verdict">{card.verdict}</p>}
             </div>
           )

@@ -13,7 +13,8 @@ import {
 } from '../utils/replayClip.js'
 
 export default function MatchReplayView({
-  matchId, map, roundsCount, focalUsername, initialRoundNumber = 0, clip = null, onBack,
+  matchId, map, roundsCount, focalUsername, initialRoundNumber = 0, clip = null,
+  backLabel = 'Match Summary', onBack,
 }) {
   const [roundNumber, setRoundNumber] = useState(initialRoundNumber)
   const [roundsCache, setRoundsCache] = useState({})
@@ -40,6 +41,10 @@ export default function MatchReplayView({
   const round = roundsCache[roundNumber]
   const calibration = getMapCalibration(map)
   const activeClip = clipMode && clip ? clip : null
+  const clipTitle = activeClip
+    ? `${activeClip.roundLabel ? `${activeClip.roundLabel} ` : ''}${activeClip.clock}, `
+      + `${activeClip.killer} killed ${activeClip.victim}`
+    : null
   const fpvCandidates = fpvCandidatesFor(activeClip, round?.players)
   const fpvFocal = fpvUsername
     ?? fpvCandidates.find((n) => n.toLowerCase() === focalUsername?.toLowerCase())
@@ -114,7 +119,7 @@ export default function MatchReplayView({
   return (
     <div className="match-replay-view">
       <button type="button" className="replay-breadcrumb rajdhani" onClick={onBack}>
-        &larr; Match Summary
+        &larr; {backLabel}
       </button>
 
       <div className="round-tab-strip rajdhani" role="tablist">
@@ -157,11 +162,17 @@ export default function MatchReplayView({
               &larr; Back to round
             </button>
           )}
+          {clipTitle && <p className="replay-clip-title rajdhani">{clipTitle}</p>}
           <p className="rajdhani replay-legend-hint">Toggle an operator to hide them from the replay</p>
           <PlayerLegend players={round.players} hiddenPlayers={hiddenPlayers} onToggle={togglePlayer} />
+          {activeClip && (
+            <ReplayScoreBar teams={round.teams} origin={round.origin} elapsed={elapsed} inline />
+          )}
           <div className={activeClip && fpvFocal ? 'replay-clip-columns' : undefined}>
             <div className="replay-map-wrapper">
-              <ReplayScoreBar teams={round.teams} origin={round.origin} elapsed={elapsed} />
+              {!activeClip && (
+                <ReplayScoreBar teams={round.teams} origin={round.origin} elapsed={elapsed} />
+              )}
               <ReplayMapViewport
                 calibration={calibration}
                 players={round.players}
