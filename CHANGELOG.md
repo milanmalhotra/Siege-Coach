@@ -1,5 +1,56 @@
 # Changelog
 
+## v3.75: Through the Crosshair
+
+**pytest 1375 passed, 1 skipped (+1). vitest 391/391 (+10). eslint clean. Narration eval not
+re-run: its 12 cases are frozen inline rows, not live `engagement_facts.py` output, so the yaw
+fix below cannot move the score. SQL, router, retrieval and API evals not re-run: `sql.py`,
+`router.py`, `server.py`, `eval/api_cases.json` and the schema chunks are unchanged.**
+
+`in_view()` has been wrong since it shipped in v3.73. The parser's yaw, for both position frames
+and shot rays, is a quarter turn from math convention: `yaw = atan2(dy, dx) - 90`, confirmed on
+931 rays geometrically linked to a hit (median -90.00 degrees, p10 -90.04, p90 -89.96). v3.73 and
+v3.74 compared a math bearing straight against that raw yaw, so the field-of-view test was judged
+90 degrees off, and every fact built on it, `first_sight`, its `lead_s`, `reaction_s`, and the "saw
+them first" caption sentence, was wrong for as long as those two versions were live. Facts are
+computed at request time from stored frames rather than persisted, so there is no backfill; it
+means the captions those two versions actually showed players were incorrect. The earlier check
+that position yaw and ray yaw agree with each other only proved internal consistency, not that
+either matched math convention. The fix is `YAW_TO_BEARING_OFFSET_DEG` (90) and a
+`yaw_to_bearing_deg()` helper in `siege_coach_backend/domain/engagement_facts.py`, applied before
+the facing-cone comparison. Recomputing all 485 engagements on the local database's 0.4.0 matches
+shows the size of the miss: `first_sight.player` goes non-null on 80.0% of them, up from 65.8%,
+and among engagements that had a sighted player either way, it changes on 191 and something about
+the engagement's facts changes on 270.
+
+The first-person panel that motivated finding the bug ships alongside the fix. `firstPerson.js`
+is pure geometry, no rendering: a 90 degree horizontal field of view (`FPV_FOV_DEG`), a 1.8 by 0.6
+meter body box (`BODY_HEIGHT_M`, `BODY_WIDTH_M`), a 60 meter draw distance (`FPV_MAX_RANGE_M`),
+and a camera pitch taken from the last shot fired within 1 second of the current frame. Each
+other player projects as a box at their true angular size rather than a fixed icon, so someone
+far away reads as small the way they would in the game itself; the opponent's box is outlined,
+gets a fill the instant a ray lands on them, and recent shots draw as crosshair dots. `FirstPersonView`
+sits beside the map in clip mode with a Swap view control that flips the camera between killer
+and victim. Its left/right handedness was proved against the map's own calibration during review
+rather than assumed.
+
+The first cut of the panel was unreadable: labels and the title rendered at 4 to 5 px in the
+two-column clip layout because `container-type` sat on the panel itself instead of an ancestor,
+so its own collapse media query never fired at any width that mattered. Moving `container-type:
+inline-size` to `.match-replay-view` and switching the column-collapse rule to a container query
+fixes the layout; label and title font sizes go up to match. `FirstPersonView` now also honors
+the `hiddenPlayers` set the map already respects, dropping hidden others from its target list
+without ever hiding the focal player from their own view, and `fpvCandidatesFor` dedupes
+killer/victim by lowercase username so a self-kill no longer offers a Swap view button that
+would swap to nothing.
+
+**Deferred, on purpose.** FPV labels can still overlap when targets cluster close together. Two
+pieces of data the parser already provides are not drawn yet: per-bullet miss angle
+(`target.miss_deg`) as a ring around the intended target, and a pulsing rather than static hit
+flash. `SIGHT_RANGE_M` (30) and `SIGHT_HALF_ANGLE_DEG` (45) are still unvalidated assumptions,
+not measured constants like the yaw offset was; they are worth checking against linked hits the
+same way. The replay viewer's round tabs still map by array index rather than round number.
+
 ## v3.74: Which Shots Landed
 
 **Narration eval 11/12, 12/12, 12/12 across three runs (up from 11 cases; the one red is
