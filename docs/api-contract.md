@@ -492,24 +492,28 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
     ]
   },
   "explanation": "...",                // LLM match summary, or null
-  "highlight_round": 1,                // 0-based round_number the viz should open on
-                                        // (issue #217) -- deterministic, not LLM-chosen:
+  "highlight_round": 1,                // 0-based round_number, deterministic, not LLM-chosen:
                                         // "username"'s first clutch round, else their
                                         // highest-kill round (ties toward the more recent
                                         // round), else their most recent round. null when
-                                        // there's no match_detail to highlight into.
+                                        // there's no match_detail to highlight into. Bounds
+                                        // the narration caption budget and the frontend's
+                                        // highlightRoundIndex; the round tabs themselves open
+                                        // on R1 regardless.
   "error": null, "retries": 0,
   "source": "replay_match_detail"
 }
 ```
 
-Chat bubble shows `explanation`; viz renders match tiles (scoped to `username`), a "View Match
-Replay" launch card, and a round-tabs card carrying both sides' scoreboards and that round's kill
-feed. `username` is echoed back precisely so the tiles can stay player-scoped now that
-`rounds[]` holds the whole lobby. The round-tabs card opens on `highlight_round` (falling back
-to the first round when absent or unmatched) and tone-highlights `username`'s own scoreboard
-row (issue #217), instead of always opening on R1 and rendering the asked player identically
-to everyone else in the lobby.
+Chat bubble shows `explanation`; viz renders match tiles (scoped to `username`), a launch card
+with two actions ("View Match Replay" and "Investigate Individual Fights", the latter listing
+every engagement across the whole match, not just one round), and a round-tabs card carrying
+both sides' scoreboards and that round's kill feed. `username` is echoed back precisely so the
+tiles can stay player-scoped now that `rounds[]` holds the whole lobby. The round-tabs card
+always opens on R1, so the player picks a round themselves; it tone-highlights `username`'s own
+scoreboard row regardless of which round is open. `highlight_round` still resolves to an array
+index on the card (`highlightRoundIndex`), kept for a future "jump to the interesting round"
+affordance, but nothing auto-selects it.
 
 `rounds[].origin` is the same `origin` the replay endpoint returns for that round. The card
 needs it because `engagements[].kill_t` is elapsed while `kill_feed[].time_in_seconds` counts

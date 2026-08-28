@@ -1,5 +1,39 @@
 # Changelog
 
+## v3.77: Pick a Fight
+
+**pytest not re-run: no backend file changed on this branch. vitest 395/395 (+1). eslint clean.
+No eval suite re-run: nothing in `siege_coach_backend/` or `eval/` changed.**
+
+Three small navigation fixes from the v3.75 browser check, bundled into one frontend branch
+(#348, #347, #344).
+
+The match-detail round tabs used to open on `highlight_round`, the backend's judgment of the
+most narration-worthy round (a clutch, else the highest-kill round, else the most recent). On a
+real match that landed on round 2, and reading as a bug: the player wants to pick their own
+round, not have one chosen for them. The tabs now always open on R1; `highlight_round` still
+resolves to `highlightRoundIndex` on the round-tabs card, kept for a future "jump to the
+interesting round" affordance, but nothing auto-selects it (#344).
+
+In clip mode, the score bar used to sit absolutely positioned over the map, covering a real
+slice of it once the crop zoomed in on the fight. It now renders above the map as a normal flow
+element in clip mode, and is untouched in full-round mode (#347).
+
+The FIGHTS block that used to sit under the kill feed inside each round tab, one round at a
+time, is gone. In its place, the match-replay launch card now carries two actions: "View Match
+Replay" as before, and a new "Investigate Individual Fights", which lists every engagement
+across the whole match, round label included. Selecting one opens the clip with a title line
+naming the fight ("R2 2:37, Beasttothebone2 killed RockTunicJ") and a breadcrumb back to the
+fights list rather than the match summary; that behavior falls out of `VizPanel`'s existing
+`openReplay` state layering over the new `openFights` state, with no extra bookkeeping needed
+for which list to return to. The data path is untouched: the same per-round `engagements` the
+FIGHTS block already read is just flattened across rounds in `VizPanel` instead (#348). `#338`
+(routing "show me that fight") is a later branch, not this one.
+
+**Deferred, on purpose.** `VizPanel`'s fight-flattening is a pure transformation living inline
+in a component, so nothing pins its `roundLabel`/`roundNumber` tagging the way this project's
+pure-logic-only test convention otherwise would; tracked as #352.
+
 ## v3.76: Above and Below
 
 **pytest 1377 passed, 1 skipped (+2). vitest 394/394 (+3). eslint clean. Live smoke 45/46 (97%)
