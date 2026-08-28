@@ -1,7 +1,7 @@
 import pytest
 
 from siege_coach_backend.domain.engagement_facts import (
-    CLIP_LEAD_S, CLIP_TAIL_S, SIGHT_HALF_ANGLE_DEG, SIGHT_RANGE_M,
+    CLIP_LEAD_S, CLIP_TAIL_S, EYE_HEIGHT_M, SIGHT_HALF_ANGLE_DEG, SIGHT_RANGE_M,
     engagement_facts, frame_at, in_view,
 )
 
@@ -12,7 +12,7 @@ def frames(points):
 
 
 def shot(t, yaw=0.0, pitch=0.0, **extra):
-    return {"t": t, "x": 0.0, "y": 0.0, "z": 1.18, "yaw": yaw, "pitch": pitch,
+    return {"t": t, "x": 0.0, "y": 0.0, "z": EYE_HEIGHT_M, "yaw": yaw, "pitch": pitch,
             "range_m": 10.0, **extra}
 
 
@@ -43,6 +43,18 @@ def test_in_view_cone_edge_uses_half_angle_and_wraps_across_360():
     import math
     r = math.radians(just_out)
     assert not in_view(viewer, {"t": 0, "x": 10 * math.cos(r), "y": 10 * math.sin(r), "z": 0.0, "yaw": 0.0})
+
+
+def test_in_view_false_when_elevation_exceeds_the_half_angle():
+    # dead-on horizontal bearing (yaw -90 faces +x), but 6 m up over 5 m of ground distance
+    # is atan2(6, 5) = 50.2 degrees of elevation, well past the 45 degree half angle.
+    viewer = {"t": 0, "x": 0.0, "y": 0.0, "z": 0.0, "yaw": -90.0}
+    assert not in_view(viewer, {"t": 0, "x": 5.0, "y": 0.0, "z": 6.0, "yaw": 0.0})
+
+
+def test_in_view_true_same_floor_with_small_z_difference():
+    viewer = {"t": 0, "x": 0.0, "y": 0.0, "z": 0.0, "yaw": -90.0}
+    assert in_view(viewer, {"t": 0, "x": 5.0, "y": 0.0, "z": 0.2, "yaw": 0.0})
 
 
 def test_frame_at_returns_latest_frame_not_after_t():

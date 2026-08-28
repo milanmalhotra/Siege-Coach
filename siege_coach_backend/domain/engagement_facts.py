@@ -10,15 +10,14 @@ from typing import Dict, List, Optional
 SIGHT_HALF_ANGLE_DEG = 45.0   # matches the viewer's facing cone
 SIGHT_RANGE_M = 30.0
 YAW_TO_BEARING_OFFSET_DEG = 90.0   # the parser's yaw is atan2(dy, dx) - 90, positions and rays alike
+EYE_HEIGHT_M = 1.18            # ray-origin height above the parser's trace-root z (same fact the shot-ray
+                                # fixtures use); cancels out of in_view's dz, so unused below, but is the
+                                # named source of truth siege_coach_frontend/src/utils/firstPerson.js mirrors
 FIGHT_WINDOW_S = 10.0         # a fight can start this long before the kill, not earlier
 CLIP_LEAD_S = 3.0
 CLIP_TAIL_S = 1.0
 MOVING_THRESHOLD_M = 0.5
 SLOW_REACTION_S = 0.5
-
-
-def _angle_diff_deg(a: float, b: float) -> float:
-    return abs((a - b + 180.0) % 360.0 - 180.0)
 
 
 def _ground_distance(p: dict, q: dict) -> float:
@@ -31,14 +30,29 @@ def yaw_to_bearing_deg(yaw: float) -> float:
 
 
 def in_view(viewer: dict, other: dict) -> bool:
-    """True when other is inside viewer's facing cone and within SIGHT_RANGE_M."""
+    """True when other is inside viewer's facing cone (both bearing and elevation) and
+    within SIGHT_RANGE_M. Range stays a horizontal (ground) distance; the cone itself is
+    a 3D solid angle around a level (pitch-0) aim, matching the first-person camera model."""
     if viewer.get("yaw") is None:
         return False
     dist = _ground_distance(viewer, other)
     if dist > SIGHT_RANGE_M or dist == 0:
         return False
-    bearing = math.degrees(math.atan2(other["y"] - viewer["y"], other["x"] - viewer["x"]))
-    return _angle_diff_deg(bearing, yaw_to_bearing_deg(viewer["yaw"])) <= SIGHT_HALF_ANGLE_DEG
+
+    bearing_rad = math.radians(yaw_to_bearing_deg(viewer["yaw"]))
+    aim = (math.cos(bearing_rad), math.sin(bearing_rad), 0.0)
+
+    # EYE_HEIGHT_M is added to both ends, so it cancels out of dz; kept out of the
+    # subtraction below rather than written and canceled.
+    dx = other["x"] - viewer["x"]
+    dy = other["y"] - viewer["y"]
+    dz = other["z"] - viewer["z"]
+    norm = math.sqrt(dx * dx + dy * dy + dz * dz)   # nonzero: dist == 0 already returned above
+    other_dir = (dx / norm, dy / norm, dz / norm)
+
+    dot = aim[0] * other_dir[0] + aim[1] * other_dir[1] + aim[2] * other_dir[2]
+    angle_deg = math.degrees(math.acos(max(-1.0, min(1.0, dot))))
+    return angle_deg <= SIGHT_HALF_ANGLE_DEG
 
 
 def frame_at(frames: List[dict], t: float) -> Optional[dict]:
