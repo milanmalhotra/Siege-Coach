@@ -6,13 +6,16 @@ import { frameAtElapsed } from '../utils/replayPlayback.js'
 // map panel draws, so the panel can never disagree with it or state a number of its own.
 export default function FirstPersonView({
   players, focalUsername, opponentUsername, elapsed, width = 900, height = 500,
+  hiddenPlayers = new Set(),
 }) {
   const focal = players?.find((p) => p.username.toLowerCase() === focalUsername?.toLowerCase())
   if (!focal) return null
 
   const cam = frameAtElapsed(focal.frames, elapsed)
   const camPitch = cameraPitchDeg(focal.shots, elapsed)
-  const others = players.filter((p) => p !== focal)
+  // The focal player drives the camera and is never in `others`, so hiding them from the
+  // legend cannot blank their own view.
+  const others = players.filter((p) => p !== focal && !hiddenPlayers.has(p.username))
   // No yaw at this frame means no facing to render from: the panel keeps its title so the view
   // still reads as present, but shows nothing it cannot place.
   const targets = visibleTargets(focal, others, elapsed, width, height)
@@ -59,17 +62,17 @@ export default function FirstPersonView({
         </g>
       ))}
       <line
-        x1={width / 2 - 12}
+        x1={width / 2 - 16}
         y1={height / 2}
-        x2={width / 2 + 12}
+        x2={width / 2 + 16}
         y2={height / 2}
         className="replay-fpv-crosshair"
       />
       <line
         x1={width / 2}
-        y1={height / 2 - 12}
+        y1={height / 2 - 16}
         x2={width / 2}
-        y2={height / 2 + 12}
+        y2={height / 2 + 16}
         className="replay-fpv-crosshair"
       />
       {dots.map((d, i) => (
@@ -77,7 +80,7 @@ export default function FirstPersonView({
           key={i}
           cx={d.x}
           cy={d.y}
-          r={4}
+          r={5}
           className={`replay-fpv-dot ${d.hit ? 'replay-fpv-dot-hit' : ''}`}
         />
       ))}

@@ -8,7 +8,8 @@ import ReplayScoreBar from './ReplayScoreBar.jsx'
 import { toggleHidden } from '../utils/replayToggles.js'
 import { getMapCalibration } from '../utils/mapCalibration.js'
 import {
-  CLIP_DEFAULT_SPEED, clampElapsed, clipBounds, hitLinkLine, paddingPx, playFrom,
+  CLIP_DEFAULT_SPEED, clampElapsed, clipBounds, fpvCandidatesFor, hitLinkLine, paddingPx,
+  playFrom,
 } from '../utils/replayClip.js'
 
 export default function MatchReplayView({
@@ -39,13 +40,7 @@ export default function MatchReplayView({
   const round = roundsCache[roundNumber]
   const calibration = getMapCalibration(map)
   const activeClip = clipMode && clip ? clip : null
-  // The camera can only sit on a participant the round captured frames for: a kill can name a
-  // player with no positions at all. Victim first, so it wins when the user was following
-  // neither of the two.
-  const fpvCandidates = activeClip
-    ? [activeClip.victim, activeClip.killer].filter((n) => n && round?.players?.some(
-      (p) => p.username.toLowerCase() === n.toLowerCase()))
-    : []
+  const fpvCandidates = fpvCandidatesFor(activeClip, round?.players)
   const fpvFocal = fpvUsername
     ?? fpvCandidates.find((n) => n.toLowerCase() === focalUsername?.toLowerCase())
     ?? fpvCandidates[0]
@@ -185,6 +180,7 @@ export default function MatchReplayView({
                   focalUsername={fpvFocal}
                   opponentUsername={fpvOpponent}
                   elapsed={elapsed}
+                  hiddenPlayers={hiddenPlayers}
                 />
                 {fpvCandidates.length > 1 && (
                   <button

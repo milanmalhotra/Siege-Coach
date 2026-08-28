@@ -54,6 +54,25 @@ export function activeHits(players, elapsedS) {
   return out
 }
 
+// Victim first, so it wins when the focal player is following neither of the two. Deduped by
+// lowercase username: a self-kill names the same player as both victim and killer, which would
+// otherwise produce a no-op Swap button. Only players the round captured frames for qualify --
+// a kill can name a player with no positions at all.
+export function fpvCandidatesFor(engagement, players) {
+  if (!engagement) return []
+  const seen = new Set()
+  const out = []
+  for (const name of [engagement.victim, engagement.killer]) {
+    if (!name) continue
+    const key = name.toLowerCase()
+    if (seen.has(key)) continue
+    if (!players?.some((p) => p.username.toLowerCase() === key)) continue
+    seen.add(key)
+    out.push(name)
+  }
+  return out
+}
+
 // linked is a lower bound: the ray channel misses some bullets, so an unlinked hit is not a miss.
 export function hitLinkLine(hitLink) {
   if (!hitLink) return 'Hit data not available for this round'

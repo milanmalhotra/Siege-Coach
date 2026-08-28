@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  activeHits, activeShots, clampElapsed, clipBounds, hitLinkLine, playFrom, shotClassNames,
-  shotLine, HIT_FLASH_S, SHOT_LINE_LIFETIME_S,
+  activeHits, activeShots, clampElapsed, clipBounds, fpvCandidatesFor, hitLinkLine, playFrom,
+  shotClassNames, shotLine, HIT_FLASH_S, SHOT_LINE_LIFETIME_S,
 } from '../../src/utils/replayClip.js'
 
 // Real calibration shape (mapCalibration.js), tuned so worldToMapPixel is the identity times
@@ -99,6 +99,21 @@ describe('replayClip', () => {
     expect(playFrom(12, clip)).toBe(12)
     // no clip means the full round, which the round's own reset already handles
     expect(playFrom(12, null)).toBe(12)
+  })
+
+  it('fpvCandidatesFor lists victim then killer, restricted to players with frames', () => {
+    const players = [{ username: 'Alpha' }, { username: 'Bravo' }]
+    expect(fpvCandidatesFor({ victim: 'Alpha', killer: 'Bravo' }, players)).toEqual(['Alpha', 'Bravo'])
+    // killer has no captured frames for this round
+    expect(fpvCandidatesFor({ victim: 'Alpha', killer: 'Charlie' }, players)).toEqual(['Alpha'])
+    expect(fpvCandidatesFor(null, players)).toEqual([])
+  })
+
+  it('fpvCandidatesFor dedupes a self-kill so Swap view never targets a no-op', () => {
+    const players = [{ username: 'Alpha' }]
+    expect(fpvCandidatesFor({ victim: 'Alpha', killer: 'Alpha' }, players)).toEqual(['Alpha'])
+    // dedupe is case-insensitive, matching the case-insensitive frame lookup
+    expect(fpvCandidatesFor({ victim: 'Alpha', killer: 'ALPHA' }, players)).toEqual(['Alpha'])
   })
 
   it('shotLine runs from the origin along the yaw for range_m, or maxLen when range is null', () => {
