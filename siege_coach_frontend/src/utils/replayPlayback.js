@@ -6,8 +6,8 @@ function lerpAngleDeg(a, b, f) {
   return ((a + diff * f) % 360 + 360) % 360
 }
 
-// Frames are resampled server-side at a fixed rate (5 Hz). Snapping to the nearest frame
-// makes playback choppy at 60fps -- the same frame would render for ~12 consecutive redraws
+// Frames are resampled server-side at a fixed rate (20 Hz). Snapping to the nearest frame
+// makes playback choppy at 60fps -- the same frame would render for ~3 consecutive redraws
 // before jumping to the next -- so both position and yaw linearly interpolate between the
 // two bracketing frames (yaw via the shortest angular path) instead of snapping.
 export function frameAtElapsed(frames, elapsedS) {

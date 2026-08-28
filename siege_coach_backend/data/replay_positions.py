@@ -20,7 +20,7 @@ load_dotenv()  # matches data/live_stats.py's convention -- each DB-touching mod
 
 logger = logging.getLogger(__name__)
 
-RESAMPLE_HZ = 5.0
+RESAMPLE_HZ = 20.0
 
 # r6-rec-parser 0.4.0 is the first version that links shot rays to hits (_census.shotRays.hitLink).
 HIT_LINK_MIN_PARSER_VERSION = "0.4.0"

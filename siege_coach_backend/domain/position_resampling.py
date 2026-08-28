@@ -51,6 +51,14 @@ def resample_position_trace(trace, rate_hz, duration_s):
     return out
 
 
+def _lerp_angle_deg(a, b, f):
+    """Shortest-path interpolation between two angles in degrees, normalized to [0, 360]
+    (360.0 itself is reachable at a floating-point boundary; callers already treat the
+    range as circular, so this is not a special case for them)."""
+    diff = ((b - a + 180) % 360 + 360) % 360 - 180
+    return (a + diff * f) % 360
+
+
 def resample_yaw(yaw, rate_hz, duration_s):
     if not yaw or rate_hz <= 0:
         return []
@@ -63,6 +71,16 @@ def resample_yaw(yaw, rate_hz, duration_s):
     while t <= duration_s + 1e-9:
         while i + 1 < n and asc[i + 1][0] <= t:
             i += 1
-        out.append((round(t, 3), asc[i][1]))
+        a = asc[i]
+        b = asc[i + 1] if i + 1 < n else None
+        if b is None or a[0] >= t:
+            out.append((round(t, 3), a[1] % 360.0))
+        else:
+            dt = b[0] - a[0]
+            if dt <= 0.0 or dt > GAP_HOLD_S:
+                out.append((round(t, 3), a[1] % 360.0))
+            else:
+                f = (t - a[0]) / dt
+                out.append((round(t, 3), round(_lerp_angle_deg(a[1], b[1], f), 2)))
         t = round(t + step, 3)
     return out

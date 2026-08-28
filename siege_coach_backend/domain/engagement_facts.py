@@ -4,6 +4,7 @@ attributed shots the replay viewer draws. Pure functions: no DB, API, or LLM. "I
 facing cone and a range, not line of sight; walls are not in the data.
 """
 
+import bisect
 import math
 from typing import Dict, List, Optional
 
@@ -56,14 +57,13 @@ def in_view(viewer: dict, other: dict) -> bool:
 
 
 def frame_at(frames: List[dict], t: float) -> Optional[dict]:
-    """The latest frame whose t is not after t; None before the first frame or with no frames."""
-    best = None
-    for f in frames:
-        if f["t"] <= t + 1e-9:
-            best = f
-        else:
-            break
-    return best
+    """The latest frame whose t is not after t; None before the first frame or with no frames.
+    Binary search, not a scan: _first_sight_t calls this once per viewer frame in the fight
+    window, so a linear scan here is quadratic in frame count."""
+    if not frames:
+        return None
+    idx = bisect.bisect_right(frames, t + 1e-9, key=lambda f: f["t"]) - 1
+    return frames[idx] if idx >= 0 else None
 
 
 def _first_sight_t(viewer_frames, other_frames, start, end) -> Optional[float]:
@@ -106,7 +106,7 @@ def _closest_miss(shots, other_name, start, end) -> Optional[float]:
 
 def engagement_facts(a: dict, b: dict, kill_t: float, duration_s: float) -> Dict:
     """Facts for the engagement in which a killed b at elapsed kill_t. a and b carry
-    "username", "frames" (5 Hz, ascending) and "shots" (elapsed, ascending)."""
+    "username", "frames" (20 Hz, ascending) and "shots" (elapsed, ascending)."""
     start = max(0.0, kill_t - FIGHT_WINDOW_S)
     end = kill_t
     a_frames, b_frames = a.get("frames") or [], b.get("frames") or []

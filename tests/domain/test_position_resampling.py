@@ -41,8 +41,19 @@ def test_resample_position_trace_empty_input_returns_empty():
     assert resample_position_trace([], rate_hz=5.0, duration_s=10.0) == []
 
 
-def test_resample_yaw_holds_last_value_never_interpolates():
-    # Countdown trace: yaw=0deg at round start, turns to 90deg with a 1.0s gap between samples.
+def test_resample_yaw_interpolates_within_a_small_gap():
+    # Round lasts 2s. Countdown trace: t=2.0 (round start, 0deg), then a keyframe at
+    # t=1.9 -> elapsed 0.1s at 90deg (a 0.1s gap, inside GAP_HOLD_S).
+    yaw = [(2.0, 0.0), (1.9, 90.0)]
+    out = resample_yaw(yaw, rate_hz=20.0, duration_s=2.0)
+    # At elapsed=0.05s (halfway through the 0.1s gap), yaw should be linearly interpolated to 45.
+    sample = next(f for f in out if abs(f[0] - 0.05) < 1e-6)
+    assert sample[1] == pytest.approx(45.0, abs=0.01)
+
+
+def test_resample_yaw_holds_across_a_large_gap():
+    # A 1.0s gap between two keyframes, larger than GAP_HOLD_S, must NOT interpolate.
+    assert GAP_HOLD_S < 1.0
     yaw = [(2.0, 0.0), (1.0, 90.0)]
     out = resample_yaw(yaw, rate_hz=10.0, duration_s=2.0)
     # Just before the turn (elapsed 0.9s, countdown 1.1s) must still read the OLD value (0deg),
@@ -52,6 +63,16 @@ def test_resample_yaw_holds_last_value_never_interpolates():
     # After the turn (elapsed 1.0s) must read the NEW value.
     sample_after = next(f for f in out if abs(f[0] - 1.0) < 1e-6)
     assert sample_after[1] == pytest.approx(90.0)
+
+
+def test_resample_yaw_interpolates_the_short_way_across_the_wraparound():
+    # Countdown trace: yaw=350deg at round start, turns to 10deg with a 0.1s gap (inside
+    # GAP_HOLD_S). The short path crosses 0/360 (a 20deg turn), never through 180.
+    yaw = [(2.0, 350.0), (1.9, 10.0)]
+    out = resample_yaw(yaw, rate_hz=20.0, duration_s=2.0)
+    sample = next(f for f in out if abs(f[0] - 0.05) < 1e-6)
+    # Halfway across a 20deg turn from 350deg lands at 0 (equivalently 360), not 180.
+    assert sample[1] == pytest.approx(0.0, abs=0.01) or sample[1] == pytest.approx(360.0, abs=0.01)
 
 
 def test_resample_yaw_empty_input_returns_empty():

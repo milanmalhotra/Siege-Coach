@@ -11,7 +11,8 @@ const VIEWPORT_ASPECT = VIEWPORT_W / 900
 // pixels, so they magnify with the crop. Without this, a point-blank fight would fill the
 // viewport with two operator icons and no readable map.
 const MIN_CLIP_W_PX = VIEWPORT_W / 3
-// Frames arrive at 5 Hz, so sampling the clip window any finer than this buys nothing.
+// How finely the clip window is sampled to build the auto-crop bounding box; a viewport
+// crop does not need frame-accurate precision the way on-screen aim does.
 const BOUNDS_SAMPLE_STEP_S = 0.2
 
 export function clampElapsed(t, clip) {
