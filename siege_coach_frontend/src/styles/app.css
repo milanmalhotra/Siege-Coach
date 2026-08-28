@@ -1529,6 +1529,10 @@
   stroke-dasharray: 4 3;
 }
 
+.replay-fpv-target-dimmed {
+  opacity: 0.5;
+}
+
 /* The other player in the engagement, drawn heavier so the fight stays findable among
    whoever else happens to be in frame. */
 .replay-fpv-target-opponent {

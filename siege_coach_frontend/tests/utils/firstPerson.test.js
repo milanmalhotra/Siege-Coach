@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import {
-  BODY_HEIGHT_M, angularSizeDeg, bearingDeg, cameraPitchDeg, crosshairDots,
+  BODY_HEIGHT_M, FLOOR_GAP_M, angularSizeDeg, bearingDeg, crosshairDots,
   projectDeg, relativeDeg, visibleTargets,
 } from '../../src/utils/firstPerson.js'
 
-const f = (x, y, yaw = 0, t = 10) => ({ t, x, y, z: 0, yaw })
+const f = (x, y, yaw = 0, t = 10, z = 0) => ({ t, x, y, z, yaw })
 const player = (username, frames, side = 'attack', shots = []) => ({ username, side, frames, shots, death: null })
 
 describe('firstPerson', () => {
@@ -25,14 +25,6 @@ describe('firstPerson', () => {
   it('angularSizeDeg: 1.8 m at 10 m is about 10.3 degrees', () => {
     expect(angularSizeDeg(BODY_HEIGHT_M, 10)).toBeCloseTo(10.29, 1)
     expect(angularSizeDeg(BODY_HEIGHT_M, 0)).toBeCloseTo(angularSizeDeg(BODY_HEIGHT_M, 0.1), 5)
-  })
-
-  it('cameraPitchDeg follows the latest recent shot, else 0', () => {
-    const shots = [{ t: 9.0, pitch: -3 }, { t: 9.8, pitch: 4 }]
-    expect(cameraPitchDeg(shots, 10.0)).toBe(4)
-    expect(cameraPitchDeg(shots, 9.5)).toBe(-3)
-    expect(cameraPitchDeg(shots, 12.0)).toBe(0)
-    expect(cameraPitchDeg([], 10)).toBe(0)
   })
 
   it('projectDeg maps degrees to pixels around the panel center, pitch up is up', () => {
@@ -61,9 +53,40 @@ describe('firstPerson', () => {
     expect(visibleTargets(me, [edge], 10, 900, 500).map((t) => t.username)).toEqual(['Edge'])
   })
 
+  it('visibleTargets draws a target below the camera below the horizon', () => {
+    const me = player('Me', [f(0, 0, 0)])
+    const below = player('Below', [f(0, 5, 0, 10, -3)], 'defense')   // 3 m below, 5 m ground distance
+    const out = visibleTargets(me, [below], 10, 900, 500)
+    expect(out).toHaveLength(1)
+    expect(out[0].y).toBeGreaterThan(250)   // pitch is negative, so y sits below the panel center
+  })
+
+  it('visibleTargets flags a target more than one floor away as dimmed', () => {
+    const me = player('Me', [f(0, 0, 0)])
+    const upstairs = player('Upstairs', [f(0, 5, 0, 10, FLOOR_GAP_M + 1)], 'defense')
+    const out = visibleTargets(me, [upstairs], 10, 900, 500)
+    expect(out).toHaveLength(1)
+    expect(out[0].dimmed).toBe(true)
+  })
+
+  it('visibleTargets culls a target whose most recent shot at them fell short', () => {
+    const shortShot = { t: 9.9, target: { player: 'Wall' }, range_m: 3 }
+    const me = player('Me', [f(0, 0, 0)], 'attack', [shortShot])
+    const wall = player('Wall', [f(0, 10, 180)], 'defense')   // 10 m away, but the ray only reached 3 m
+    expect(visibleTargets(me, [wall], 10, 900, 500)).toEqual([])
+  })
+
+  it('visibleTargets never culls on a hit ray, even if range_m reads short of their current distance', () => {
+    const hitShot = { t: 9.9, target: { player: 'Target' }, range_m: 3, hit: true }
+    const me = player('Me', [f(0, 0, 0)], 'attack', [hitShot])
+    const target = player('Target', [f(0, 10, 180)], 'defense')   // moved to 10 m since the hit landed
+    const out = visibleTargets(me, [target], 10, 900, 500)
+    expect(out).toHaveLength(1)
+  })
+
   it('crosshairDots projects recent shots relative to the camera and carries the hit flag', () => {
     const shots = [{ t: 9.9, yaw: 5, pitch: 2, hit: true }, { t: 9.0, yaw: 0, pitch: 0, hit: false }]
-    const dots = crosshairDots(shots, 10.0, 0, 0, 900, 500)
+    const dots = crosshairDots(shots, 10.0, 0, 900, 500)
     expect(dots).toHaveLength(1)
     expect(dots[0].hit).toBe(true)
     expect(dots[0].x).toBeLessThan(450)     // yaw +5 in world is left of center

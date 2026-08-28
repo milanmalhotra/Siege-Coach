@@ -1,5 +1,5 @@
 import { activeHits } from '../utils/replayClip.js'
-import { cameraPitchDeg, crosshairDots, projectDeg, visibleTargets } from '../utils/firstPerson.js'
+import { crosshairDots, projectDeg, visibleTargets } from '../utils/firstPerson.js'
 import { frameAtElapsed } from '../utils/replayPlayback.js'
 
 // Rendering only: every angle and distance here comes from the same frames and shot rays the
@@ -12,7 +12,6 @@ export default function FirstPersonView({
   if (!focal) return null
 
   const cam = frameAtElapsed(focal.frames, elapsed)
-  const camPitch = cameraPitchDeg(focal.shots, elapsed)
   // The focal player drives the camera and is never in `others`, so hiding them from the
   // legend cannot blank their own view.
   const others = players.filter((p) => p !== focal && !hiddenPlayers.has(p.username))
@@ -21,9 +20,10 @@ export default function FirstPersonView({
   const targets = visibleTargets(focal, others, elapsed, width, height)
   const dots = cam?.yaw == null
     ? []
-    : crosshairDots(focal.shots, elapsed, cam.yaw, camPitch, width, height)
+    : crosshairDots(focal.shots, elapsed, cam.yaw, width, height)
   const hitNow = new Set(activeHits([focal], elapsed).map((h) => h.target.toLowerCase()))
-  const horizonY = projectDeg(0, -camPitch, width, height).y
+  // Camera pitch is always the true horizon, so this is just the panel's vertical center.
+  const horizonY = projectDeg(0, 0, width, height).y
 
   return (
     <svg
@@ -45,6 +45,7 @@ export default function FirstPersonView({
               'replay-fpv-target',
               `replay-fpv-target-${t.side === 'attack' ? 'attack' : 'defense'}`,
               t.dead ? 'replay-fpv-target-dead' : '',
+              t.dimmed ? 'replay-fpv-target-dimmed' : '',
               t.username.toLowerCase() === opponentUsername?.toLowerCase()
                 ? 'replay-fpv-target-opponent'
                 : '',
