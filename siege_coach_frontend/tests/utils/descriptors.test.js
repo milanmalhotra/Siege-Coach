@@ -683,11 +683,6 @@ describe('matchDetailCards round-tabs', () => {
       caption: 'You saw them first.', clip: { start_t: 37, end_t: 43 },
     }])
     expect(tabs.rounds[1].engagements).toEqual([])
-    // The Play action opens the viewer straight from this card, so it carries the same three
-    // launch fields the match-replay-launch card does.
-    expect(tabs.matchId).toBe('m1')
-    expect(tabs.map).toBe('Clubhouse')
-    expect(tabs.roundsCount).toBe(2)
   })
 
   it('hedges an unconfirmed kill cause in the engagement text, like the kill feed does', () => {
@@ -775,29 +770,36 @@ describe('matchDetailCards round-tabs', () => {
     expect(tabs.rounds[1].killFeed).toEqual([])
   })
 
-  // Issue #217: the scoreboard should highlight the asked player's row and open on the
-  // round the backend's highlight_round names, instead of always sitting on R1.
+  // The scoreboard should highlight the asked player's row.
   it('carries the asked player as focalUsername for row highlighting', () => {
     const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
     const tabs = cards.find((c) => c.kind === 'round-tabs')
     expect(tabs.focalUsername).toBe('GreasyJam')
   })
 
-  it('resolves activeRoundIndex from highlight_round\'s round_number', () => {
+  it('resolves highlightRoundIndex from highlight_round\'s round_number', () => {
     const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
     const tabs = cards.find((c) => c.kind === 'round-tabs')
     // highlight_round: 1 is the fixture's second round (round_number 1), array index 1.
-    expect(tabs.activeRoundIndex).toBe(1)
+    expect(tabs.highlightRoundIndex).toBe(1)
   })
 
-  it('defaults activeRoundIndex to 0 when highlight_round is absent or unmatched', () => {
+  it('defaults highlightRoundIndex to 0 when highlight_round is absent or unmatched', () => {
     const noHighlight = { ...ROUND_TABS_RESULT, highlight_round: null }
     expect(structuredCards('how did my last match go?', noHighlight)
-      .find((c) => c.kind === 'round-tabs').activeRoundIndex).toBe(0)
+      .find((c) => c.kind === 'round-tabs').highlightRoundIndex).toBe(0)
 
     const unmatched = { ...ROUND_TABS_RESULT, highlight_round: 99 }
     expect(structuredCards('how did my last match go?', unmatched)
-      .find((c) => c.kind === 'round-tabs').activeRoundIndex).toBe(0)
+      .find((c) => c.kind === 'round-tabs').highlightRoundIndex).toBe(0)
+  })
+
+  it('always opens on round index 0 regardless of highlight_round (issue #344)', () => {
+    const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
+    const tabs = cards.find((c) => c.kind === 'round-tabs')
+    // ROUND_TABS_RESULT's highlight_round: 1 would have resolved to index 1 under the old
+    // behavior; this pins that the initial tab is always 0 regardless.
+    expect(tabs.activeRoundIndex).toBe(0)
   })
 
   it('omits focalUsername when no username scopes the match (no tiles either)', () => {

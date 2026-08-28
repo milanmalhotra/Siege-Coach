@@ -502,10 +502,11 @@ function matchDetailCards(question, result) {
   })
 
   // The round the backend judges most narration-worthy (clutch, else highest-kill, else
-  // most recent -- see match_detail.py's _highlight_round), resolved to an array index so
-  // the tabs open on it instead of always sitting on R1 (issue #217). Falls back to 0 when
-  // absent or when no round in this payload actually carries that round_number.
-  const activeRoundIndex = Math.max(0, d.rounds.findIndex(
+  // most recent; see match_detail.py's _highlight_round), resolved to an array index. Not
+  // used to pick the initially open tab, since that's always R1 so the player chooses;
+  // kept on the card for a future "jump to the interesting round" affordance. Falls back
+  // to 0 when absent or when no round in this payload actually carries that round_number.
+  const highlightRoundIndex = Math.max(0, d.rounds.findIndex(
     (r) => r.round_number === result.highlight_round,
   ))
 
@@ -515,12 +516,8 @@ function matchDetailCards(question, result) {
     wide: true,
     columns: SCOREBOARD_COLUMNS,
     focalUsername: mine.length ? d.username : null,
-    activeRoundIndex,
-    // Same three the launch card carries: a fight's Play action opens the replay viewer
-    // straight from this card.
-    matchId: d.match_id,
-    map: d.map,
-    roundsCount: d.rounds.length,
+    activeRoundIndex: 0,
+    highlightRoundIndex,
     rounds: d.rounds.map((r, i) => ({
       label: `R${(r.round_number ?? 0) + 1}`,
       // The replay endpoint is fetched by round_number, and get_match_detail drops rounds with
