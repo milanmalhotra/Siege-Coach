@@ -35,10 +35,12 @@ and victim. Its left/right handedness was proved against the map's own calibrati
 rather than assumed.
 
 The first cut of the panel was unreadable: labels and the title rendered at 4 to 5 px in the
-two-column clip layout because `container-type` sat on the panel itself instead of an ancestor,
-so its own collapse media query never fired at any width that mattered. Moving `container-type:
-inline-size` to `.match-replay-view` and switching the column-collapse rule to a container query
-fixes the layout; label and title font sizes go up to match. `FirstPersonView` now also honors
+two-column clip layout. The committed first cut (152fcdc) had no `container-type` at all; it used a
+viewport `@media (max-width: 900px)` breakpoint, which never fires for a narrow column inside a
+wide window, and its fonts were sized for the 900-unit viewBox (11 px and 13 px, rendering at 4 to
+5 px in a 340 px column). `container-type: inline-size` now sits on `.match-replay-view`, because a
+container cannot query itself, and the column-collapse rule switched to a container query; label
+and title font sizes go up to match. `FirstPersonView` now also honors
 the `hiddenPlayers` set the map already respects, dropping hidden others from its target list
 without ever hiding the focal player from their own view, and `fpvCandidatesFor` dedupes
 killer/victim by lowercase username so a self-kill no longer offers a Swap view button that
