@@ -570,9 +570,9 @@ Response, one of two shapes, both `200` (never a non-2xx — the never-raise con
       "username": "GreasyJam",
       "side": "attack",                  // "attack" | "defense" | null (side/operator unresolved)
       "operator": "Ace",                 // or null
-      "frames": [                        // resampled to a fixed 5 Hz, elapsed seconds ascending
+      "frames": [                        // resampled to a fixed 20 Hz, elapsed seconds ascending
         { "t": 0.0, "x": 12.4, "y": -3.1, "z": 0.0, "yaw": 87.5 },  // yaw null if unresolved
-        { "t": 0.2, "x": 12.6, "y": -3.0, "z": 0.0, "yaw": 88.1 }
+        { "t": 0.05, "x": 12.6, "y": -3.0, "z": 0.0, "yaw": 88.1 }
       ],
       "death": { "t": 94.2, "x": 10.1, "y": -1.4, "z": 0.0 },  // or null if the player survived the round
       "shot_times": [12.4, 12.8, 45.0],                       // elapsed seconds of each trigger-pull; [] if none/unresolved
@@ -615,7 +615,7 @@ Response, one of two shapes, both `200` (never a non-2xx — the never-raise con
 `get_match_replay()` (`data/replay_positions.py`) reads the same `raw_response` JSON
 `replay_ingest.py` already stores per match — no new ingestion, no LLM involvement. Position and
 yaw traces are resampled from their sparse, sparse-and-independent source rates onto one shared
-5 Hz timeline by `domain/position_resampling.py` before being returned.
+20 Hz timeline by `domain/position_resampling.py` before being returned.
 
 `shot_times` comes from `raw_response.rounds[i].shots` (individual trigger-pull events, not a
 continuous firing state) grouped by `shooter` username and converted to elapsed seconds via the

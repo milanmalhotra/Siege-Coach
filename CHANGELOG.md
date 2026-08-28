@@ -1,5 +1,59 @@
 # Changelog
 
+## v3.78: Sharper Aim
+
+**pytest 1379 passed, 1 skipped (+2). vitest 395/395 (comment-only frontend changes). eslint
+clean. Live smoke 45/46 (97%) on two identical runs; the one failure is the same pre-existing,
+unrelated rounding mismatch tracked as #351. Narration, SQL, router, retrieval and API evals
+not re-run: none of their surfaces changed.**
+
+Watching the new fights list (v3.77) live turned up a real accuracy bug in the first-person
+panel: a shot recorded as landing well inside the target, per the parser's own `miss_deg`,
+rendered its crosshair dot clearly missing the target's box. Traced to
+`siege_coach_backend/domain/position_resampling.py`, which resamples r6-rec-parser's sparse,
+event-driven position and yaw traces onto a fixed timeline for the replay viewer and for
+`engagement_facts.py`'s facts. Two problems, confirmed against a real match's raw parser
+output before fixing either:
+
+- `resample_position_trace()` already interpolated linearly between the native samples
+  bracketing each output timestamp; `resample_yaw()` did not, it floored to the last native
+  sample. During an active gunfight, with a player's yaw sweeping at double digits of degrees
+  per second, that alone was enough to visibly misalign the panel.
+- The fixed resample rate, 5 Hz, was far coarser than the native data actually supports: a
+  direct read of the raw trace showed a median native interval of about 35ms, roughly 28.6 Hz,
+  well above what was being kept.
+
+`resample_yaw()` now interpolates via the shortest angular path (a new `_lerp_angle_deg()`,
+ported from the frontend's existing `lerpAngleDeg()`), and `RESAMPLE_HZ` moves from 5.0 to
+20.0. The frontend already interpolates smoothly between whatever frames it receives for 60fps
+playback, so the only real cost of the rate increase is payload size, not runtime performance.
+Across the local database's real rounds, payloads grow 3.3x to 4x; a mid-sized round goes from
+about 317 KB to roughly 1.3 MB, the longest round on file from about 1.1 MB to 4.5 MB, judged
+an acceptable tradeoff for a single on-demand fetch even at the high end. Review caught a real
+performance
+consequence, though: `engagement_facts.frame_at()` was a linear scan called once per viewer
+frame in a fight's ten-second window, so the frame-count increase alone would have made it
+roughly 16 times more expensive on the match-card read path, not just the replay endpoint.
+Rewritten as a binary search (`bisect`), it now runs faster than before the rate increase, not
+slower.
+
+Recomputing all 485 stored engagements on the local database's 30 current matches: something
+in the facts block changes for 384 of them, `reaction_s` for 234, and `first_sight.player` for
+16. The larger numbers than the previous elevation fix's (v3.76) are expected: `reaction_s` is
+continuous-valued, and both the finer time grid and the corrected yaw shift exactly which
+sampled frame first satisfies the facing cone far more often than a discrete "did the sighted
+player change" comparison would show.
+
+**Deferred, on purpose.** Even at the shot's own exact instant, with the camera's yaw now
+accurate to within a quarter degree of its own aim, the target's on-screen position can still
+be off by a few degrees. Comparing shot rays' own recorded origin against the resampled
+position at that same instant, across several real hits, shows a consistent, non-trivial gap:
+roughly half a meter to two meters horizontally, not occasional, present on every hit checked.
+The position trace the app resamples represents the character's root, not the true camera or
+weapon origin, and nothing in the current model accounts for the difference (most plausibly
+leaning, which shifts the camera without moving the root). That is a separate, deeper
+investigation than this fix, not yet scoped.
+
 ## v3.77: Pick a Fight
 
 **pytest not re-run: no backend file changed on this branch. vitest 395/395 (+1). eslint clean.

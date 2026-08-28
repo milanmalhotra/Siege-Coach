@@ -20,7 +20,7 @@ The frontend fetches it lazily (once per round, on demand) from a UI-only state 
 
 `get_match_replay()` reads the same `raw_response` JSON `data/replay_ingest.py` already stores
 per match — no new ingestion path. It resamples the sparse, independently-timed position and
-yaw traces onto one shared fixed-rate (5 Hz) timeline via pure functions in the new
+yaw traces onto one shared fixed-rate (20 Hz) timeline via pure functions in the new
 `domain/position_resampling.py`, mirroring `domain/impact_score.py`'s existing pattern of
 DB/API/LLM-free, unit-testable domain logic.
 
