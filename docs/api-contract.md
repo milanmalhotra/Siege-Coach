@@ -530,8 +530,10 @@ engagement. `narrate_rows()` writes it from the engagement's own `facts` -- reus
 `facts.first_shot.player` under the name `first_shot_player`, never the stored `first_shooter`
 column, so every number in the caption traces back to the same rays and window -- plus a scope
 note telling the model to say "field of view" rather than "could see" (walls aren't in the data)
-and to name at most one thing to work on. `null` on narration failure or when the budget of two
-is spent, same as `explanation`.
+and to name at most one thing to work on. The caption hedges hit counts by the round's own
+`hit_link.pct`: below `HIT_LINK_FIRM_PCT` (80) it says "at least N landed" and never calls a shot
+a miss, at or above it "N of M shots landed" is fair. `null` on narration failure or when the
+budget of two is spent, same as `explanation`.
 
 The flat `engagements` and `play_by_play` fields were removed in v3.53 (issue #60) rather than
 kept alongside the per-round shape -- single consumer, no external API contract to preserve.

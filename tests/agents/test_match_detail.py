@@ -694,6 +694,46 @@ def test_engagement_row_kill_cause_null_when_unconfirmed():
     assert match_detail._engagement_row(confirmed)["kill_cause"] == "R4-C"
 
 
+def _facts_with_hits(pct):
+    return {"first_sight": {"player": "GreasyJam", "t": 40.0, "lead_s": 1.2},
+            "first_shot": {"player": "Mxagic", "t": 41.0, "lead_s": 0.4},
+            "reaction_s": 1.4, "shots": {"a": 6, "b": 9}, "hits": {"a": 3, "b": 1},
+            "closest_miss_deg": {"a": 2.5, "b": 0.8}, "distance_m": 12.3,
+            "victim_moving": False,
+            "coverage": {"a_rays": True, "b_rays": True, "a_trace": True, "b_trace": True,
+                         "hit_link_pct": pct}}
+
+
+def _eng_with(facts):
+    return {"id": 9, "killer": "Mxagic", "victim": "GreasyJam", "kill_t": 42.0,
+            "first_shooter": "Mxagic", "outcome": "lost", "headshot": False,
+            "kill_cause": "R4-C", "kill_cause_confirmed": True,
+            "clip": {"start_t": 37.0, "end_t": 43.0}, "facts": facts}
+
+
+def test_engagement_row_marks_hits_firm_at_or_above_the_coverage_threshold():
+    row = match_detail._engagement_row(_eng_with(_facts_with_hits(80.0)))
+    assert row["hits_known"] == "firm" and row["hits_killer"] == 3 and row["closest_miss_deg_killer"] == 2.5
+
+
+def test_engagement_row_marks_hits_partial_below_the_threshold():
+    row = match_detail._engagement_row(_eng_with(_facts_with_hits(57.9)))
+    assert row["hits_known"] == "partial" and row["hits_victim"] == 1
+
+
+def test_engagement_row_hits_unknown_when_no_link_data():
+    facts = _facts_with_hits(None)
+    facts["hits"] = {"a": None, "b": None}
+    facts["closest_miss_deg"] = {"a": None, "b": None}
+    row = match_detail._engagement_row(_eng_with(facts))
+    assert row["hits_known"] is None and row["hits_killer"] is None
+
+
+def test_engagement_note_explains_firm_and_partial_hits():
+    note = match_detail._ENGAGEMENT_NOTE
+    assert "hits_known" in note and "at least" in note and "field of view" in note
+
+
 # --- engagement captions (Task 4) ---
 
 def _detail_with_engagements():

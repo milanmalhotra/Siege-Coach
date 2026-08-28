@@ -14,6 +14,7 @@ from siege_coach_backend.domain.date_phrases import resolve_date_phrase
 logger = logging.getLogger(__name__)
 
 ENGAGEMENT_CAPTIONS_MAX = 2
+HIT_LINK_FIRM_PCT = 80
 
 _ENGAGEMENT_NOTE = (
     "This row is one fight between two players, ending in the kill named. Times are seconds. "
@@ -21,9 +22,13 @@ _ENGAGEMENT_NOTE = (
     "seconds (lead_s); say 'field of view', never 'could see' or 'line of sight', because "
     "walls are not in the data. first_shot is who fired first and how much later the other "
     "fired. reaction_s is the seconds between the first-sight player's first sight and their "
-    "own first shot. shots_killer and shots_victim are shots fired in the fight. hits and "
-    "closest_miss_deg are null when the data cannot say which shots landed; then do not "
-    "mention hits at all. kill_cause is null when the weapon is not known; then do not name "
+    "own first shot. shots_killer and shots_victim are shots fired in the fight. hits_known "
+    "says how far to trust the hit counts: null means the data cannot say which shots "
+    "landed, so do not mention hits at all; partial means the replay linked only some hits to "
+    "bullets, so say 'at least N landed' and never call a shot a miss; firm means the link covered "
+    "nearly every hit, so 'N of M shots landed' is fair. closest_miss_deg is the closest a missed "
+    "bullet came, in degrees, only meaningful when hits_known is firm. kill_cause is null when "
+    "the weapon is not known; then do not name "
     "a weapon. distance_m is the distance at the kill. Write one or two sentences "
     "in the asked player's terms: who saw whom first, who fired first and the gap, shots "
     "fired, then exactly one thing to work on if the facts support it (a slow first shot after "
@@ -127,6 +132,10 @@ def _highlight_round(detail: dict, username: str) -> Optional[int]:
 
 def _engagement_row(e: dict) -> dict:
     f = e["facts"]
+    pct = (f.get("coverage") or {}).get("hit_link_pct")
+    hits_known = None
+    if f["hits"]["a"] is not None or f["hits"]["b"] is not None:
+        hits_known = "firm" if pct is not None and pct >= HIT_LINK_FIRM_PCT else "partial"
     return {
         "engagement_id": e["id"], "killer": e["killer"], "victim": e["victim"],
         "kill_t": e["kill_t"], "headshot": e["headshot"],
@@ -139,6 +148,7 @@ def _engagement_row(e: dict) -> dict:
         "closest_miss_deg_killer": f["closest_miss_deg"]["a"],
         "closest_miss_deg_victim": f["closest_miss_deg"]["b"],
         "distance_m": f["distance_m"], "victim_moving": f["victim_moving"],
+        "hits_known": hits_known,
     }
 
 
