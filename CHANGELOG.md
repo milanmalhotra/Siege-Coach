@@ -5,7 +5,7 @@
 **Narration eval 11/11 on two back-to-back runs (up from 10 cases; the new
 `engagement_caption_saw_first_fired_second` case passed both). API eval 12/12 on two
 back-to-back runs. Live smoke 45/46 on two back-to-back runs (the one red is #333, the 15.625
-rounding tie, unchanged). pytest 1363 passed, 1 skipped (+23). vitest 377/377 (+10). eslint
+rounding tie, unchanged). pytest 1366 passed, 1 skipped (+26). vitest 378/378 (+11). eslint
 clean. SQL, router and retrieval evals not re-run: `sql.py`, `router.py` and the schema chunks
 are unchanged.**
 
@@ -44,11 +44,11 @@ phase 3: they need `hit`, `hitIndex`, `hitLink` and `target` on every ray, which
 0.4.0 (released 2026-08-27 as 14060d5) now emits, but no match in the local database has been
 re-ingested against it yet, and the ray channel still misses some bullets on the parser's own
 side (parser #41). Routing "show me the fight where X killed me" straight into a clip, instead of
-requiring the round tabs, is Siege Coach #338. The FIGHTS caption passes `kill_cause` straight
-into `narrate_rows()` without checking `kill_cause_confirmed`, so it can state a cause as fact
-in the same sentence where the kill feed itself hedges with a fallback weapon; noted here as a
-follow-up to file, not filed. The replay viewer's round tabs still map by array index rather than
-round number.
+requiring the round tabs, is Siege Coach #338. The FIGHTS row and the caption stating an
+unconfirmed `kill_cause` as fact is fixed in this version: the row now appends "(weapon not
+confirmed)" like the kill feed already does, and the caption drops the cause instead of
+naming a weapon it isn't sure of. The replay viewer's round tabs still map by array index
+rather than round number.
 
 ## v3.72: The Spray Itself
 
