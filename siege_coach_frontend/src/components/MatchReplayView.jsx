@@ -6,7 +6,9 @@ import ReplayMapViewport from './ReplayMapViewport.jsx'
 import ReplayScoreBar from './ReplayScoreBar.jsx'
 import { toggleHidden } from '../utils/replayToggles.js'
 import { getMapCalibration } from '../utils/mapCalibration.js'
-import { CLIP_DEFAULT_SPEED, clampElapsed, clipBounds, paddingPx } from '../utils/replayClip.js'
+import {
+  CLIP_DEFAULT_SPEED, clampElapsed, clipBounds, paddingPx, playFrom,
+} from '../utils/replayClip.js'
 
 export default function MatchReplayView({
   matchId, map, roundsCount, focalUsername, initialRoundNumber = 0, clip = null, onBack,
@@ -152,7 +154,7 @@ export default function MatchReplayView({
               elapsed={elapsed}
               focalUsername={focalUsername}
               viewport={viewport}
-              shotsVisible
+              shotsVisible={!!activeClip}
               highlightUsernames={activeClip ? [activeClip.killer, activeClip.victim] : []}
             />
           </div>
@@ -161,7 +163,10 @@ export default function MatchReplayView({
             durationS={activeClip ? activeClip.clip.end_t : round.duration_s}
             minS={activeClip ? activeClip.clip.start_t : 0}
             playing={playing}
-            onPlayPause={() => setPlaying((p) => !p)}
+            onPlayPause={() => {
+              if (!playing && activeClip) setElapsed((e) => playFrom(e, activeClip.clip))
+              setPlaying((p) => !p)
+            }}
             onScrub={(value) => {
               setPlaying(false)
               setElapsed(activeClip ? clampElapsed(value, activeClip.clip) : value)

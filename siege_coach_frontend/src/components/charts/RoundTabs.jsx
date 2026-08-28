@@ -180,7 +180,7 @@ export default function RoundTabs({ card, onOpenReplay }) {
                     map: card.map,
                     roundsCount: card.roundsCount,
                     focalUsername: card.focalUsername,
-                    roundNumber: active,
+                    roundNumber: round.roundNumber ?? active,
                     clip: e,
                   })}
                 >

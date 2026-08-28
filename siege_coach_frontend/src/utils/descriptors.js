@@ -521,8 +521,11 @@ function matchDetailCards(question, result) {
     matchId: d.match_id,
     map: d.map,
     roundsCount: d.rounds.length,
-    rounds: d.rounds.map((r) => ({
+    rounds: d.rounds.map((r, i) => ({
       label: `R${(r.round_number ?? 0) + 1}`,
+      // The replay endpoint is fetched by round_number, and get_match_detail drops rounds with
+      // no operator-stat rows, so on a sparse match this is not the array index.
+      roundNumber: r.round_number ?? i,
       // The asked player's own round result (issue #143) -- tones the round tab so the tab
       // strip doubles as a win/loss strip. null = backend couldn't resolve it, no tone.
       won: r.round_won ?? null,
@@ -585,14 +588,14 @@ function matchDetailCards(question, result) {
           targetOperatorLabel: e.target_operator,
         } : {}),
       })),
-      // kill_t is elapsed seconds, not the kill feed's countdown time_in_seconds, and the
-      // payload carries no per-round origin to convert it -- these clocks read as time into
-      // the round, so they will not match the kill feed's clock for the same kill.
+      // kill_t is elapsed seconds while the kill feed's time_in_seconds counts down, so the
+      // round's origin converts it to the same clock. A round with no readable positions has
+      // no origin, and then the elapsed value is all there is to show.
       engagements: (r.engagements ?? []).map((e) => ({
         id: e.id,
         killer: e.killer,
         victim: e.victim,
-        clock: fmtClock(e.kill_t),
+        clock: r.origin != null ? fmtClock(r.origin - e.kill_t) : fmtClock(e.kill_t),
         text: `${e.killer} killed ${e.victim}` + (
           e.headshot || e.kill_cause
             ? ` (${[e.headshot ? 'headshot' : null, e.kill_cause].filter(Boolean).join(', ')})`

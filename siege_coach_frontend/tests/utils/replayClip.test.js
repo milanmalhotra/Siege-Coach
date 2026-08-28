@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { activeShots, clampElapsed, clipBounds, shotLine, SHOT_LINE_LIFETIME_S } from '../../src/utils/replayClip.js'
+import {
+  activeShots, clampElapsed, clipBounds, playFrom, shotClassNames, shotLine,
+  SHOT_LINE_LIFETIME_S,
+} from '../../src/utils/replayClip.js'
 
 // Real calibration shape (mapCalibration.js), tuned so worldToMapPixel is the identity times
 // 10 (1 m = 10 px) and calibrateYawDeg is a no-op, keeping the expected pixels checkable by
@@ -40,6 +43,35 @@ describe('replayClip', () => {
     expect(b.x).toBeLessThanOrEqual(-20)
     expect(b.x + b.w).toBeGreaterThanOrEqual(120)
     expect(Math.abs(b.w / b.h - 1600 / 900)).toBeLessThan(0.01)
+  })
+
+  it('clipBounds floors the crop width so a point-blank fight cannot zoom past 3x', () => {
+    const players = [
+      { username: 'A', frames: [{ t: 10, x: 0, y: 0, z: 0, yaw: 0 }] },
+      { username: 'B', frames: [{ t: 10, x: 1, y: 0, z: 0, yaw: 0 }] },
+    ]
+    const eng = { killer: 'A', victim: 'B', clip: { start_t: 10, end_t: 10 } }
+    const b = clipBounds(players, eng, calibration, 20)
+    // 1 m apart is 10 px plus 40 px of padding, well under the floor
+    expect(b.w).toBeGreaterThanOrEqual(1600 / 3)
+    expect(Math.abs(b.w / b.h - 1600 / 900)).toBeLessThan(0.01)
+    // still centered on the pair (5 px, the midpoint of 0 and 10)
+    expect(b.x + b.w / 2).toBeCloseTo(5, 6)
+  })
+
+  it('shotClassNames carries the side and the dimming of its own player', () => {
+    expect(shotClassNames('attack', false)).toBe('replay-shot-line replay-shot-line-attack')
+    expect(shotClassNames('defense', true))
+      .toBe('replay-shot-line replay-shot-line-defense replay-token-dimmed')
+  })
+
+  it('playFrom restarts a finished clip from its start', () => {
+    const clip = { start_t: 10, end_t: 15 }
+    expect(playFrom(15, clip)).toBe(10)
+    expect(playFrom(15.5, clip)).toBe(10)
+    expect(playFrom(12, clip)).toBe(12)
+    // no clip means the full round, which the round's own reset already handles
+    expect(playFrom(12, null)).toBe(12)
   })
 
   it('shotLine runs from the origin along the yaw for range_m, or maxLen when range is null', () => {

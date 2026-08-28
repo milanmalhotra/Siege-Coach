@@ -669,14 +669,16 @@ describe('matchDetailCards round-tabs', () => {
 
   it('carries the engagements of each round with clock, text and caption', () => {
     const detail = JSON.parse(JSON.stringify(ROUND_TABS_RESULT))
+    detail.match_detail.rounds[0].origin = 195
     detail.match_detail.rounds[0].engagements = [{
       id: 7, killer: 'Mxagic', victim: 'GreasyJam', kill_t: 42.0, first_shooter: 'Mxagic',
       outcome: 'lost', headshot: true, kill_cause: 'R4-C', kill_cause_confirmed: true,
       clip: { start_t: 37, end_t: 43 }, facts: {}, caption: 'You saw them first.',
     }]
     const tabs = structuredCards('what happened?', detail).find((c) => c.kind === 'round-tabs')
+    // origin - kill_t is the countdown clock the kill feed shows, not elapsed time
     expect(tabs.rounds[0].engagements).toEqual([{
-      id: 7, killer: 'Mxagic', victim: 'GreasyJam', clock: tabs.rounds[0].engagements[0].clock,
+      id: 7, killer: 'Mxagic', victim: 'GreasyJam', clock: '2:33',
       text: 'Mxagic killed GreasyJam (headshot, R4-C)', firstShooter: 'Mxagic',
       caption: 'You saw them first.', clip: { start_t: 37, end_t: 43 },
     }])
@@ -686,6 +688,29 @@ describe('matchDetailCards round-tabs', () => {
     expect(tabs.matchId).toBe('m1')
     expect(tabs.map).toBe('Clubhouse')
     expect(tabs.roundsCount).toBe(2)
+  })
+
+  it('falls back to the elapsed clock when the round carries no origin', () => {
+    const detail = JSON.parse(JSON.stringify(ROUND_TABS_RESULT))
+    detail.match_detail.rounds[0].engagements = [{
+      id: 7, killer: 'Mxagic', victim: 'GreasyJam', kill_t: 42.0, first_shooter: null,
+      outcome: 'lost', headshot: false, kill_cause: null, kill_cause_confirmed: false,
+      clip: { start_t: 37, end_t: 43 }, facts: {}, caption: null,
+    }]
+    const tabs = structuredCards('what happened?', detail).find((c) => c.kind === 'round-tabs')
+    expect(tabs.rounds[0].engagements[0].clock).toBe('0:42')
+    // neither a headshot nor a resolved cause means no empty parenthetical
+    expect(tabs.rounds[0].engagements[0].text).toBe('Mxagic killed GreasyJam')
+  })
+
+  it('carries the real round_number of each round, not its array index', () => {
+    // get_match_detail drops rounds with no operator-stat rows, so a sparse match's array
+    // index is not the round_number the replay endpoint is fetched by.
+    const detail = JSON.parse(JSON.stringify(ROUND_TABS_RESULT))
+    detail.match_detail.rounds[1].round_number = 2
+    const tabs = structuredCards('what happened?', detail).find((c) => c.kind === 'round-tabs')
+    expect(tabs.rounds.map((r) => r.roundNumber)).toEqual([0, 2])
+    expect(tabs.rounds.map((r) => r.label)).toEqual(['R1', 'R3'])
   })
 
   it('carries a parallel operator-icon array per side, aligned with the row order', () => {

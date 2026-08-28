@@ -2,7 +2,7 @@ import { operatorIconUrl } from '../utils/operatorIcons.js'
 import { selectFloor } from '../utils/replayFloors.js'
 import { worldToMapPixel, calibrateYawDeg } from '../utils/mapCalibration.js'
 import { frameAtElapsed, isDead, isFiring } from '../utils/replayPlayback.js'
-import { activeShots, shotLine } from '../utils/replayClip.js'
+import { activeShots, shotClassNames, shotLine } from '../utils/replayClip.js'
 import deathSkullUrl from '../../resources/misc/Death_skull.svg'
 
 const VIEWPORT_W = 1600
@@ -87,7 +87,7 @@ export default function ReplayMapViewport({
                   <line
                     key={si}
                     x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2}
-                    className={`replay-shot-line replay-shot-line-${sideSuffix}`}
+                    className={shotClassNames(sideSuffix, dimmed)}
                   />
                 )
               })}

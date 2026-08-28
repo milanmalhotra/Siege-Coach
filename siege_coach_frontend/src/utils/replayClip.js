@@ -4,12 +4,29 @@ import { frameAtElapsed } from './replayPlayback.js'
 export const SHOT_LINE_LIFETIME_S = 0.25
 export const CLIP_PADDING_M = 6
 export const CLIP_DEFAULT_SPEED = 0.5
-const VIEWPORT_ASPECT = 1600 / 900
+const VIEWPORT_W = 1600
+const VIEWPORT_ASPECT = VIEWPORT_W / 900
+// Floor on the crop width, capping the zoom at 3x. The tokens and cones are sized in map
+// pixels, so they magnify with the crop -- without this a point-blank fight would fill the
+// viewport with two operator icons and no readable map.
+const MIN_CLIP_W_PX = VIEWPORT_W / 3
 // Frames arrive at 5 Hz, so sampling the clip window any finer than this buys nothing.
 const BOUNDS_SAMPLE_STEP_S = 0.2
 
 export function clampElapsed(t, clip) {
   return Math.min(clip.end_t, Math.max(clip.start_t, t))
+}
+
+// Restarting a finished clip: Play at or past the end rewinds instead of doing nothing.
+export function playFrom(elapsedS, clip) {
+  if (!clip) return elapsedS
+  return elapsedS >= clip.end_t ? clip.start_t : elapsedS
+}
+
+// A shot line belongs to its shooter, so it takes that player's side color and dimming.
+export function shotClassNames(sideSuffix, dimmed) {
+  return ['replay-shot-line', `replay-shot-line-${sideSuffix}`, dimmed ? 'replay-token-dimmed' : '']
+    .filter(Boolean).join(' ')
 }
 
 export function activeShots(shots, elapsedS) {
@@ -60,11 +77,15 @@ export function clipBounds(players, engagement, calibration, padPx) {
       ys.push(py)
     }
   }
-  if (!xs.length) return { x: 0, y: 0, w: 1600, h: 900 }
+  if (!xs.length) return { x: 0, y: 0, w: VIEWPORT_W, h: 900 }
   let x = Math.min(...xs) - padPx
   let y = Math.min(...ys) - padPx
   let w = Math.max(...xs) - Math.min(...xs) + 2 * padPx
   let h = Math.max(...ys) - Math.min(...ys) + 2 * padPx
+  if (w < MIN_CLIP_W_PX) {
+    x -= (MIN_CLIP_W_PX - w) / 2
+    w = MIN_CLIP_W_PX
+  }
   if (w / h > VIEWPORT_ASPECT) {
     const grown = w / VIEWPORT_ASPECT
     y -= (grown - h) / 2

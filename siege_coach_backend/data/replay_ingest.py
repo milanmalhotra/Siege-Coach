@@ -2115,7 +2115,10 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
                               "rank_points_at_match"}, ...],
                  "defense": [ ...same shape... ],
                  "kill_feed": [{"type", "text", "time_in_seconds"}, ...],
-                 "engagements": [ ...the replay endpoint's shape for this round... ]}, ...]}
+                 "engagements": [ ...the replay endpoint's shape for this round... ],
+                 "origin": the replay endpoint's own round-start timer, so a consumer can turn
+                           an engagement's elapsed kill_t back into the countdown clock the
+                           kill feed uses; None when the round has no readable positions}, ...]}
     Every captured player is included, not just `username` -- the side split comes from the
     stored `side` column, so rows carry no `side` key of their own. `username` is echoed back
     so consumers can still scope a summary to the asked player. Solo/local recordings capture
@@ -2209,7 +2212,7 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
                 entry = by_round.setdefault(
                     round_number,
                     {"round_number": round_number, "attack": [], "defense": [],
-                     "kill_feed": [], "engagements": []},
+                     "kill_feed": [], "engagements": [], "origin": None},
                 )
                 entry["attack" if side == "Attacker" else "defense"].append(d)
 
@@ -2226,6 +2229,7 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
                     try:
                         players_out, dur, org, _ = replay_positions.round_players_for_facts(
                             raw_rounds[round_number])
+                        entry["origin"] = org
                         entry["engagements"] = (
                             replay_positions.round_engagements(cur, m_id, round_number,
                                                                players_out, dur, org)

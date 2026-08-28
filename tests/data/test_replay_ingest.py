@@ -2174,6 +2174,26 @@ def test_get_match_detail_engagements_equal_the_replay_endpoints(match_history_f
     assert detail["rounds"][0]["engagements"] == endpoint["engagements"]
 
 
+def test_get_match_detail_rounds_carry_the_replay_origin(match_history_fixture):
+    # The card's engagement clocks are countdown values like the kill feed's, which needs the
+    # same origin the replay endpoint uses; a round with no readable positions carries None
+    # rather than omitting the key.
+    _seed_positions_round(match_history_fixture, _two_traced_players())
+
+    detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME)
+    endpoint = replay_positions.get_match_replay("test-mh-3", 0)
+
+    assert detail["rounds"][0]["origin"] == endpoint["origin"]
+    assert detail["rounds"][0]["origin"] is not None
+
+
+def test_get_match_detail_round_without_raw_data_carries_a_null_origin(match_history_fixture):
+    detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME)
+
+    assert all("origin" in r for r in detail["rounds"])
+    assert all(r["origin"] is None for r in detail["rounds"])
+
+
 def test_get_match_detail_survives_a_round_whose_positions_cannot_be_read(match_history_fixture):
     # A trace entry with no values raises out of round_players_for_facts. Before per-round
     # containment that reached get_match_detail's outer except and nulled the whole match card,

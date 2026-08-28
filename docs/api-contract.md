@@ -481,7 +481,10 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
           // the icon and appends "(weapon not confirmed)" to its label. kill_cause is null only
           // when neither a named cause nor a loadout primary exists, and the flag is then false.
         ],
-        "engagements": [ /* the replay endpoint's shape for this round, plus "caption"; [] when unavailable */ ]
+        "engagements": [ /* the replay endpoint's shape for this round, plus "caption"; [] when unavailable */ ],
+        "origin": 195.0    // the replay endpoint's own round-start timer, so an engagement's
+                           // elapsed kill_t converts back to the kill feed's countdown clock
+                           // (origin - kill_t); null when the round has no readable positions
       }
     ]
   },
@@ -504,6 +507,10 @@ feed. `username` is echoed back precisely so the tiles can stay player-scoped no
 to the first round when absent or unmatched) and tone-highlights `username`'s own scoreboard
 row (issue #217), instead of always opening on R1 and rendering the asked player identically
 to everyone else in the lobby.
+
+`rounds[].origin` is the same `origin` the replay endpoint returns for that round. The card
+needs it because `engagements[].kill_t` is elapsed while `kill_feed[].time_in_seconds` counts
+down, so without it the two lists would show different clocks for the same kill.
 
 `rounds[].engagements` carries the same list as the replay endpoint for that round, built by the
 same `replay_positions` helpers off the same stored JSON, so the card and the clip agree. It is
