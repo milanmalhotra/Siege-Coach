@@ -591,19 +591,26 @@ function matchDetailCards(question, result) {
       // kill_t is elapsed seconds while the kill feed's time_in_seconds counts down, so the
       // round's origin converts it to the same clock. A round with no readable positions has
       // no origin, and then the elapsed value is all there is to show.
-      engagements: (r.engagements ?? []).map((e) => ({
-        id: e.id,
-        killer: e.killer,
-        victim: e.victim,
-        clock: r.origin != null ? fmtClock(r.origin - e.kill_t) : fmtClock(e.kill_t),
-        text: `${e.killer} killed ${e.victim}` + (
-          e.headshot || e.kill_cause
-            ? ` (${[e.headshot ? 'headshot' : null, e.kill_cause].filter(Boolean).join(', ')})`
-            : ''),
-        firstShooter: e.first_shooter ?? null,
-        caption: e.caption ?? null,
-        clip: e.clip,
-      })),
+      engagements: (r.engagements ?? []).map((e) => {
+        // Same hedge as the kill feed's causeLabel above: an unconfirmed cause is a guess,
+        // not a fact, so the text has to say so.
+        const causeText = e.kill_cause == null
+          ? null
+          : (e.kill_cause_confirmed ? e.kill_cause : `${e.kill_cause} (weapon not confirmed)`)
+        return {
+          id: e.id,
+          killer: e.killer,
+          victim: e.victim,
+          clock: r.origin != null ? fmtClock(r.origin - e.kill_t) : fmtClock(e.kill_t),
+          text: `${e.killer} killed ${e.victim}` + (
+            e.headshot || causeText
+              ? ` (${[e.headshot ? 'headshot' : null, causeText].filter(Boolean).join(', ')})`
+              : ''),
+          firstShooter: e.first_shooter ?? null,
+          caption: e.caption ?? null,
+          clip: e.clip,
+        }
+      }),
     })),
   })
 

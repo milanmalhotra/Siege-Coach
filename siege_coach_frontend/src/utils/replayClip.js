@@ -7,7 +7,7 @@ export const CLIP_DEFAULT_SPEED = 0.5
 const VIEWPORT_W = 1600
 const VIEWPORT_ASPECT = VIEWPORT_W / 900
 // Floor on the crop width, capping the zoom at 3x. The tokens and cones are sized in map
-// pixels, so they magnify with the crop -- without this a point-blank fight would fill the
+// pixels, so they magnify with the crop. Without this, a point-blank fight would fill the
 // viewport with two operator icons and no readable map.
 const MIN_CLIP_W_PX = VIEWPORT_W / 3
 // Frames arrive at 5 Hz, so sampling the clip window any finer than this buys nothing.

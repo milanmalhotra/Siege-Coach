@@ -103,7 +103,7 @@ def engagement_facts(a: dict, b: dict, kill_t: float, duration_s: float) -> Dict
     reaction = None
     if first_sight["player"] is not None:
         own_shot = a_shot if first_sight["player"] == a["username"] else b_shot
-        if own_shot is not None:
+        if own_shot is not None and own_shot >= first_sight["t"]:
             reaction = round(own_shot - first_sight["t"], 3)
 
     a_at_kill, b_at_kill = frame_at(a_frames, kill_t), frame_at(b_frames, kill_t)

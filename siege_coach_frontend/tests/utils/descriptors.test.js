@@ -690,6 +690,19 @@ describe('matchDetailCards round-tabs', () => {
     expect(tabs.roundsCount).toBe(2)
   })
 
+  it('hedges an unconfirmed kill cause in the engagement text, like the kill feed does', () => {
+    const detail = JSON.parse(JSON.stringify(ROUND_TABS_RESULT))
+    detail.match_detail.rounds[0].origin = 195
+    detail.match_detail.rounds[0].engagements = [{
+      id: 7, killer: 'Mxagic', victim: 'GreasyJam', kill_t: 42.0, first_shooter: 'Mxagic',
+      outcome: 'lost', headshot: true, kill_cause: 'R4-C', kill_cause_confirmed: false,
+      clip: { start_t: 37, end_t: 43 }, facts: {}, caption: 'You saw them first.',
+    }]
+    const tabs = structuredCards('what happened?', detail).find((c) => c.kind === 'round-tabs')
+    expect(tabs.rounds[0].engagements[0].text).toBe(
+      'Mxagic killed GreasyJam (headshot, R4-C (weapon not confirmed))')
+  })
+
   it('falls back to the elapsed clock when the round carries no origin', () => {
     const detail = JSON.parse(JSON.stringify(ROUND_TABS_RESULT))
     detail.match_detail.rounds[0].engagements = [{

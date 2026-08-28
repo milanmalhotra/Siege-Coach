@@ -680,6 +680,20 @@ def test_a_filter_matching_several_matches_still_returns_the_list(monkeypatch):
     assert result["source"] == "replay_match_history"
 
 
+def test_engagement_row_kill_cause_null_when_unconfirmed():
+    facts = {"first_sight": {"player": "GreasyJam", "t": 40.0, "lead_s": 1.2},
+             "first_shot": {"player": "Mxagic", "t": 41.0, "lead_s": 0.4},
+             "reaction_s": 1.4, "shots": {"a": 6, "b": 9}, "hits": {"a": None, "b": None},
+             "closest_miss_deg": {"a": None, "b": None}, "distance_m": 12.3,
+             "victim_moving": False}
+    unconfirmed = {"id": 1, "killer": "Mxagic", "victim": "GreasyJam", "kill_t": 42.0,
+                   "headshot": False, "kill_cause": "R4-C", "kill_cause_confirmed": False,
+                   "facts": facts}
+    confirmed = {**unconfirmed, "kill_cause_confirmed": True}
+    assert match_detail._engagement_row(unconfirmed)["kill_cause"] is None
+    assert match_detail._engagement_row(confirmed)["kill_cause"] == "R4-C"
+
+
 # --- engagement captions (Task 4) ---
 
 def _detail_with_engagements():

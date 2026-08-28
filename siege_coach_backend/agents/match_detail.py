@@ -23,7 +23,8 @@ _ENGAGEMENT_NOTE = (
     "fired. reaction_s is the seconds between the first-sight player's first sight and their "
     "own first shot. shots_killer and shots_victim are shots fired in the fight. hits and "
     "closest_miss_deg are null when the data cannot say which shots landed; then do not "
-    "mention hits at all. distance_m is the distance at the kill. Write one or two sentences "
+    "mention hits at all. kill_cause is null when the weapon is not known; then do not name "
+    "a weapon. distance_m is the distance at the kill. Write one or two sentences "
     "in the asked player's terms: who saw whom first, who fired first and the gap, shots "
     "fired, then exactly one thing to work on if the facts support it (a slow first shot after "
     "first sight, firing second despite seeing first, or many shots with none landing when "
@@ -128,7 +129,8 @@ def _engagement_row(e: dict) -> dict:
     f = e["facts"]
     return {
         "engagement_id": e["id"], "killer": e["killer"], "victim": e["victim"],
-        "kill_t": e["kill_t"], "headshot": e["headshot"], "kill_cause": e["kill_cause"],
+        "kill_t": e["kill_t"], "headshot": e["headshot"],
+        "kill_cause": e["kill_cause"] if e.get("kill_cause_confirmed") else None,
         "first_sight_player": f["first_sight"]["player"], "first_sight_lead_s": f["first_sight"]["lead_s"],
         "first_shot_player": f["first_shot"]["player"], "first_shot_lead_s": f["first_shot"]["lead_s"],
         "reaction_s": f["reaction_s"],

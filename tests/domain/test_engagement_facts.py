@@ -82,6 +82,14 @@ def test_engagement_facts_sight_shot_reaction_and_counts():
                          "end_t": pytest.approx(14.0 + CLIP_TAIL_S)}
 
 
+def test_engagement_facts_reaction_s_none_when_own_shot_precedes_own_first_sight():
+    a, b = _fight()
+    a["shots"].insert(0, shot(9.0))          # before a's first sight of b at t=10
+    f = engagement_facts(a, b, kill_t=14.0, duration_s=100.0)
+    assert f["reaction_s"] is None
+    assert f["first_shot"]["t"] == 9.0
+
+
 def test_engagement_facts_window_excludes_shots_before_the_fight():
     a, b = _fight()
     a["shots"].insert(0, shot(1.0))                                # 13 s before the kill

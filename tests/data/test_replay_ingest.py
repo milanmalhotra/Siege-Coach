@@ -2187,6 +2187,20 @@ def test_get_match_detail_rounds_carry_the_replay_origin(match_history_fixture):
     assert detail["rounds"][0]["origin"] is not None
 
 
+def test_get_match_detail_rounds_round_a_fractional_origin_to_3dp(match_history_fixture):
+    # origin is the largest first-trace value across players, straight from the raw parser
+    # floats. get_match_replay already rounds it to 3dp, and this card must match it exactly.
+    players = _two_traced_players()
+    players[0]["trace"][0][0] = 2.0016789
+
+    _seed_positions_round(match_history_fixture, players)
+
+    detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME)
+    endpoint = replay_positions.get_match_replay("test-mh-3", 0)
+
+    assert detail["rounds"][0]["origin"] == endpoint["origin"] == 2.002
+
+
 def test_get_match_detail_round_without_raw_data_carries_a_null_origin(match_history_fixture):
     detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME)
 

@@ -2229,7 +2229,7 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
                     try:
                         players_out, dur, org, _ = replay_positions.round_players_for_facts(
                             raw_rounds[round_number])
-                        entry["origin"] = org
+                        entry["origin"] = round(org, 3) if org is not None else None
                         entry["engagements"] = (
                             replay_positions.round_engagements(cur, m_id, round_number,
                                                                players_out, dur, org)
