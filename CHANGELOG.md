@@ -5,10 +5,10 @@
 **Narration eval 11/11, 10/11, 10/11 across three runs on the final note (up from 10 cases; the
 new `engagement_caption_saw_first_fired_second` case passed all three; the two reds are
 `operator_two_win_rates_named` tripping the number guard, a case this branch does not touch,
-tracked in #321). API eval 12/12 on two back-to-back runs. Live smoke 45/46 on two back-to-back
-runs (the one red is #333, the 15.625 rounding tie, unchanged). pytest 1366 passed, 1 skipped
-(+26). vitest 378/378 (+11). eslint clean. SQL, router and retrieval evals not re-run: `sql.py`,
-`router.py` and the schema chunks are unchanged.**
+#341, same class as #321). API eval 12/12 on two back-to-back runs. Live smoke 45/46 on two
+back-to-back runs (the one red is #333, the 15.625 rounding tie, unchanged). pytest 1366 passed,
+1 skipped (+26). vitest 378/378 (+11). eslint clean. SQL, router and retrieval evals not re-run:
+`sql.py`, `router.py` and the schema chunks are unchanged.**
 
 A player can now see the fight itself, not just its outcome. The replay endpoint gains
 `players[].shots`, one entry per bullet with its firing origin, yaw, pitch and range; `hit` and
