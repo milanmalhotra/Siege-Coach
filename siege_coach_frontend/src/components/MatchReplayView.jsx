@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getReplay } from '../utils/api.js'
+import FirstPersonView from './FirstPersonView.jsx'
 import PlayerLegend from './PlayerLegend.jsx'
 import ReplayControls from './ReplayControls.jsx'
 import ReplayMapViewport from './ReplayMapViewport.jsx'
@@ -19,6 +20,7 @@ export default function MatchReplayView({
   const [elapsed, setElapsed] = useState(clip ? clip.clip.start_t : 0)
   const [playing, setPlaying] = useState(false)
   const [clipMode, setClipMode] = useState(!!clip)
+  const [fpvUsername, setFpvUsername] = useState(null)
   const [hiddenPlayers, setHiddenPlayers] = useState(() => new Set())
   const [prevRoundNumber, setPrevRoundNumber] = useState(roundNumber)
   const rafRef = useRef(null)
@@ -31,11 +33,28 @@ export default function MatchReplayView({
     setElapsed(0)
     setPlaying(false)
     setClipMode(false)
+    setFpvUsername(null)
   }
 
   const round = roundsCache[roundNumber]
   const calibration = getMapCalibration(map)
   const activeClip = clipMode && clip ? clip : null
+  // The camera can only sit on a participant the round captured frames for: a kill can name a
+  // player with no positions at all. Victim first, so it wins when the user was following
+  // neither of the two.
+  const fpvCandidates = activeClip
+    ? [activeClip.victim, activeClip.killer].filter((n) => n && round?.players?.some(
+      (p) => p.username.toLowerCase() === n.toLowerCase()))
+    : []
+  const fpvFocal = fpvUsername
+    ?? fpvCandidates.find((n) => n.toLowerCase() === focalUsername?.toLowerCase())
+    ?? fpvCandidates[0]
+    ?? null
+  const fpvOpponent = activeClip && fpvFocal
+    ? (fpvFocal.toLowerCase() === activeClip.killer?.toLowerCase()
+      ? activeClip.victim
+      : activeClip.killer)
+    : null
 
   useEffect(() => {
     if (roundsCache[roundNumber] !== undefined) return
@@ -138,25 +157,46 @@ export default function MatchReplayView({
             <button
               type="button"
               className="replay-clip-back rajdhani"
-              onClick={() => { setClipMode(false); setPlaying(false) }}
+              onClick={() => { setClipMode(false); setPlaying(false); setFpvUsername(null) }}
             >
               &larr; Back to round
             </button>
           )}
           <p className="rajdhani replay-legend-hint">Toggle an operator to hide them from the replay</p>
           <PlayerLegend players={round.players} hiddenPlayers={hiddenPlayers} onToggle={togglePlayer} />
-          <div className="replay-map-wrapper">
-            <ReplayScoreBar teams={round.teams} origin={round.origin} elapsed={elapsed} />
-            <ReplayMapViewport
-              calibration={calibration}
-              players={round.players}
-              hiddenPlayers={hiddenPlayers}
-              elapsed={elapsed}
-              focalUsername={focalUsername}
-              viewport={viewport}
-              shotsVisible={!!activeClip}
-              highlightUsernames={activeClip ? [activeClip.killer, activeClip.victim] : []}
-            />
+          <div className={activeClip && fpvFocal ? 'replay-clip-columns' : undefined}>
+            <div className="replay-map-wrapper">
+              <ReplayScoreBar teams={round.teams} origin={round.origin} elapsed={elapsed} />
+              <ReplayMapViewport
+                calibration={calibration}
+                players={round.players}
+                hiddenPlayers={hiddenPlayers}
+                elapsed={elapsed}
+                focalUsername={focalUsername}
+                viewport={viewport}
+                shotsVisible={!!activeClip}
+                highlightUsernames={activeClip ? [activeClip.killer, activeClip.victim] : []}
+              />
+            </div>
+            {activeClip && fpvFocal && (
+              <div className="replay-fpv-wrapper">
+                <FirstPersonView
+                  players={round.players}
+                  focalUsername={fpvFocal}
+                  opponentUsername={fpvOpponent}
+                  elapsed={elapsed}
+                />
+                {fpvCandidates.length > 1 && (
+                  <button
+                    type="button"
+                    className="replay-fpv-swap rajdhani"
+                    onClick={() => setFpvUsername(fpvOpponent)}
+                  >
+                    Swap view
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           <ReplayControls
             elapsed={elapsed}

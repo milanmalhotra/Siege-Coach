@@ -1,0 +1,89 @@
+import { activeHits } from '../utils/replayClip.js'
+import { cameraPitchDeg, crosshairDots, projectDeg, visibleTargets } from '../utils/firstPerson.js'
+import { frameAtElapsed } from '../utils/replayPlayback.js'
+
+// Rendering only: every angle and distance here comes from the same frames and shot rays the
+// map panel draws, so the panel can never disagree with it or state a number of its own.
+export default function FirstPersonView({
+  players, focalUsername, opponentUsername, elapsed, width = 900, height = 500,
+}) {
+  const focal = players?.find((p) => p.username.toLowerCase() === focalUsername?.toLowerCase())
+  if (!focal) return null
+
+  const cam = frameAtElapsed(focal.frames, elapsed)
+  const camPitch = cameraPitchDeg(focal.shots, elapsed)
+  const others = players.filter((p) => p !== focal)
+  // No yaw at this frame means no facing to render from: the panel keeps its title so the view
+  // still reads as present, but shows nothing it cannot place.
+  const targets = visibleTargets(focal, others, elapsed, width, height)
+  const dots = cam?.yaw == null
+    ? []
+    : crosshairDots(focal.shots, elapsed, cam.yaw, camPitch, width, height)
+  const hitNow = new Set(activeHits(players, elapsed).map((h) => h.target.toLowerCase()))
+  const horizonY = projectDeg(0, -camPitch, width, height).y
+
+  return (
+    <svg
+      className="replay-fpv"
+      viewBox={`0 0 ${width} ${height}`}
+      role="img"
+      aria-label={`${focal.username}'s view`}
+    >
+      <rect x={0} y={0} width={width} height={height} className="replay-fpv-bg" />
+      <line x1={0} y1={horizonY} x2={width} y2={horizonY} className="replay-fpv-horizon" />
+      {targets.map((t) => (
+        <g key={t.username}>
+          <rect
+            x={t.x - t.w / 2}
+            y={t.y - t.h / 2}
+            width={t.w}
+            height={t.h}
+            className={[
+              'replay-fpv-target',
+              `replay-fpv-target-${t.side === 'attack' ? 'attack' : 'defense'}`,
+              t.dead ? 'replay-fpv-target-dead' : '',
+              t.username.toLowerCase() === opponentUsername?.toLowerCase()
+                ? 'replay-fpv-target-opponent'
+                : '',
+              hitNow.has(t.username.toLowerCase()) ? 'replay-fpv-target-hit' : '',
+            ].filter(Boolean).join(' ')}
+          />
+          <text
+            x={t.x}
+            y={t.y + t.h / 2 + 14}
+            textAnchor="middle"
+            className="replay-fpv-label mono"
+          >
+            {`${t.username} ${t.distance.toFixed(0)} m`}
+          </text>
+        </g>
+      ))}
+      <line
+        x1={width / 2 - 12}
+        y1={height / 2}
+        x2={width / 2 + 12}
+        y2={height / 2}
+        className="replay-fpv-crosshair"
+      />
+      <line
+        x1={width / 2}
+        y1={height / 2 - 12}
+        x2={width / 2}
+        y2={height / 2 + 12}
+        className="replay-fpv-crosshair"
+      />
+      {dots.map((d, i) => (
+        <circle
+          key={i}
+          cx={d.x}
+          cy={d.y}
+          r={4}
+          className={`replay-fpv-dot ${d.hit ? 'replay-fpv-dot-hit' : ''}`}
+        />
+      ))}
+      <text x={12} y={20} className="replay-fpv-title rajdhani">
+        {`${focal.username}'s view`}
+      </text>
+    </svg>
+  )
+}

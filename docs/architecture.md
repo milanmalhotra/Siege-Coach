@@ -76,6 +76,10 @@ Key properties visible at this level:
   deterministic facts (who saw whom first, who fired first, reaction time, shots, distance)
   from `domain/engagement_facts.py`. Those facts are computed at request time from the stored
   parser JSON, never at ingest, so changing the viewer or the facts never needs a re-derive.
+  Clip mode renders a first-person panel beside the map from those same frames and shot rays:
+  angular size from ground distance, a 90 degree field of view, and camera pitch taken from the
+  shooter's last bullet. It is rendering only, so no number leaves it and nothing it draws can
+  disagree with the map.
 
 ### 1a. The desktop distribution
 

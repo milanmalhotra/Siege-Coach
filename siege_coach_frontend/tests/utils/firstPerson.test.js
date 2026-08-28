@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  FPV_FOV_DEG, BODY_HEIGHT_M, angularSizeDeg, bearingDeg, cameraPitchDeg, crosshairDots,
+  BODY_HEIGHT_M, angularSizeDeg, bearingDeg, cameraPitchDeg, crosshairDots,
   projectDeg, relativeDeg, visibleTargets,
 } from '../../src/utils/firstPerson.js'
 
@@ -8,11 +8,11 @@ const f = (x, y, yaw = 0, t = 10) => ({ t, x, y, z: 0, yaw })
 const player = (username, frames, side = 'attack', shots = []) => ({ username, side, frames, shots, death: null })
 
 describe('firstPerson', () => {
-  it('bearingDeg is atan2 in degrees, normalized to [0, 360)', () => {
-    expect(bearingDeg(f(0, 0), f(10, 0))).toBe(0)
-    expect(bearingDeg(f(0, 0), f(0, 10))).toBe(90)
-    expect(bearingDeg(f(0, 0), f(-10, 0))).toBe(180)
-    expect(bearingDeg(f(0, 0), f(0, -10))).toBe(270)
+  it('bearingDeg reports the game yaw convention, a quarter turn off atan2', () => {
+    expect(bearingDeg(f(0, 0), f(0, 10))).toBe(0)
+    expect(bearingDeg(f(0, 0), f(-10, 0))).toBe(90)
+    expect(bearingDeg(f(0, 0), f(0, -10))).toBe(180)
+    expect(bearingDeg(f(0, 0), f(10, 0))).toBe(270)
   })
 
   it('relativeDeg puts a target at a larger world bearing on the left of screen', () => {
@@ -44,10 +44,10 @@ describe('firstPerson', () => {
 
   it('visibleTargets culls behind and beyond range, sizes by distance, sorts far to near', () => {
     const me = player('Me', [f(0, 0, 0)])
-    const near = player('Near', [f(10, 0, 180)], 'defense')
-    const far = player('Far', [f(30, 5, 180)], 'defense')
-    const behind = player('Behind', [f(-10, 0, 0)], 'defense')
-    const tooFar = player('TooFar', [f(80, 0, 0)], 'defense')
+    const near = player('Near', [f(0, 10, 180)], 'defense')
+    const far = player('Far', [f(5, 30, 180)], 'defense')
+    const behind = player('Behind', [f(0, -10, 0)], 'defense')
+    const tooFar = player('TooFar', [f(0, 80, 0)], 'defense')
     const out = visibleTargets(me, [near, far, behind, tooFar], 10, 900, 500)
     expect(out.map((t) => t.username)).toEqual(['Far', 'Near'])
     expect(out[1].h).toBeGreaterThan(out[0].h)
@@ -57,7 +57,7 @@ describe('firstPerson', () => {
 
   it('visibleTargets keeps a target that is partly inside the field of view edge', () => {
     const me = player('Me', [f(0, 0, 0)])
-    const edge = player('Edge', [f(10 * Math.cos(Math.PI / 4), -10 * Math.sin(Math.PI / 4), 0)])   // bearing 315: 45 degrees right
+    const edge = player('Edge', [f(10 * Math.SQRT1_2, 10 * Math.SQRT1_2, 0)])   // bearing 315: 45 degrees right
     expect(visibleTargets(me, [edge], 10, 900, 500).map((t) => t.username)).toEqual(['Edge'])
   })
 

@@ -176,6 +176,7 @@ CenteredPrompt, the chart primitives under `components/charts/`) do what their n
 | `InviteCodeCard.jsx` | First-run (and change-code) screen for the desktop build: one field, verified and stored through `/api/invite-code`; `App.jsx` gates on `needsInviteCode(appConfig)` and `TopBar` offers "Invite code" to change it later | |
 | `WelcomeCard.jsx` | The setup flow: field validation display, ingest polling (via `pollState.js`), handoff to chat; holds the form behind a progress bar while the desktop build's first-run seed restores (`bootstrapStatus.js`); the "Try it with example data" button starts the app as GreasyJam with no `/api/setup` call (`exampleProfile.js`) | proceeds to chat on ingest `done` *or* `error` |
 | `exampleProfile.js`, `bootstrapStatus.js` | Pure helpers: the example profile (`{gamertag: 'GreasyJam', replayDir: null, example: true}`), form prefill that never leaks the example identity, and the first-run restore progress/label logic | unit-tested |
+| `firstPerson.js` | Pure geometry for the clip's first-person panel: which players fall inside the focal player's field of view, their on-screen box size from ground distance, camera pitch, and where each fired bullet lands relative to the crosshair | reads the frames and shot rays the map already draws; `FirstPersonView.jsx` only renders what it returns |
 | `VizPanel.jsx` / `ChatColumn.jsx` | Render the viz spec / the message list + input | |
 
 ## 4. The hosted proxy (`siege_coach_proxy/`)

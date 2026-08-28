@@ -1452,18 +1452,122 @@
   font-size: 0.9rem;
 }
 
-.replay-map-wrapper {
-  /* The map blueprint image and player/scoreboard overlay colors are tuned against the dark
-     theme's palette and never change with it -- there's no separate light-mode design for
-     what's drawn on top of a fixed map image. Redefining these custom properties here (not
-     relying on :root[data-theme='light']'s values) pins every var(--panel)/var(--text)/etc.
-     used by the map viewport, tokens, cones, and score bar below to the dark values regardless
-     of the app's global theme, without touching any of those declarations individually. */
+/* The map blueprint image and player/scoreboard overlay colors are tuned against the dark
+   theme's palette and never change with it -- there's no separate light-mode design for
+   what's drawn on top of a fixed map image. Redefining these custom properties here (not
+   relying on :root[data-theme='light']'s values) pins every var(--panel)/var(--text)/etc.
+   used by the map viewport, tokens, cones, score bar and first-person panel below to the dark
+   values regardless of the app's global theme, without touching any of those declarations
+   individually. */
+.replay-map-wrapper,
+.replay-fpv-wrapper {
   --panel: #1b1f24; --inset: #14171b; --border: #2a3038;
   --text: #e8eaed; --text-dim: #9aa3ad;
   --accent: #f2a33c; --accent-contrast: #121417;
   --error: #f15258; --good: #46a758; --chart-2: #5b8db8;
+}
+
+.replay-map-wrapper {
   position: relative;
+}
+
+.replay-clip-columns {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 1fr 1fr;
+}
+
+@media (max-width: 900px) {
+  .replay-clip-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+.replay-fpv-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.replay-fpv {
+  background: var(--inset);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  width: 100%;
+}
+
+.replay-fpv-bg {
+  fill: var(--inset);
+}
+
+.replay-fpv-horizon,
+.replay-fpv-crosshair {
+  stroke: var(--text-dim);
+  stroke-width: 1;
+}
+
+.replay-fpv-horizon {
+  opacity: 0.35;
+}
+
+.replay-fpv-target {
+  fill: none;
+  stroke-width: 2;
+}
+
+.replay-fpv-target-attack {
+  stroke: var(--accent);
+}
+
+.replay-fpv-target-defense {
+  stroke: var(--chart-2);
+}
+
+.replay-fpv-target-dead {
+  opacity: 0.5;
+  stroke-dasharray: 4 3;
+}
+
+/* The other player in the engagement, drawn heavier so the fight stays findable among
+   whoever else happens to be in frame. */
+.replay-fpv-target-opponent {
+  stroke-width: 3;
+}
+
+.replay-fpv-target-hit {
+  fill: var(--accent);
+  fill-opacity: 0.5;
+}
+
+.replay-fpv-label {
+  fill: var(--text-dim);
+  font-size: 11px;
+}
+
+.replay-fpv-title {
+  fill: var(--text);
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+
+.replay-fpv-dot {
+  fill: var(--accent);
+}
+
+.replay-fpv-dot-hit {
+  fill: var(--good);
+}
+
+.replay-fpv-swap {
+  align-self: flex-start;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+  letter-spacing: 0.06em;
+  padding: 6px 14px;
 }
 
 .replay-score-bar {
