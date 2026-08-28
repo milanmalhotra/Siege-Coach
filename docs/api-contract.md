@@ -481,7 +481,7 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
           // the icon and appends "(weapon not confirmed)" to its label. kill_cause is null only
           // when neither a named cause nor a loadout primary exists, and the flag is then false.
         ],
-        "engagements": [ /* the replay endpoint's shape for this round; [] when unavailable */ ]
+        "engagements": [ /* the replay endpoint's shape for this round, plus "caption"; [] when unavailable */ ]
       }
     ]
   },
@@ -510,6 +510,15 @@ same `replay_positions` helpers off the same stored JSON, so the card and the cl
 `[]` for a round with no stored raw data, no captured positions, or a positions block that
 cannot be read -- that last case is contained per round, so a malformed round costs only its own
 engagements, never the scoreboard or the match card.
+
+Each engagement here also carries `"caption"`: a narrated string for at most two of `username`'s
+own fights (as killer or victim) in the round named by `highlight_round`, `null` for every other
+engagement. `narrate_rows()` writes it from the engagement's own `facts` -- reusing
+`facts.first_shot.player` under the name `first_shot_player`, never the stored `first_shooter`
+column, so every number in the caption traces back to the same rays and window -- plus a scope
+note telling the model to say "field of view" rather than "could see" (walls aren't in the data)
+and to name at most one thing to work on. `null` on narration failure or when the budget of two
+is spent, same as `explanation`.
 
 The flat `engagements` and `play_by_play` fields were removed in v3.53 (issue #60) rather than
 kept alongside the per-round shape -- single consumer, no external API contract to preserve.

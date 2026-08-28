@@ -7,11 +7,29 @@ from datetime import datetime
 from typing import Optional
 
 from siege_coach_backend.data.replay_ingest import get_match_detail, get_match_history
-from siege_coach_backend.agents.narration import run_explanation_model
+from siege_coach_backend.agents.narration import narrate_rows, run_explanation_model
 from siege_coach_backend.agents.prompt_safety import sanitize_untrusted
 from siege_coach_backend.domain.date_phrases import resolve_date_phrase
 
 logger = logging.getLogger(__name__)
+
+ENGAGEMENT_CAPTIONS_MAX = 2
+
+_ENGAGEMENT_NOTE = (
+    "This row is one fight between two players, ending in the kill named. Times are seconds. "
+    "first_sight is who had the other inside their field of view first and by how many "
+    "seconds (lead_s); say 'field of view', never 'could see' or 'line of sight', because "
+    "walls are not in the data. first_shot is who fired first and how much later the other "
+    "fired. reaction_s is the seconds between the first-sight player's first sight and their "
+    "own first shot. shots_killer and shots_victim are shots fired in the fight. hits and "
+    "closest_miss_deg are null when the data cannot say which shots landed; then do not "
+    "mention hits at all. distance_m is the distance at the kill. Write one or two sentences "
+    "in the asked player's terms: who saw whom first, who fired first and the gap, shots "
+    "fired, then exactly one thing to work on if the facts support it (a slow first shot after "
+    "first sight, firing second despite seeing first, or many shots with none landing when "
+    "hits are known); otherwise state the facts and stop. Never grade, score, or compare with "
+    "other players, and never guess where a wall was."
+)
 
 MATCH_DETAIL_EXPLANATION_SYSTEM_PROMPT = """You are a Rainbow Six Siege coach summarizing one
 of a player's ingested matches. You will be given the match's map/mode/score, the player's own
@@ -104,6 +122,35 @@ def _highlight_round(detail: dict, username: str) -> Optional[int]:
         return next(n for n, row in reversed(player_rounds)
                      if (row.get("kills") or 0) == best_kills)
     return player_rounds[-1][0]
+
+
+def _engagement_row(e: dict) -> dict:
+    f = e["facts"]
+    return {
+        "engagement_id": e["id"], "killer": e["killer"], "victim": e["victim"],
+        "kill_t": e["kill_t"], "headshot": e["headshot"], "kill_cause": e["kill_cause"],
+        "first_sight_player": f["first_sight"]["player"], "first_sight_lead_s": f["first_sight"]["lead_s"],
+        "first_shot_player": f["first_shot"]["player"], "first_shot_lead_s": f["first_shot"]["lead_s"],
+        "reaction_s": f["reaction_s"],
+        "shots_killer": f["shots"]["a"], "shots_victim": f["shots"]["b"],
+        "hits_killer": f["hits"]["a"], "hits_victim": f["hits"]["b"],
+        "closest_miss_deg_killer": f["closest_miss_deg"]["a"],
+        "closest_miss_deg_victim": f["closest_miss_deg"]["b"],
+        "distance_m": f["distance_m"], "victim_moving": f["victim_moving"],
+    }
+
+
+def _caption_engagements(question: str, detail: dict, username: str, highlight_round) -> None:
+    """Sets caption on every engagement: narrated for at most ENGAGEMENT_CAPTIONS_MAX of the
+    asked player's fights in the highlighted round, None everywhere else."""
+    budget = ENGAGEMENT_CAPTIONS_MAX
+    for rnd in detail.get("rounds") or []:
+        for e in rnd.get("engagements") or []:
+            e["caption"] = None
+            mine = username.lower() in (e["killer"].lower(), e["victim"].lower())
+            if budget and rnd.get("round_number") == highlight_round and mine:
+                e["caption"] = narrate_rows(question, [_engagement_row(e)], context_note=_ENGAGEMENT_NOTE)
+                budget -= 1
 
 
 def _explain_match_detail(question: str, detail: dict, username: str) -> Optional[str]:
@@ -212,9 +259,11 @@ def answer_match_detail(question: str, username: str, mode: Optional[str] = None
         }
 
     explanation = _explain_match_detail(question, detail, username)
+    highlight = _highlight_round(detail, username)
+    _caption_engagements(question, detail, username, highlight)
     return {
         "sql": None, "rows": [], "match_detail": detail, "explanation": explanation,
-        "highlight_round": _highlight_round(detail, username),
+        "highlight_round": highlight,
         "error": None, "retries": 0, "source": "replay_match_detail",
     }
 

@@ -176,10 +176,18 @@ def run_ask(case: dict):
 
 
 def run_replay_endpoint(case: dict):
-    """GET /api/replay/{match_id}/{round_number} against the real database, unmocked --
-    an unknown match_id must degrade to available:false via get_match_replay's never-raise
-    contract, never a 404/500."""
-    resp = client.get(f"/api/replay/{case['match_id']}/{case['round_number']}")
+    """GET /api/replay/{match_id}/{round_number}. With no mock_response, hits the real
+    database, unmocked -- an unknown match_id must degrade to available:false via
+    get_match_replay's never-raise contract, never a 404/500. A case carrying mock_response
+    patches get_match_replay() to return it directly, so the endpoint's pass-through of an
+    available:true payload (players with shots, engagements) can be pinned without a real
+    ingested match on disk."""
+    mock_response = case.get("mock_response")
+    if mock_response is not None:
+        with patch.object(server, "get_match_replay", lambda match_id, round_number: mock_response):
+            resp = client.get(f"/api/replay/{case['match_id']}/{case['round_number']}")
+    else:
+        resp = client.get(f"/api/replay/{case['match_id']}/{case['round_number']}")
     body = resp.json()
     if body != case["expected_response"]:
         return False, f"expected {case['expected_response']}, got {body}"

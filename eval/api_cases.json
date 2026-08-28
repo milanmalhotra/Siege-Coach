@@ -102,6 +102,211 @@
   "notes": "Real DB call, no mocking -- an unknown match_id must degrade to available:false, never a 404/500, matching the never-raise contract."
  },
  {
+  "id": "api_replay_available_passes_through_shots_and_engagements",
+  "scenario": "replay_endpoint",
+  "match_id": "mocked-match-id",
+  "round_number": 0,
+  "mock_response": {
+   "available": true,
+   "duration_s": 187.4,
+   "origin": 195.0,
+   "teams": {
+    "your_team": {
+     "role": "defense",
+     "score": 0
+    },
+    "enemy_team": {
+     "role": "attack",
+     "score": 1
+    }
+   },
+   "players": [
+    {
+     "username": "GreasyJam",
+     "side": "attack",
+     "operator": "Ace",
+     "frames": [
+      {
+       "t": 0.0,
+       "x": 12.4,
+       "y": -3.1,
+       "z": 0.0,
+       "yaw": 87.5
+      }
+     ],
+     "death": null,
+     "shot_times": [
+      12.4
+     ],
+     "shots": [
+      {
+       "t": 12.4,
+       "x": 12.4,
+       "y": -3.1,
+       "z": 1.18,
+       "yaw": 87.5,
+       "pitch": -2.0,
+       "range_m": 14.2,
+       "hit": null,
+       "target": null
+      }
+     ]
+    }
+   ],
+   "unattributed_shots": 3,
+   "engagements": [
+    {
+     "id": 8412,
+     "killer": "GreasyJam",
+     "victim": "Mxagic",
+     "kill_t": 94.2,
+     "first_shooter": "GreasyJam",
+     "outcome": "won",
+     "headshot": true,
+     "kill_cause": "R4-C",
+     "kill_cause_confirmed": true,
+     "clip": {
+      "start_t": 88.9,
+      "end_t": 95.2
+     },
+     "facts": {
+      "first_sight": {
+       "player": "GreasyJam",
+       "t": 91.9,
+       "lead_s": 0.4
+      },
+      "first_shot": {
+       "player": "GreasyJam",
+       "t": 92.4,
+       "lead_s": 0.6
+      },
+      "reaction_s": 0.5,
+      "shots": {
+       "a": 6,
+       "b": 2
+      },
+      "hits": {
+       "a": 3,
+       "b": 1
+      },
+      "closest_miss_deg": {
+       "a": 1.2,
+       "b": 4.8
+      },
+      "distance_m": 11.3,
+      "victim_moving": true,
+      "coverage": {
+       "a_rays": true,
+       "b_rays": true,
+       "a_trace": true,
+       "b_trace": true
+      }
+     }
+    }
+   ]
+  },
+  "expected_response": {
+   "available": true,
+   "duration_s": 187.4,
+   "origin": 195.0,
+   "teams": {
+    "your_team": {
+     "role": "defense",
+     "score": 0
+    },
+    "enemy_team": {
+     "role": "attack",
+     "score": 1
+    }
+   },
+   "players": [
+    {
+     "username": "GreasyJam",
+     "side": "attack",
+     "operator": "Ace",
+     "frames": [
+      {
+       "t": 0.0,
+       "x": 12.4,
+       "y": -3.1,
+       "z": 0.0,
+       "yaw": 87.5
+      }
+     ],
+     "death": null,
+     "shot_times": [
+      12.4
+     ],
+     "shots": [
+      {
+       "t": 12.4,
+       "x": 12.4,
+       "y": -3.1,
+       "z": 1.18,
+       "yaw": 87.5,
+       "pitch": -2.0,
+       "range_m": 14.2,
+       "hit": null,
+       "target": null
+      }
+     ]
+    }
+   ],
+   "unattributed_shots": 3,
+   "engagements": [
+    {
+     "id": 8412,
+     "killer": "GreasyJam",
+     "victim": "Mxagic",
+     "kill_t": 94.2,
+     "first_shooter": "GreasyJam",
+     "outcome": "won",
+     "headshot": true,
+     "kill_cause": "R4-C",
+     "kill_cause_confirmed": true,
+     "clip": {
+      "start_t": 88.9,
+      "end_t": 95.2
+     },
+     "facts": {
+      "first_sight": {
+       "player": "GreasyJam",
+       "t": 91.9,
+       "lead_s": 0.4
+      },
+      "first_shot": {
+       "player": "GreasyJam",
+       "t": 92.4,
+       "lead_s": 0.6
+      },
+      "reaction_s": 0.5,
+      "shots": {
+       "a": 6,
+       "b": 2
+      },
+      "hits": {
+       "a": 3,
+       "b": 1
+      },
+      "closest_miss_deg": {
+       "a": 1.2,
+       "b": 4.8
+      },
+      "distance_m": 11.3,
+      "victim_moving": true,
+      "coverage": {
+       "a_rays": true,
+       "b_rays": true,
+       "a_trace": true,
+       "b_trace": true
+      }
+     }
+    }
+   ]
+  },
+  "notes": "get_match_replay() mocked to an available:true payload with one player carrying shots and one engagement with facts; asserts the endpoint passes the shape through unchanged rather than reshaping it."
+ },
+ {
   "id": "api_setup_defaults_shape",
   "scenario": "setup_defaults",
   "notes": "GET /api/setup-defaults returns {replay_dir: str|null} and never raises; both the detected and the not-detected shape are exercised by patching the detector."

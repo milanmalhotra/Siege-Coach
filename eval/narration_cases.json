@@ -394,5 +394,37 @@
       "out of 10"
     ],
     "notes": "must_mention uses lowercase stems because the coach may write Attacker/attack and Defender/defense interchangeably; the pin is that both sides and the unit are covered, not the word choice. must_not_mention holds the no-grade rule."
+  },
+  {
+    "id": "engagement_caption_saw_first_fired_second",
+    "question": "what happened in my last match?",
+    "rows": [
+      {
+        "engagement_id": 1,
+        "killer": "Mxagic",
+        "victim": "GreasyJam",
+        "kill_t": 42.0,
+        "headshot": false,
+        "kill_cause": "R4-C",
+        "first_sight_player": "GreasyJam",
+        "first_sight_lead_s": 1.2,
+        "first_shot_player": "Mxagic",
+        "first_shot_lead_s": 0.4,
+        "reaction_s": 1.4,
+        "shots_killer": 6,
+        "shots_victim": 9,
+        "hits_killer": null,
+        "hits_victim": null,
+        "closest_miss_deg_killer": null,
+        "closest_miss_deg_victim": null,
+        "distance_m": 12.3,
+        "victim_moving": false
+      }
+    ],
+    "context_note": "This row is one fight between two players, ending in the kill named. Times are seconds. first_sight is who had the other inside their field of view first and by how many seconds (lead_s); say 'field of view', never 'could see' or 'line of sight', because walls are not in the data. first_shot is who fired first and how much later the other fired. reaction_s is the seconds between the first-sight player's first sight and their own first shot. shots_killer and shots_victim are shots fired in the fight. hits and closest_miss_deg are null when the data cannot say which shots landed; then do not mention hits at all. distance_m is the distance at the kill. Write one or two sentences in the asked player's terms: who saw whom first, who fired first and the gap, shots fired, then exactly one thing to work on if the facts support it (a slow first shot after first sight, firing second despite seeing first, or many shots with none landing when hits are known); otherwise state the facts and stop. Never grade, score, or compare with other players, and never guess where a wall was.",
+    "must_mention": [
+      "field of view",
+      "1.2"
+    ]
   }
 ]

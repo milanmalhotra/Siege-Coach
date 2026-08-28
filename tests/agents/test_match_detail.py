@@ -678,3 +678,53 @@ def test_a_filter_matching_several_matches_still_returns_the_list(monkeypatch):
     result = match_detail.answer_match_history(
         "how did my Chalet matches go?", _history_classification(map="Chalet"))
     assert result["source"] == "replay_match_history"
+
+
+# --- engagement captions (Task 4) ---
+
+def _detail_with_engagements():
+    facts = {"first_sight": {"player": "GreasyJam", "t": 40.0, "lead_s": 1.2},
+             "first_shot": {"player": "Mxagic", "t": 41.0, "lead_s": 0.4},
+             "reaction_s": 1.4, "shots": {"a": 6, "b": 9}, "hits": {"a": None, "b": None},
+             "closest_miss_deg": {"a": None, "b": None}, "distance_m": 12.3,
+             "victim_moving": False,
+             "coverage": {"a_rays": True, "b_rays": True, "a_trace": True, "b_trace": True}}
+    eng = lambda i, killer, victim: {"id": i, "killer": killer, "victim": victim, "kill_t": 42.0,
+                                     "first_shooter": killer, "outcome": "won", "headshot": False,
+                                     "kill_cause": "R4-C", "kill_cause_confirmed": True,
+                                     "clip": {"start_t": 37.0, "end_t": 43.0}, "facts": facts}
+    return {"match_id": "m1", "username": "GreasyJam", "played_at": None, "map": "Chalet",
+            "mode": "Bomb", "blue_score": 4, "orange_score": 2, "won": True,
+            "duration_minutes": 20.0, "times_last_alive": 0,
+            "rounds": [
+                {"round_number": 0, "attack": [], "defense": [], "kill_feed": [], "round_won": True,
+                 "engagements": [eng(1, "Mxagic", "GreasyJam"), eng(2, "GreasyJam", "Other"),
+                                 eng(3, "GreasyJam", "Third"), eng(4, "A", "B")]},
+                {"round_number": 1, "attack": [], "defense": [], "kill_feed": [], "round_won": False,
+                 "engagements": [eng(5, "X", "GreasyJam")]},
+            ]}
+
+
+def test_answer_match_detail_captions_the_asked_players_fights_in_the_highlight_round():
+    detail = _detail_with_engagements()
+    with patch.object(match_detail, "get_match_detail", return_value=detail), \
+         patch.object(match_detail, "_explain_match_detail", return_value="ok"), \
+         patch.object(match_detail, "_highlight_round", return_value=0), \
+         patch.object(match_detail, "narrate_rows", side_effect=lambda q, rows, context_note=None: f"cap {rows[0]['engagement_id']}") as nr:
+        result = match_detail.answer_match_detail("what happened in my last match?", "GreasyJam")
+    caps = {e["id"]: e["caption"] for r in result["match_detail"]["rounds"] for e in r["engagements"]}
+    assert caps == {1: "cap 1", 2: "cap 2", 3: None, 4: None, 5: None}   # cap of two, only mine, only round 0
+    assert nr.call_count == 2
+    row = nr.call_args_list[0].kwargs.get("rows") or nr.call_args_list[0].args[1]
+    assert row[0]["killer"] == "Mxagic" and row[0]["shots_killer"] == 6 and row[0]["distance_m"] == 12.3
+    assert "field of view" in (nr.call_args_list[0].kwargs["context_note"])
+
+
+def test_answer_match_detail_caption_none_when_narration_returns_none():
+    detail = _detail_with_engagements()
+    with patch.object(match_detail, "get_match_detail", return_value=detail), \
+         patch.object(match_detail, "_explain_match_detail", return_value="ok"), \
+         patch.object(match_detail, "_highlight_round", return_value=0), \
+         patch.object(match_detail, "narrate_rows", return_value=None):
+        result = match_detail.answer_match_detail("what happened?", "GreasyJam")
+    assert all(e["caption"] is None for r in result["match_detail"]["rounds"] for e in r["engagements"])
