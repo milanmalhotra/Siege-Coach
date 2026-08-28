@@ -630,8 +630,9 @@ above. The row supplies the identities and the outcome (`first_shooter`, `outcom
 `time_in_seconds` to elapsed via the same `origin` basis as `frames`. "In view" behind
 `first_sight` is a 45-degree facing cone within 30 m, not line of sight -- walls are not in the
 data. The parser's yaw is a quarter turn from math convention (`yaw = atan2(dy, dx) - 90`); the
-facts convert before comparing. A row whose player is missing from `players` still appears, with empty frames and shots
-and the `coverage` flags saying so. Any failure computing the list degrades it to `[]`; the
+facts convert before comparing. A row whose player is missing from `players` still appears, with
+empty frames and shots and the `coverage` flags saying so. Any failure computing the list degrades
+it to `[]`; the
 frames are never disturbed.
 
 `hit_link` reads `raw_response.rounds[i]._census.shotRays.hitLink`, the parser's own count of

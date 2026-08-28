@@ -22,7 +22,7 @@ export default function FirstPersonView({
   const dots = cam?.yaw == null
     ? []
     : crosshairDots(focal.shots, elapsed, cam.yaw, camPitch, width, height)
-  const hitNow = new Set(activeHits(players, elapsed).map((h) => h.target.toLowerCase()))
+  const hitNow = new Set(activeHits([focal], elapsed).map((h) => h.target.toLowerCase()))
   const horizonY = projectDeg(0, -camPitch, width, height).y
 
   return (

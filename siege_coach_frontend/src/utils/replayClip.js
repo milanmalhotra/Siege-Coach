@@ -56,8 +56,8 @@ export function activeHits(players, elapsedS) {
 
 // Victim first, so it wins when the focal player is following neither of the two. Deduped by
 // lowercase username: a self-kill names the same player as both victim and killer, which would
-// otherwise produce a no-op Swap button. Only players the round captured frames for qualify --
-// a kill can name a player with no positions at all.
+// otherwise produce a no-op Swap button. Only players the round captured frames for qualify.
+// A kill can name a player with no positions at all.
 export function fpvCandidatesFor(engagement, players) {
   if (!engagement) return []
   const seen = new Set()
