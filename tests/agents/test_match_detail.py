@@ -719,6 +719,8 @@ def test_engagement_row_marks_hits_firm_at_or_above_the_coverage_threshold():
 def test_engagement_row_marks_hits_partial_below_the_threshold():
     row = match_detail._engagement_row(_eng_with(_facts_with_hits(57.9)))
     assert row["hits_known"] == "partial" and row["hits_victim"] == 1
+    # an unlinked hit is not evidence of a miss -- closest_miss_deg only means anything at firm
+    assert row["closest_miss_deg_killer"] is None and row["closest_miss_deg_victim"] is None
 
 
 def test_engagement_row_hits_unknown_when_no_link_data():

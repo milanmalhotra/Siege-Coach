@@ -638,7 +638,9 @@ how many of the round's hits it could tie back to a specific bullet (`geometric`
 out of `hitsTotal`); it is `null` for a match parsed before parser 0.4.0 introduced that link,
 or for a round with no census at all. The ray channel misses some bullets (parser #41 is the
 tracking issue on that side), so `linked` is a lower bound on real hits and an unlinked hit is
-never read as a miss.
+never read as a miss. On a `timeOnly` link the parser has not traced the ray geometrically, so
+`shots[].target` is its nearest-player guess rather than the actual victim by construction; a hit
+flash driven by that shot can land on a bystander standing near the real target.
 
 `teams` comes from `raw_response.rounds[i].teams`, always 2 entries named literally `"YOUR
 TEAM"`/`"ENEMY TEAM"` (the replay header's own labels, from the recording player's perspective,

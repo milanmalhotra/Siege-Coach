@@ -153,7 +153,11 @@ export default function ReplayMapViewport({
                   cx={px}
                   cy={py}
                   r={FIRING_RING_RADIUS + 6}
-                  className={`replay-hit-flash replay-hit-flash-${sideSuffix}`}
+                  className={[
+                    'replay-hit-flash',
+                    `replay-hit-flash-${sideSuffix}`,
+                    dimmed ? 'replay-token-dimmed' : '',
+                  ].filter(Boolean).join(' ')}
                 />
               )}
               {offFloor && floorDirection && (

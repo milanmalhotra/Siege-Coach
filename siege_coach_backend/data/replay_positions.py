@@ -40,8 +40,11 @@ def hit_link_coverage(round_data: dict, parser_version) -> Optional[dict]:
         if not link or "hitsTotal" not in link:
             return None
         total = int(link.get("hitsTotal") or 0)
+        if total == 0:
+            # A census with no hits at all is absent data, not a perfect (and misleading) 100%.
+            return None
         linked = int(link.get("geometric") or 0) + int(link.get("timeOnly") or 0)
-        pct = 100.0 if total == 0 else round(100.0 * linked / total, 1)
+        pct = round(100.0 * linked / total, 1)
         return {"hits_total": total, "linked": linked, "pct": pct}
     except Exception:
         logger.exception("hit_link_coverage failed")

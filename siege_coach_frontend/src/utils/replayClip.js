@@ -56,7 +56,7 @@ export function activeHits(players, elapsedS) {
 
 // linked is a lower bound: the ray channel misses some bullets, so an unlinked hit is not a miss.
 export function hitLinkLine(hitLink) {
-  if (!hitLink) return 'Hit data not available for this replay'
+  if (!hitLink) return 'Hit data not available for this round'
   const { linked, hits_total: hitsTotal, pct } = hitLink
   return `${linked} of ${hitsTotal} hits in this round linked to a bullet (${pct}%)`
 }

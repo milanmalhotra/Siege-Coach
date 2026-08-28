@@ -495,7 +495,9 @@ def test_hit_link_coverage_reads_the_census_and_gates_on_parser_version():
     assert replay_positions.hit_link_coverage(rd, None) is None
     assert replay_positions.hit_link_coverage({}, "0.4.0") is None
     assert replay_positions.hit_link_coverage({"_census": {"shotRays": {}}}, "0.4.0") is None
-    assert replay_positions.hit_link_coverage({"_census": _census(0, 0)}, "0.4.0") == {"hits_total": 0, "linked": 0, "pct": 100.0}
+    # hits_total 0 means the census could not count hits at all, not zero hits -- absent data,
+    # not a perfect (and misleading) 100% coverage figure.
+    assert replay_positions.hit_link_coverage({"_census": _census(0, 0)}, "0.4.0") is None
 
 
 def test_get_match_replay_returns_hit_link_and_threads_pct_into_engagement_coverage(db_conn):

@@ -48,7 +48,7 @@ describe('replayClip', () => {
   it('hitLinkLine reports the round coverage, or says the data is missing', () => {
     expect(hitLinkLine({ hits_total: 19, linked: 11, pct: 57.9 }))
       .toBe('11 of 19 hits in this round linked to a bullet (57.9%)')
-    expect(hitLinkLine(null)).toBe('Hit data not available for this replay')
+    expect(hitLinkLine(null)).toBe('Hit data not available for this round')
   })
 
   it('clampElapsed confines a time to the clip window', () => {

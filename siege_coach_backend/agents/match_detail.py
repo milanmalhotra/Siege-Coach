@@ -26,9 +26,9 @@ _ENGAGEMENT_NOTE = (
     "says how far to trust the hit counts: null means the data cannot say which shots "
     "landed, so do not mention hits at all; partial means the replay linked only some hits to "
     "bullets, so say 'at least N landed' and never call a shot a miss; firm means the link covered "
-    "nearly every hit, so 'N of M shots landed' is fair. closest_miss_deg is the closest a missed "
-    "bullet came, in degrees, only meaningful when hits_known is firm. kill_cause is null when "
-    "the weapon is not known; then do not name "
+    "nearly every hit, so 'N of M shots landed' is fair. closest_miss_deg is null unless "
+    "hits_known is firm, and then it is the closest a missed bullet came, in degrees. "
+    "kill_cause is null when the weapon is not known; then do not name "
     "a weapon. distance_m is the distance at the kill. Write one or two sentences "
     "in the asked player's terms: who saw whom first, who fired first and the gap, shots "
     "fired, then exactly one thing to work on if the facts support it (a slow first shot after "
@@ -145,8 +145,8 @@ def _engagement_row(e: dict) -> dict:
         "reaction_s": f["reaction_s"],
         "shots_killer": f["shots"]["a"], "shots_victim": f["shots"]["b"],
         "hits_killer": f["hits"]["a"], "hits_victim": f["hits"]["b"],
-        "closest_miss_deg_killer": f["closest_miss_deg"]["a"],
-        "closest_miss_deg_victim": f["closest_miss_deg"]["b"],
+        "closest_miss_deg_killer": f["closest_miss_deg"]["a"] if hits_known == "firm" else None,
+        "closest_miss_deg_victim": f["closest_miss_deg"]["b"] if hits_known == "firm" else None,
         "distance_m": f["distance_m"], "victim_moving": f["victim_moving"],
         "hits_known": hits_known,
     }
