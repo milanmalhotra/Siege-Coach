@@ -2111,7 +2111,7 @@ def test_get_match_detail_rounds_carry_engagements(match_history_fixture):
     assert all("engagements" in r and isinstance(r["engagements"], list) for r in detail["rounds"])
 
 
-def _seed_positions_round(conn, players, engagement=True):
+def _seed_positions_round(conn, players, engagement=True, census=None, parser_version=None):
     """Gives test-mh-3 a raw_response whose round 0 carries the given positions players, plus
     (by default) one stored engagement for that round. Returns nothing; the fixture's
     replay_matches delete cascades the engagement away."""
@@ -2120,9 +2120,12 @@ def _seed_positions_round(conn, players, engagement=True):
         "players": [{"username": MATCH_HISTORY_USERNAME, "teamIndex": 0}],
         "positions": {"players": players},
     }]}
+    if census is not None:
+        raw["rounds"][0]["_census"] = census
     cur = conn.cursor()
-    cur.execute("UPDATE replay_matches SET raw_response = %s, source = 'rec-parser' "
-                "WHERE match_id = 'test-mh-3'", (psycopg2.extras.Json(raw),))
+    cur.execute("UPDATE replay_matches SET raw_response = %s, source = 'rec-parser', "
+                "parser_version = %s WHERE match_id = 'test-mh-3'",
+                (psycopg2.extras.Json(raw), parser_version))
     if engagement:
         cur.execute(
             """
@@ -2185,6 +2188,21 @@ def test_get_match_detail_rounds_carry_the_replay_origin(match_history_fixture):
 
     assert detail["rounds"][0]["origin"] == endpoint["origin"]
     assert detail["rounds"][0]["origin"] is not None
+
+
+def test_get_match_detail_rounds_carry_hit_link_coverage(match_history_fixture):
+    census = {"shotRays": {"hitLink": {"hitsTotal": 20, "geometric": 14, "timeOnly": 2,
+                                       "ambiguous": 0, "noRay": 0, "unlinkedTraced": 0,
+                                       "onUnattributedRays": 0}}}
+    _seed_positions_round(match_history_fixture, _two_traced_players(), census=census,
+                          parser_version="0.4.0")
+
+    detail = replay_ingest.get_match_detail(MATCH_HISTORY_USERNAME)
+    endpoint = replay_positions.get_match_replay("test-mh-3", 0)
+
+    assert detail["rounds"][0]["hit_link"] == endpoint["hit_link"]
+    assert (detail["rounds"][0]["engagements"][0]["facts"]["coverage"]["hit_link_pct"]
+            == endpoint["hit_link"]["pct"])
 
 
 def test_get_match_detail_rounds_round_a_fractional_origin_to_3dp(match_history_fixture):

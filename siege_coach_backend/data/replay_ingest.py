@@ -2118,7 +2118,10 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
                  "engagements": [ ...the replay endpoint's shape for this round... ],
                  "origin": the replay endpoint's own round-start timer, so a consumer can turn
                            an engagement's elapsed kill_t back into the countdown clock the
-                           kill feed uses; None when the round has no readable positions}, ...]}
+                           kill feed uses; None when the round has no readable positions,
+                 "hit_link": the replay endpoint's own hit-link coverage for this round --
+                             {"hits_total", "linked", "pct"} or None before parser 0.4.0 or
+                             without a census}, ...]}
     Every captured player is included, not just `username` -- the side split comes from the
     stored `side` column, so rows carry no `side` key of their own. `username` is echoed back
     so consumers can still scope a summary to the asked player. Solo/local recordings capture
@@ -2170,7 +2173,8 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
 
             cur.execute(
                 """
-                SELECT match_id, played_at, map, mode, blue_score, orange_score, raw_response
+                SELECT match_id, played_at, map, mode, blue_score, orange_score, raw_response,
+                       parser_version
                 FROM replay_matches WHERE match_id = %s
                 """,
                 (match_id,),
@@ -2178,7 +2182,8 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
             match_row = cur.fetchone()
             if not match_row:
                 return None
-            (m_id, played_at, map_name, mode, blue_score, orange_score, raw_response) = match_row
+            (m_id, played_at, map_name, mode, blue_score, orange_score, raw_response,
+             parser_version) = match_row
 
             cur.execute(
                 """
@@ -2212,7 +2217,7 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
                 entry = by_round.setdefault(
                     round_number,
                     {"round_number": round_number, "attack": [], "defense": [],
-                     "kill_feed": [], "engagements": [], "origin": None},
+                     "kill_feed": [], "engagements": [], "origin": None, "hit_link": None},
                 )
                 entry["attack" if side == "Attacker" else "defense"].append(d)
 
@@ -2230,9 +2235,12 @@ def get_match_detail(username: str, match_id: Optional[str] = None,
                         players_out, dur, org, _ = replay_positions.round_players_for_facts(
                             raw_rounds[round_number])
                         entry["origin"] = round(org, 3) if org is not None else None
+                        entry["hit_link"] = replay_positions.hit_link_coverage(
+                            raw_rounds[round_number], parser_version)
                         entry["engagements"] = (
                             replay_positions.round_engagements(cur, m_id, round_number,
-                                                               players_out, dur, org)
+                                                               players_out, dur, org,
+                                                               hit_link=entry["hit_link"])
                             if dur is not None else [])
                     except Exception:
                         logger.exception(

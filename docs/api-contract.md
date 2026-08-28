@@ -482,9 +482,12 @@ answer to the 2d list shape: "my last ranked match" selects the most recent matc
           // when neither a named cause nor a loadout primary exists, and the flag is then false.
         ],
         "engagements": [ /* the replay endpoint's shape for this round, plus "caption"; [] when unavailable */ ],
-        "origin": 195.0    // the replay endpoint's own round-start timer, so an engagement's
+        "origin": 195.0,   // the replay endpoint's own round-start timer, so an engagement's
                            // elapsed kill_t converts back to the kill feed's countdown clock
                            // (origin - kill_t); null when the round has no readable positions
+        "hit_link": { "hits_total": 19, "linked": 11, "pct": 57.9 }  // mirrors the replay
+                           // endpoint's own hit_link for this round; null before parser 0.4.0
+                           // or without a census
       }
     ]
   },
@@ -511,6 +514,9 @@ to everyone else in the lobby.
 `rounds[].origin` is the same `origin` the replay endpoint returns for that round. The card
 needs it because `engagements[].kill_t` is elapsed while `kill_feed[].time_in_seconds` counts
 down, so without it the two lists would show different clocks for the same kill.
+
+`rounds[].hit_link` is the same `hit_link` the replay endpoint returns for that round; see
+below for what it means.
 
 `rounds[].engagements` carries the same list as the replay endpoint for that round, built by the
 same `replay_positions` helpers off the same stored JSON, so the card and the clip agree. It is
@@ -571,6 +577,7 @@ Response, one of two shapes, both `200` (never a non-2xx — the never-raise con
     }
   ],
   "unattributed_shots": 374,    // rays with no shooter this round; never placed on a player
+  "hit_link": { "hits_total": 19, "linked": 11, "pct": 57.9 },   // null before parser 0.4.0 or without a census
   "engagements": [              // this round's stored kills, kill_t ascending (v3.73); [] if none
     {
       "id": 8412,
@@ -589,7 +596,8 @@ Response, one of two shapes, both `200` (never a non-2xx — the never-raise con
         "closest_miss_deg": { "a": 1.2, "b": 4.8 },   // null when no miss was aimed at the other player
         "distance_m": 11.3,             // ground distance at the kill; null without both traces
         "victim_moving": true,          // moved more than 0.5 m in the second before dying; null without frames
-        "coverage": { "a_rays": true, "b_rays": true, "a_trace": true, "b_trace": true }
+        "coverage": { "a_rays": true, "b_rays": true, "a_trace": true, "b_trace": true,
+                      "hit_link_pct": 57.9 }   // the round's own hit_link.pct, or null; see below
       }
     }
   ]
@@ -622,6 +630,13 @@ above. The row supplies the identities and the outcome (`first_shooter`, `outcom
 data. A row whose player is missing from `players` still appears, with empty frames and shots
 and the `coverage` flags saying so. Any failure computing the list degrades it to `[]`; the
 frames are never disturbed.
+
+`hit_link` reads `raw_response.rounds[i]._census.shotRays.hitLink`, the parser's own count of
+how many of the round's hits it could tie back to a specific bullet (`geometric` + `timeOnly`
+out of `hitsTotal`); it is `null` for a match parsed before parser 0.4.0 introduced that link,
+or for a round with no census at all. The ray channel misses some bullets (parser #41 is the
+tracking issue on that side), so `linked` is a lower bound on real hits and an unlinked hit is
+never read as a miss.
 
 `teams` comes from `raw_response.rounds[i].teams`, always 2 entries named literally `"YOUR
 TEAM"`/`"ENEMY TEAM"` (the replay header's own labels, from the recording player's perspective,

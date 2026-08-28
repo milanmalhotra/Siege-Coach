@@ -30,11 +30,14 @@ def _insert_match(conn, raw_response, source="rec-parser"):
     cur = conn.cursor()
     cur.execute(
         """
-        INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count, raw_response, source)
-        VALUES (%s, NOW(), 'Border', 'Bomb', %s, %s, %s)
-        ON CONFLICT (match_id) DO UPDATE SET raw_response = EXCLUDED.raw_response, source = EXCLUDED.source
+        INSERT INTO replay_matches
+            (match_id, played_at, map, mode, rounds_count, raw_response, parser_version, source)
+        VALUES (%s, NOW(), 'Border', 'Bomb', %s, %s, %s, %s)
+        ON CONFLICT (match_id) DO UPDATE SET raw_response = EXCLUDED.raw_response,
+            parser_version = EXCLUDED.parser_version, source = EXCLUDED.source
         """,
-        (TEST_MATCH_ID, len(raw_response["rounds"]), psycopg2_json(raw_response), source),
+        (TEST_MATCH_ID, len(raw_response["rounds"]), psycopg2_json(raw_response),
+         raw_response.get("parserVersion"), source),
     )
     conn.commit()
 
@@ -476,3 +479,40 @@ def test_get_match_replay_engagement_failure_leaves_frames_intact(db_conn, monke
     out = replay_positions.get_match_replay(TEST_MATCH_ID, 0)
     assert out["available"] is True and len(out["players"]) == 2
     assert out["engagements"] == []
+
+
+def _census(hits_total, geometric, time_only=0):
+    return {"shotRays": {"hitLink": {"hitsTotal": hits_total, "geometric": geometric,
+                                     "timeOnly": time_only, "ambiguous": 0, "noRay": 0,
+                                     "unlinkedTraced": 0, "onUnattributedRays": 0}}}
+
+
+def test_hit_link_coverage_reads_the_census_and_gates_on_parser_version():
+    rd = {"_census": _census(19, 10, 1)}
+    assert replay_positions.hit_link_coverage(rd, "0.4.0") == {"hits_total": 19, "linked": 11, "pct": 57.9}
+    assert replay_positions.hit_link_coverage(rd, "0.4.12") is not None
+    assert replay_positions.hit_link_coverage(rd, "0.3.1") is None
+    assert replay_positions.hit_link_coverage(rd, None) is None
+    assert replay_positions.hit_link_coverage({}, "0.4.0") is None
+    assert replay_positions.hit_link_coverage({"_census": {"shotRays": {}}}, "0.4.0") is None
+    assert replay_positions.hit_link_coverage({"_census": _census(0, 0)}, "0.4.0") == {"hits_total": 0, "linked": 0, "pct": 100.0}
+
+
+def test_get_match_replay_returns_hit_link_and_threads_pct_into_engagement_coverage(db_conn):
+    round_data = _round_with_positions()
+    round_data["_census"] = _census(20, 16)
+    _insert_match(db_conn, {"parserVersion": "0.4.0", "rounds": [round_data]})
+    _insert_engagement(db_conn, 0, "GreasyJam", "Mxagic", 1.0)
+    out = replay_positions.get_match_replay(TEST_MATCH_ID, 0)
+    assert out["hit_link"] == {"hits_total": 20, "linked": 16, "pct": 80.0}
+    assert out["engagements"][0]["facts"]["coverage"]["hit_link_pct"] == 80.0
+
+
+def test_get_match_replay_hit_link_none_on_pre_link_parser(db_conn):
+    round_data = _round_with_positions()
+    round_data["_census"] = _census(20, 16)
+    _insert_match(db_conn, {"parserVersion": "0.3.1", "rounds": [round_data]})
+    _insert_engagement(db_conn, 0, "GreasyJam", "Mxagic", 1.0)
+    out = replay_positions.get_match_replay(TEST_MATCH_ID, 0)
+    assert out["hit_link"] is None
+    assert out["engagements"][0]["facts"]["coverage"]["hit_link_pct"] is None
