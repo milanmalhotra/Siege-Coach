@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { getReplay } from '../utils/api.js'
 import PlayerLegend from './PlayerLegend.jsx'
 import ReplayControls from './ReplayControls.jsx'
@@ -6,26 +6,34 @@ import ReplayMapViewport from './ReplayMapViewport.jsx'
 import ReplayScoreBar from './ReplayScoreBar.jsx'
 import { toggleHidden } from '../utils/replayToggles.js'
 import { getMapCalibration } from '../utils/mapCalibration.js'
+import { CLIP_DEFAULT_SPEED, clampElapsed, clipBounds, paddingPx } from '../utils/replayClip.js'
 
-export default function MatchReplayView({ matchId, map, roundsCount, focalUsername, onBack }) {
-  const [roundNumber, setRoundNumber] = useState(0)
+export default function MatchReplayView({
+  matchId, map, roundsCount, focalUsername, initialRoundNumber = 0, clip = null, onBack,
+}) {
+  const [roundNumber, setRoundNumber] = useState(initialRoundNumber)
   const [roundsCache, setRoundsCache] = useState({})
   const [loading, setLoading] = useState(false)
-  const [elapsed, setElapsed] = useState(0)
+  const [elapsed, setElapsed] = useState(clip ? clip.clip.start_t : 0)
   const [playing, setPlaying] = useState(false)
+  const [clipMode, setClipMode] = useState(!!clip)
   const [hiddenPlayers, setHiddenPlayers] = useState(() => new Set())
   const [prevRoundNumber, setPrevRoundNumber] = useState(roundNumber)
   const rafRef = useRef(null)
   const lastTickRef = useRef(null)
 
+  // A clip belongs to the round it was launched from, so leaving that round leaves clip mode
+  // and does not come back on returning to it.
   if (roundNumber !== prevRoundNumber) {
     setPrevRoundNumber(roundNumber)
     setElapsed(0)
     setPlaying(false)
+    setClipMode(false)
   }
 
   const round = roundsCache[roundNumber]
   const calibration = getMapCalibration(map)
+  const activeClip = clipMode && clip ? clip : null
 
   useEffect(() => {
     if (roundsCache[roundNumber] !== undefined) return
@@ -54,15 +62,17 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
 
   useEffect(() => {
     if (!playing || !round?.available) return
+    const endS = activeClip ? activeClip.clip.end_t : round.duration_s
+    const speed = activeClip ? CLIP_DEFAULT_SPEED : 1
     lastTickRef.current = null
     function tick(now) {
       if (lastTickRef.current != null) {
-        const deltaS = (now - lastTickRef.current) / 1000
+        const deltaS = ((now - lastTickRef.current) / 1000) * speed
         setElapsed((prev) => {
           const next = prev + deltaS
-          if (next >= round.duration_s) {
+          if (next >= endS) {
             setPlaying(false)
-            return round.duration_s
+            return endS
           }
           return next
         })
@@ -72,7 +82,14 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
     }
     rafRef.current = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(rafRef.current)
-  }, [playing, round])
+  }, [playing, round, activeClip])
+
+  // Recomputed only when the clip or the round data changes, not on every playback frame.
+  const viewport = useMemo(() => (
+    activeClip && round?.available && calibration
+      ? clipBounds(round.players, activeClip, calibration, paddingPx(calibration))
+      : null
+  ), [activeClip, round, calibration])
 
   function togglePlayer(username) {
     setHiddenPlayers((prev) => toggleHidden(prev, username))
@@ -115,6 +132,15 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
 
       {round?.available && calibration && (
         <>
+          {activeClip && (
+            <button
+              type="button"
+              className="replay-clip-back rajdhani"
+              onClick={() => { setClipMode(false); setPlaying(false) }}
+            >
+              &larr; Back to round
+            </button>
+          )}
           <p className="rajdhani replay-legend-hint">Toggle an operator to hide them from the replay</p>
           <PlayerLegend players={round.players} hiddenPlayers={hiddenPlayers} onToggle={togglePlayer} />
           <div className="replay-map-wrapper">
@@ -125,15 +151,25 @@ export default function MatchReplayView({ matchId, map, roundsCount, focalUserna
               hiddenPlayers={hiddenPlayers}
               elapsed={elapsed}
               focalUsername={focalUsername}
+              viewport={viewport}
+              shotsVisible
+              highlightUsernames={activeClip ? [activeClip.killer, activeClip.victim] : []}
             />
           </div>
           <ReplayControls
             elapsed={elapsed}
-            durationS={round.duration_s}
+            durationS={activeClip ? activeClip.clip.end_t : round.duration_s}
+            minS={activeClip ? activeClip.clip.start_t : 0}
             playing={playing}
             onPlayPause={() => setPlaying((p) => !p)}
-            onScrub={(value) => { setPlaying(false); setElapsed(value) }}
+            onScrub={(value) => {
+              setPlaying(false)
+              setElapsed(activeClip ? clampElapsed(value, activeClip.clip) : value)
+            }}
           />
+          {activeClip?.caption && (
+            <p className="replay-clip-caption rajdhani">{activeClip.caption}</p>
+          )}
         </>
       )}
 

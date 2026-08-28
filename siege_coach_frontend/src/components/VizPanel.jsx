@@ -41,6 +41,8 @@ export default function VizPanel({ spec, onAsk }) {
         map={openReplay.map}
         roundsCount={openReplay.roundsCount}
         focalUsername={openReplay.focalUsername}
+        initialRoundNumber={openReplay.roundNumber ?? 0}
+        clip={openReplay.clip ?? null}
         onBack={() => setOpenReplay(null)}
       />
     )

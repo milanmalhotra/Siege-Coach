@@ -111,7 +111,7 @@ function Scoreboard({ label, columns, rows, icons, rankIcons, rankLabels, focalU
   )
 }
 
-export default function RoundTabs({ card }) {
+export default function RoundTabs({ card, onOpenReplay }) {
   const [active, setActive] = useState(card.activeRoundIndex ?? 0)
   // Same render-phase reset pattern as VizPanel's prevSpec check -- a new match-detail
   // answer reuses this component instance (same position in the card list), so a plain
@@ -158,6 +158,36 @@ export default function RoundTabs({ card }) {
           <ol className="feed-list mono">
             {round.killFeed.map((e, i) => (
               <KillFeedEntry e={e} key={i} />
+            ))}
+          </ol>
+        </div>
+      )}
+
+      {round.engagements?.length > 0 && (
+        <div className="round-side">
+          <p className="rajdhani round-side-label">FIGHTS</p>
+          <ol className="feed-list mono engagement-list">
+            {round.engagements.map((e) => (
+              <li key={e.id} className="engagement-row">
+                <span className="engagement-clock">{e.clock}</span>
+                <span className="engagement-text">{e.text}</span>
+                {e.firstShooter && <span className="engagement-first">first shot: {e.firstShooter}</span>}
+                <button
+                  type="button"
+                  className="engagement-play rajdhani"
+                  onClick={() => onOpenReplay({
+                    matchId: card.matchId,
+                    map: card.map,
+                    roundsCount: card.roundsCount,
+                    focalUsername: card.focalUsername,
+                    roundNumber: active,
+                    clip: e,
+                  })}
+                >
+                  Play
+                </button>
+                {e.caption && <p className="engagement-caption">{e.caption}</p>}
+              </li>
             ))}
           </ol>
         </div>

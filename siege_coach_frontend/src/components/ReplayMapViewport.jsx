@@ -2,6 +2,7 @@ import { operatorIconUrl } from '../utils/operatorIcons.js'
 import { selectFloor } from '../utils/replayFloors.js'
 import { worldToMapPixel, calibrateYawDeg } from '../utils/mapCalibration.js'
 import { frameAtElapsed, isDead, isFiring } from '../utils/replayPlayback.js'
+import { activeShots, shotLine } from '../utils/replayClip.js'
 import deathSkullUrl from '../../resources/misc/Death_skull.svg'
 
 const VIEWPORT_W = 1600
@@ -12,6 +13,8 @@ const CONE_HALF_ANGLE_DEG = 45
 const CHEVRON_HALF_WIDTH = 5
 const CHEVRON_HEIGHT = 3
 const FIRING_RING_RADIUS = TOKEN_RADIUS + 4
+// A ray that hit nothing measurable still has to end somewhere on screen.
+const SHOT_LINE_MAX_PX = 400
 
 // Exported (not just used internally) so it's unit-testable as pure geometry -- no vitest
 // component-rendering setup exists in this package, so this is the one piece of this file's
@@ -40,13 +43,20 @@ export function chevronPoints(cx, cy, direction) {
   ].join(' ')
 }
 
-export default function ReplayMapViewport({ calibration, players, hiddenPlayers, elapsed, focalUsername }) {
+export default function ReplayMapViewport({
+  calibration, players, hiddenPlayers, elapsed, focalUsername,
+  viewport = null, shotsVisible = false, highlightUsernames = [],
+}) {
   const focalPlayer = players.find((p) => p.username.toLowerCase() === focalUsername?.toLowerCase())
   const focalFrame = focalPlayer ? frameAtElapsed(focalPlayer.frames, elapsed) : null
   const floor = selectFloor(calibration.floors, focalFrame?.z)
+  const highlighted = new Set(highlightUsernames.filter(Boolean).map((n) => n.toLowerCase()))
+  const viewBox = viewport
+    ? `${viewport.x} ${viewport.y} ${viewport.w} ${viewport.h}`
+    : `0 0 ${VIEWPORT_W} ${VIEWPORT_H}`
 
   return (
-    <svg className="replay-map-viewport" viewBox={`0 0 ${VIEWPORT_W} ${VIEWPORT_H}`}>
+    <svg className="replay-map-viewport" viewBox={viewBox}>
       <image href={floor.image} x={0} y={0} width={VIEWPORT_W} height={VIEWPORT_H} />
       {players
         .filter((p) => !hiddenPlayers.has(p.username))
@@ -68,9 +78,24 @@ export default function ReplayMapViewport({ calibration, players, hiddenPlayers,
           const playerFloor = selectFloor(calibration.floors, frame.z)
           const offFloor = playerFloor.id !== floor.id
           const floorDirection = frame.z >= floor.maxZ ? 'above' : frame.z < floor.minZ ? 'below' : null
+          const dimmed = highlighted.size > 0 && !highlighted.has(p.username.toLowerCase())
           return (
             <g key={p.username}>
-              <g className={`replay-token ${offFloor ? 'replay-token-off-floor' : ''}`}>
+              {shotsVisible && !dead && activeShots(p.shots, elapsed).map((s, si) => {
+                const l = shotLine(s, calibration, SHOT_LINE_MAX_PX)
+                return (
+                  <line
+                    key={si}
+                    x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2}
+                    className={`replay-shot-line replay-shot-line-${sideSuffix}`}
+                  />
+                )
+              })}
+              <g className={[
+                'replay-token',
+                offFloor ? 'replay-token-off-floor' : '',
+                dimmed ? 'replay-token-dimmed' : '',
+              ].filter(Boolean).join(' ')}>
                 {!dead && frame.yaw != null && (
                   <>
                     <radialGradient

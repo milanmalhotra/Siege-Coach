@@ -1,0 +1,78 @@
+import { worldToMapPixel, calibrateYawDeg } from './mapCalibration.js'
+import { frameAtElapsed } from './replayPlayback.js'
+
+export const SHOT_LINE_LIFETIME_S = 0.25
+export const CLIP_PADDING_M = 6
+export const CLIP_DEFAULT_SPEED = 0.5
+const VIEWPORT_ASPECT = 1600 / 900
+// Frames arrive at 5 Hz, so sampling the clip window any finer than this buys nothing.
+const BOUNDS_SAMPLE_STEP_S = 0.2
+
+export function clampElapsed(t, clip) {
+  return Math.min(clip.end_t, Math.max(clip.start_t, t))
+}
+
+export function activeShots(shots, elapsedS) {
+  if (!shots?.length) return []
+  return shots.filter((s) => s.t <= elapsedS && s.t > elapsedS - SHOT_LINE_LIFETIME_S)
+}
+
+// Pixels per meter from the calibration itself, so a rotated or scaled map still measures right.
+function pxPerMeter(calibration) {
+  const a = worldToMapPixel(0, 0, calibration)
+  const b = worldToMapPixel(1, 0, calibration)
+  return Math.hypot(b.px - a.px, b.py - a.py)
+}
+
+export function paddingPx(calibration) {
+  return CLIP_PADDING_M * pxPerMeter(calibration)
+}
+
+export function shotLine(shot, calibration, maxLenPx) {
+  const { px, py } = worldToMapPixel(shot.x, shot.y, calibration)
+  const lenPx = shot.range_m == null
+    ? maxLenPx
+    : Math.min(maxLenPx, shot.range_m * pxPerMeter(calibration))
+  const yawRad = (calibrateYawDeg(shot.yaw, calibration.coneCalibration) * Math.PI) / 180
+  // Same screen convention as conePath: yaw 0 points up, increasing clockwise.
+  return { x1: px, y1: py, x2: px + lenPx * Math.sin(yawRad), y2: py - lenPx * Math.cos(yawRad) }
+}
+
+// Bounding box, in viewport pixels, of the two players' positions across the clip window,
+// padded and grown to the viewport's aspect so the crop never distorts the map.
+export function clipBounds(players, engagement, calibration, padPx) {
+  const names = [engagement.killer, engagement.victim]
+    .filter(Boolean)
+    .map((n) => String(n).toLowerCase())
+  const xs = []
+  const ys = []
+  for (const p of players) {
+    if (!names.includes(String(p.username ?? '').toLowerCase())) continue
+    for (
+      let t = engagement.clip.start_t;
+      t <= engagement.clip.end_t + 1e-9;
+      t += BOUNDS_SAMPLE_STEP_S
+    ) {
+      const f = frameAtElapsed(p.frames, t)
+      if (!f) continue
+      const { px, py } = worldToMapPixel(f.x, f.y, calibration)
+      xs.push(px)
+      ys.push(py)
+    }
+  }
+  if (!xs.length) return { x: 0, y: 0, w: 1600, h: 900 }
+  let x = Math.min(...xs) - padPx
+  let y = Math.min(...ys) - padPx
+  let w = Math.max(...xs) - Math.min(...xs) + 2 * padPx
+  let h = Math.max(...ys) - Math.min(...ys) + 2 * padPx
+  if (w / h > VIEWPORT_ASPECT) {
+    const grown = w / VIEWPORT_ASPECT
+    y -= (grown - h) / 2
+    h = grown
+  } else {
+    const grown = h * VIEWPORT_ASPECT
+    x -= (grown - w) / 2
+    w = grown
+  }
+  return { x, y, w, h }
+}

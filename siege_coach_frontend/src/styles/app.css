@@ -1028,6 +1028,61 @@
   margin: 0;
 }
 
+/* The FIGHTS list is one row per fight, not the kill feed's 5-row column flow -- a row can
+   carry a wrapped caption under it, which column flow would scatter into the next column. */
+.engagement-list {
+  display: flex;
+  flex-direction: column;
+  row-gap: 8px;
+}
+
+.engagement-row {
+  align-items: center;
+  color: var(--text-dim);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.engagement-clock {
+  min-width: 46px;
+}
+
+.engagement-text {
+  color: var(--text);
+}
+
+.engagement-first {
+  font-size: var(--font-size-sm);
+}
+
+.engagement-play {
+  background: none;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  color: var(--accent);
+  cursor: pointer;
+  font-family: var(--font-heading);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  padding: 2px 10px;
+}
+
+.engagement-play:hover {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+/* Forced onto its own line: the row is a flex line and the caption is a full sentence. */
+.engagement-caption {
+  color: var(--text-dim);
+  flex-basis: 100%;
+  font-size: var(--font-size-sm);
+  margin: 0;
+}
+
 .kill-feed-clock {
   color: var(--text-dim);
   display: inline-block;
@@ -1317,6 +1372,42 @@
     opacity: 0;
     transform: scale(1.5);
   }
+}
+
+.replay-shot-line {
+  opacity: 0.85;
+  stroke-linecap: round;
+  stroke-width: 2;
+}
+
+.replay-shot-line-attack {
+  stroke: var(--accent);
+}
+
+.replay-shot-line-defense {
+  stroke: var(--chart-2);
+}
+
+/* Clip mode dims everyone who is not in the fight being replayed. */
+.replay-token-dimmed {
+  opacity: 0.35;
+}
+
+.replay-clip-back {
+  background: none;
+  border: none;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+  letter-spacing: 0.06em;
+  margin-bottom: 8px;
+  padding: 0;
+}
+
+.replay-clip-caption {
+  color: var(--text-dim);
+  font-size: var(--font-size-base);
+  margin: 10px 0 0;
 }
 
 .replay-launch-button {

@@ -516,6 +516,11 @@ function matchDetailCards(question, result) {
     columns: SCOREBOARD_COLUMNS,
     focalUsername: mine.length ? d.username : null,
     activeRoundIndex,
+    // Same three the launch card carries: a fight's Play action opens the replay viewer
+    // straight from this card.
+    matchId: d.match_id,
+    map: d.map,
+    roundsCount: d.rounds.length,
     rounds: d.rounds.map((r) => ({
       label: `R${(r.round_number ?? 0) + 1}`,
       // The asked player's own round result (issue #143) -- tones the round tab so the tab
@@ -579,6 +584,22 @@ function matchDetailCards(question, result) {
           targetOperatorIcon: operatorIconUrl(e.target_operator),
           targetOperatorLabel: e.target_operator,
         } : {}),
+      })),
+      // kill_t is elapsed seconds, not the kill feed's countdown time_in_seconds, and the
+      // payload carries no per-round origin to convert it -- these clocks read as time into
+      // the round, so they will not match the kill feed's clock for the same kill.
+      engagements: (r.engagements ?? []).map((e) => ({
+        id: e.id,
+        killer: e.killer,
+        victim: e.victim,
+        clock: fmtClock(e.kill_t),
+        text: `${e.killer} killed ${e.victim}` + (
+          e.headshot || e.kill_cause
+            ? ` (${[e.headshot ? 'headshot' : null, e.kill_cause].filter(Boolean).join(', ')})`
+            : ''),
+        firstShooter: e.first_shooter ?? null,
+        caption: e.caption ?? null,
+        clip: e.clip,
       })),
     })),
   })

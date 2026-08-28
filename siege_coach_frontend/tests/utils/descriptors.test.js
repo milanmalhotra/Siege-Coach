@@ -667,6 +667,27 @@ describe('matchDetailCards round-tabs', () => {
     ])
   })
 
+  it('carries the engagements of each round with clock, text and caption', () => {
+    const detail = JSON.parse(JSON.stringify(ROUND_TABS_RESULT))
+    detail.match_detail.rounds[0].engagements = [{
+      id: 7, killer: 'Mxagic', victim: 'GreasyJam', kill_t: 42.0, first_shooter: 'Mxagic',
+      outcome: 'lost', headshot: true, kill_cause: 'R4-C', kill_cause_confirmed: true,
+      clip: { start_t: 37, end_t: 43 }, facts: {}, caption: 'You saw them first.',
+    }]
+    const tabs = structuredCards('what happened?', detail).find((c) => c.kind === 'round-tabs')
+    expect(tabs.rounds[0].engagements).toEqual([{
+      id: 7, killer: 'Mxagic', victim: 'GreasyJam', clock: tabs.rounds[0].engagements[0].clock,
+      text: 'Mxagic killed GreasyJam (headshot, R4-C)', firstShooter: 'Mxagic',
+      caption: 'You saw them first.', clip: { start_t: 37, end_t: 43 },
+    }])
+    expect(tabs.rounds[1].engagements).toEqual([])
+    // The Play action opens the viewer straight from this card, so it carries the same three
+    // launch fields the match-replay-launch card does.
+    expect(tabs.matchId).toBe('m1')
+    expect(tabs.map).toBe('Clubhouse')
+    expect(tabs.roundsCount).toBe(2)
+  })
+
   it('carries a parallel operator-icon array per side, aligned with the row order', () => {
     const cards = structuredCards('how did my last match go?', ROUND_TABS_RESULT)
     const tabs = cards.find((c) => c.kind === 'round-tabs')

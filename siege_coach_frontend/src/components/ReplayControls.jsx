@@ -4,7 +4,7 @@ function fmtSeconds(s) {
   return `${m}:${String(sec).padStart(2, '0')}`
 }
 
-export default function ReplayControls({ elapsed, durationS, playing, onPlayPause, onScrub }) {
+export default function ReplayControls({ elapsed, durationS, minS, playing, onPlayPause, onScrub }) {
   return (
     <div className="replay-controls">
       <button type="button" className="replay-play-button rajdhani" onClick={onPlayPause}>
@@ -13,7 +13,7 @@ export default function ReplayControls({ elapsed, durationS, playing, onPlayPaus
       <input
         type="range"
         className="replay-scrub"
-        min={0}
+        min={minS ?? 0}
         max={durationS}
         step={0.1}
         value={elapsed}
