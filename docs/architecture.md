@@ -74,7 +74,8 @@ Key properties visible at this level:
   touches `dispatch.answer()`'s classify → agent → narrate pipeline (ADR-0015). Alongside the
   position frames it now carries per-bullet shot rays and the round's engagements, each with
   deterministic facts (who saw whom first, who fired first, reaction time, shots, distance)
-  from `domain/engagement_facts.py`. Those facts are computed at request time from the stored
+  from `domain/engagement_facts.py`, whose sight cone converts the parser's yaw to a bearing
+  first (the parser's yaw is a quarter turn from math convention). Those facts are computed at request time from the stored
   parser JSON, never at ingest, so changing the viewer or the facts never needs a re-derive.
   Clip mode renders a first-person panel beside the map from those same frames and shot rays:
   angular size from ground distance, a 90 degree field of view, and camera pitch taken from the

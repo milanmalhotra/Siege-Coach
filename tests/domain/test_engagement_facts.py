@@ -17,20 +17,26 @@ def shot(t, yaw=0.0, pitch=0.0, **extra):
 
 
 def test_in_view_true_inside_cone_and_range():
-    viewer = {"t": 0, "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0}     # facing +x
+    viewer = {"t": 0, "x": 0.0, "y": 0.0, "z": 0.0, "yaw": -90.0}     # facing +x
     assert in_view(viewer, {"t": 0, "x": 10.0, "y": 3.0, "z": 0.0, "yaw": 0.0})
 
 
 def test_in_view_false_outside_cone_or_range_or_without_yaw():
-    viewer = {"t": 0, "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0}
+    viewer = {"t": 0, "x": 0.0, "y": 0.0, "z": 0.0, "yaw": -90.0}
     assert not in_view(viewer, {"t": 0, "x": -10.0, "y": 0.0, "z": 0.0, "yaw": 0.0})   # behind
     assert not in_view(viewer, {"t": 0, "x": SIGHT_RANGE_M + 1.0, "y": 0.0, "z": 0.0, "yaw": 0.0})
     assert not in_view({**viewer, "yaw": None}, {"t": 0, "x": 5.0, "y": 0.0, "z": 0.0, "yaw": 0.0})
 
 
+def test_in_view_uses_the_parser_yaw_convention_not_a_raw_bearing():
+    viewer = {"t": 0, "x": 0.0, "y": 0.0, "z": 0.0, "yaw": -90.0}
+    assert in_view(viewer, {"t": 0, "x": 10.0, "y": 0.0, "z": 0.0, "yaw": 0.0})
+    assert not in_view({**viewer, "yaw": 0.0}, {"t": 0, "x": 10.0, "y": 0.0, "z": 0.0, "yaw": 0.0})
+
+
 def test_in_view_cone_edge_uses_half_angle_and_wraps_across_360():
-    viewer = {"t": 0, "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 350.0}
-    # bearing 10 degrees is 20 degrees off a 350 yaw, inside a 45 degree half angle
+    viewer = {"t": 0, "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 260.0}     # bearing 350
+    # bearing 10 degrees is 20 degrees off a bearing of 350, inside a 45 degree half angle
     assert in_view(viewer, {"t": 0, "x": 9.85, "y": 1.74, "z": 0.0, "yaw": 0.0})
     # bearing 350 + 46 is just outside
     just_out = 350.0 + SIGHT_HALF_ANGLE_DEG + 1.0
@@ -51,13 +57,13 @@ def test_frame_at_returns_latest_frame_not_after_t():
 def _fight():
     # a stands at the origin facing +x the whole time and sees b from t=10.
     # b walks toward a along +x, facing -x (toward a) from t=11.
-    a = {"username": "Killer", "frames": frames([(t / 5, 0.0, 0.0, 0.0) for t in range(0, 101)]),
+    a = {"username": "Killer", "frames": frames([(t / 5, 0.0, 0.0, -90.0) for t in range(0, 101)]),
          "shots": [shot(12.0), shot(12.1), shot(12.2)]}
     b_frames = []
     for i in range(0, 101):
         t = i / 5
         x = 40.0 - t if t < 20 else 20.0          # 40 m away at t=0, 20 m at t=20
-        yaw = 180.0 if t >= 11 else 90.0
+        yaw = 90.0 if t >= 11 else 0.0            # facing -x from t=11, +y before that
         b_frames.append({"t": t, "x": x, "y": 0.0, "z": 0.0, "yaw": yaw})
     b = {"username": "Victim", "frames": b_frames, "shots": [shot(12.5)]}
     return a, b

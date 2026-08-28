@@ -9,6 +9,7 @@ from typing import Dict, List, Optional
 
 SIGHT_HALF_ANGLE_DEG = 45.0   # matches the viewer's facing cone
 SIGHT_RANGE_M = 30.0
+YAW_TO_BEARING_OFFSET_DEG = 90.0   # the parser's yaw is atan2(dy, dx) - 90, positions and rays alike
 FIGHT_WINDOW_S = 10.0         # a fight can start this long before the kill, not earlier
 CLIP_LEAD_S = 3.0
 CLIP_TAIL_S = 1.0
@@ -24,6 +25,11 @@ def _ground_distance(p: dict, q: dict) -> float:
     return math.hypot(q["x"] - p["x"], q["y"] - p["y"])
 
 
+def yaw_to_bearing_deg(yaw: float) -> float:
+    """The parser's yaw as a math-convention bearing, in [0, 360)."""
+    return (float(yaw) + YAW_TO_BEARING_OFFSET_DEG) % 360.0
+
+
 def in_view(viewer: dict, other: dict) -> bool:
     """True when other is inside viewer's facing cone and within SIGHT_RANGE_M."""
     if viewer.get("yaw") is None:
@@ -32,7 +38,7 @@ def in_view(viewer: dict, other: dict) -> bool:
     if dist > SIGHT_RANGE_M or dist == 0:
         return False
     bearing = math.degrees(math.atan2(other["y"] - viewer["y"], other["x"] - viewer["x"]))
-    return _angle_diff_deg(bearing, float(viewer["yaw"])) <= SIGHT_HALF_ANGLE_DEG
+    return _angle_diff_deg(bearing, yaw_to_bearing_deg(viewer["yaw"])) <= SIGHT_HALF_ANGLE_DEG
 
 
 def frame_at(frames: List[dict], t: float) -> Optional[dict]:

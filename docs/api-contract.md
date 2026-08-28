@@ -629,7 +629,8 @@ above. The row supplies the identities and the outcome (`first_shooter`, `outcom
 `domain/engagement_facts.py`, never stored (ADR-0021). `kill_t` converts the row's countdown
 `time_in_seconds` to elapsed via the same `origin` basis as `frames`. "In view" behind
 `first_sight` is a 45-degree facing cone within 30 m, not line of sight -- walls are not in the
-data. A row whose player is missing from `players` still appears, with empty frames and shots
+data. The parser's yaw is a quarter turn from math convention (`yaw = atan2(dy, dx) - 90`); the
+facts convert before comparing. A row whose player is missing from `players` still appears, with empty frames and shots
 and the `coverage` flags saying so. Any failure computing the list degrades it to `[]`; the
 frames are never disturbed.
 
