@@ -2,6 +2,7 @@ import { worldToMapPixel, calibrateYawDeg } from './mapCalibration.js'
 import { frameAtElapsed } from './replayPlayback.js'
 
 export const SHOT_LINE_LIFETIME_S = 0.25
+export const HIT_FLASH_S = 0.3
 export const CLIP_PADDING_M = 6
 export const CLIP_DEFAULT_SPEED = 0.5
 const VIEWPORT_W = 1600
@@ -24,14 +25,40 @@ export function playFrom(elapsedS, clip) {
 }
 
 // A shot line belongs to its shooter, so it takes that player's side color and dimming.
-export function shotClassNames(sideSuffix, dimmed) {
-  return ['replay-shot-line', `replay-shot-line-${sideSuffix}`, dimmed ? 'replay-token-dimmed' : '']
-    .filter(Boolean).join(' ')
+// hit is true/false/null: null means the parser could not link the bullet either way.
+export function shotClassNames(sideSuffix, dimmed, hit = null) {
+  return [
+    'replay-shot-line',
+    `replay-shot-line-${sideSuffix}`,
+    dimmed ? 'replay-token-dimmed' : '',
+    hit === true ? 'replay-shot-line-hit' : '',
+  ].filter(Boolean).join(' ')
 }
 
 export function activeShots(shots, elapsedS) {
   if (!shots?.length) return []
   return shots.filter((s) => s.t <= elapsedS && s.t > elapsedS - SHOT_LINE_LIFETIME_S)
+}
+
+// Every landed shot still flashing, across all shooters, keyed by who it hit. Shots with no
+// target have nobody to flash, so they are skipped.
+export function activeHits(players, elapsedS) {
+  const out = []
+  for (const p of players ?? []) {
+    for (const s of p.shots ?? []) {
+      if (s.hit === true && s.target?.player && s.t <= elapsedS && s.t > elapsedS - HIT_FLASH_S) {
+        out.push({ target: s.target.player, t: s.t })
+      }
+    }
+  }
+  return out
+}
+
+// linked is a lower bound: the ray channel misses some bullets, so an unlinked hit is not a miss.
+export function hitLinkLine(hitLink) {
+  if (!hitLink) return 'Hit data not available for this replay'
+  const { linked, hits_total: hitsTotal, pct } = hitLink
+  return `${linked} of ${hitsTotal} hits in this round linked to a bullet (${pct}%)`
 }
 
 // Pixels per meter from the calibration itself, so a rotated or scaled map still measures right.

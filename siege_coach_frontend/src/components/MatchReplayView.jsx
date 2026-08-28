@@ -7,7 +7,7 @@ import ReplayScoreBar from './ReplayScoreBar.jsx'
 import { toggleHidden } from '../utils/replayToggles.js'
 import { getMapCalibration } from '../utils/mapCalibration.js'
 import {
-  CLIP_DEFAULT_SPEED, clampElapsed, clipBounds, paddingPx, playFrom,
+  CLIP_DEFAULT_SPEED, clampElapsed, clipBounds, hitLinkLine, paddingPx, playFrom,
 } from '../utils/replayClip.js'
 
 export default function MatchReplayView({
@@ -174,6 +174,9 @@ export default function MatchReplayView({
           />
           {activeClip?.caption && (
             <p className="replay-clip-caption rajdhani">{activeClip.caption}</p>
+          )}
+          {activeClip && (
+            <p className="replay-clip-hit-link mono">{hitLinkLine(round.hit_link)}</p>
           )}
         </>
       )}

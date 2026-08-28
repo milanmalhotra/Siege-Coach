@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  activeShots, clampElapsed, clipBounds, playFrom, shotClassNames, shotLine,
-  SHOT_LINE_LIFETIME_S,
+  activeHits, activeShots, clampElapsed, clipBounds, hitLinkLine, playFrom, shotClassNames,
+  shotLine, HIT_FLASH_S, SHOT_LINE_LIFETIME_S,
 } from '../../src/utils/replayClip.js'
 
 // Real calibration shape (mapCalibration.js), tuned so worldToMapPixel is the identity times
@@ -22,6 +22,33 @@ describe('replayClip', () => {
     expect(activeShots(shots, 1.25).map((s) => s.t)).toEqual([1.2])
     expect(activeShots([{ t: 1.0 }], 1.0 + SHOT_LINE_LIFETIME_S + 0.01)).toEqual([])
     expect(activeShots([], 1.0)).toEqual([])
+  })
+
+  it('activeHits lists landed shots inside the flash window keyed by their target', () => {
+    const players = [
+      { username: 'A', shots: [
+        { t: 10.0, hit: true, target: { player: 'B', miss_deg: 0, distance_m: 9 } },
+        { t: 10.5, hit: false, target: { player: 'B', miss_deg: 2, distance_m: 9 } },
+        { t: 10.9, hit: true, target: null },
+      ] },
+      { username: 'B', shots: [{ t: 10.2, hit: true, target: { player: 'A', miss_deg: 0, distance_m: 9 } }] },
+    ]
+    expect(activeHits(players, 10.25)).toEqual([{ target: 'B', t: 10.0 }, { target: 'A', t: 10.2 }])
+    expect(activeHits(players, 10.0 + HIT_FLASH_S + 0.01)).toEqual([{ target: 'A', t: 10.2 }])
+    expect(activeHits(players, 11.0)).toEqual([])
+    expect(activeHits([{ username: 'C' }], 1)).toEqual([])
+  })
+
+  it('shotClassNames marks a landed shot', () => {
+    expect(shotClassNames('attack', false, true)).toContain('replay-shot-line-hit')
+    expect(shotClassNames('attack', false, false)).not.toContain('replay-shot-line-hit')
+    expect(shotClassNames('attack', false, null)).not.toContain('replay-shot-line-hit')
+  })
+
+  it('hitLinkLine reports the round coverage, or says the data is missing', () => {
+    expect(hitLinkLine({ hits_total: 19, linked: 11, pct: 57.9 }))
+      .toBe('11 of 19 hits in this round linked to a bullet (57.9%)')
+    expect(hitLinkLine(null)).toBe('Hit data not available for this replay')
   })
 
   it('clampElapsed confines a time to the clip window', () => {

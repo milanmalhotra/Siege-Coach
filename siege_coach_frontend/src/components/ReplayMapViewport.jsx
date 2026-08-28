@@ -2,7 +2,7 @@ import { operatorIconUrl } from '../utils/operatorIcons.js'
 import { selectFloor } from '../utils/replayFloors.js'
 import { worldToMapPixel, calibrateYawDeg } from '../utils/mapCalibration.js'
 import { frameAtElapsed, isDead, isFiring } from '../utils/replayPlayback.js'
-import { activeShots, shotClassNames, shotLine } from '../utils/replayClip.js'
+import { activeHits, activeShots, shotClassNames, shotLine } from '../utils/replayClip.js'
 import deathSkullUrl from '../../resources/misc/Death_skull.svg'
 
 const VIEWPORT_W = 1600
@@ -51,6 +51,9 @@ export default function ReplayMapViewport({
   const focalFrame = focalPlayer ? frameAtElapsed(focalPlayer.frames, elapsed) : null
   const floor = selectFloor(calibration.floors, focalFrame?.z)
   const highlighted = new Set(highlightUsernames.filter(Boolean).map((n) => n.toLowerCase()))
+  const hitTargets = new Set(
+    (shotsVisible ? activeHits(players, elapsed) : []).map((h) => h.target.toLowerCase()),
+  )
   const viewBox = viewport
     ? `${viewport.x} ${viewport.y} ${viewport.w} ${viewport.h}`
     : `0 0 ${VIEWPORT_W} ${VIEWPORT_H}`
@@ -87,7 +90,7 @@ export default function ReplayMapViewport({
                   <line
                     key={si}
                     x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2}
-                    className={shotClassNames(sideSuffix, dimmed)}
+                    className={shotClassNames(sideSuffix, dimmed, s.hit)}
                   />
                 )
               })}
@@ -145,6 +148,14 @@ export default function ReplayMapViewport({
                   />
                 )}
               </g>
+              {hitTargets.has(p.username.toLowerCase()) && (
+                <circle
+                  cx={px}
+                  cy={py}
+                  r={FIRING_RING_RADIUS + 6}
+                  className={`replay-hit-flash replay-hit-flash-${sideSuffix}`}
+                />
+              )}
               {offFloor && floorDirection && (
                 <polyline
                   points={chevronPoints(px + TOKEN_RADIUS + 8, py - TOKEN_RADIUS, floorDirection)}

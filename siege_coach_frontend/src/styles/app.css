@@ -1388,6 +1388,28 @@
   stroke: var(--chart-2);
 }
 
+/* A bullet the parser linked to a hit draws heavier. Order matters: .replay-token-dimmed
+   comes later, so a landed shot from someone outside the fight still reads as dimmed. */
+.replay-shot-line-hit {
+  opacity: 1;
+  stroke-width: 3;
+}
+
+.replay-hit-flash {
+  fill: none;
+  opacity: 0.9;
+  pointer-events: none;
+  stroke-width: 3;
+}
+
+.replay-hit-flash-attack {
+  stroke: var(--accent);
+}
+
+.replay-hit-flash-defense {
+  stroke: var(--chart-2);
+}
+
 /* Clip mode dims everyone who is not in the fight being replayed. */
 .replay-token-dimmed {
   opacity: 0.35;
@@ -1408,6 +1430,12 @@
   color: var(--text-dim);
   font-size: var(--font-size-base);
   margin: 10px 0 0;
+}
+
+.replay-clip-hit-link {
+  color: var(--text-dim);
+  font-size: 0.7rem;
+  margin: 4px 0 0;
 }
 
 .replay-launch-button {
