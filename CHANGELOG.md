@@ -1,5 +1,52 @@
 # Changelog
 
+## v3.74: Which Shots Landed
+
+**Narration eval 12/12 on two back-to-back runs (up from 11 cases; the new
+`engagement_caption_partial_hits` case passed both). Live smoke 45/46 on two back-to-back runs
+(the one red is #333, the 15.625 rounding tie, unchanged). pytest 1374 passed, 1 skipped (+8).
+vitest 381/381 (+3). eslint clean. SQL, router and retrieval evals not re-run: `sql.py`,
+`router.py` and the schema chunks are unchanged. API eval not re-run: `server.py` and
+`eval/api_cases.json` are unchanged.**
+
+No ingest or schema change was needed to link shots to hits. The local database's 30
+ray-bearing matches were already stamped `parserVersion` 0.4.0, and phase 1's readers already
+surfaced `hit` and `target` on every ray without using them for anything. `hit_link_coverage()`
+in `replay_positions.py` reads the parser's own per-round census, gated on
+`HIT_LINK_MIN_PARSER_VERSION` ("0.4.0"): on an older match it returns `None` outright, so an
+unlinked hit on pre-0.4.0 data is never mistaken for a confirmed one. On a match that clears the
+gate, the replay endpoint's round payload gains a `hit_link` block (`linked`, `hits_total`,
+`pct`), and every engagement's `coverage` gains `hit_link_pct` from the same number, so the clip
+viewer and the match-detail card agree on how much of the round's hits the parser could account
+for.
+
+The match-detail caption uses that percentage to hedge instead of asserting. `hits_known` is now
+`firm`, `partial`, or `null`: `null` when the match predates the link entirely (say nothing about
+hits), `partial` below `HIT_LINK_FIRM_PCT` (80), `firm` at or above it. The narration note tells
+the model exactly what each level licenses, firm to "N of M shots landed," partial to "at least N
+landed," and forbids calling any shot a miss below firm, because the ray channel is a known lower
+bound (parser #41, below) rather than a complete account of every bullet fired. A new narration
+case, `engagement_caption_partial_hits`, pins the partial wording; narration eval is 12 cases now.
+
+The replay viewer shows the same restraint the caption does. A bullet the parser linked to a hit
+draws its shot line at a heavier stroke, and the player it hit gets a ring flash for `HIT_FLASH_S`
+(0.3 seconds) in that side's color. The round's `hitLinkLine()` sentence, "N of M hits in this
+round linked to a bullet (P%)," sits under the clip caption so a player watching sees the same
+coverage number the prose is hedging against.
+
+Across the 89 ray-bearing rounds in the local database, 1052 of 1551 hits link to a bullet and
+13,607 of 18,867 rays carry a target, both confirmed directly against the stored `raw_response`
+census rather than taken on faith. A visual check on a Border round showed 19 of 23 hits linked
+(82.6%), in the range the aggregate would predict.
+
+**Deferred, on purpose.** The first-person panel is still phase 2. The ray channel's own coverage
+ceiling, rays the parser never emits at all rather than emits and fails to link, is a separate
+gap tracked as r6-rec-parser #41; nothing in this version narrows it. Per-shot miss angle belongs
+to the first-person view and is deferred with it. Two rough edges shipped as-is rather than
+blocking the version: a dimmed bystander's hit flash does not itself dim, so a stray hit outside
+the fight being replayed can flash at full opacity, and the flash is a static ring rather than an
+animated pulse.
+
 ## v3.73: The Fight Itself
 
 **Narration eval 11/11, 10/11, 10/11 across three runs on the final note (up from 10 cases; the
