@@ -79,9 +79,11 @@ Key properties visible at this level:
   request time from the stored parser JSON, never at ingest, so changing the viewer or the facts
   never needs a re-derive.
   Clip mode renders a first-person panel beside the map from those same frames and shot rays:
-  angular size from ground distance, a 90 degree field of view, and camera pitch taken from the
-  shooter's last bullet. It is rendering only, so no number leaves it and nothing it draws can
-  disagree with the map.
+  angular size from ground distance, a 90 degree field of view, and a level (true-horizon)
+  camera; each target's box is placed by the real pitch to their feet and head from the height
+  difference, dimmed past one floor's height gap and dropped when a shot's `range_m` shows a
+  wall or floor cut it off first. It is rendering only, so no number leaves it and nothing it
+  draws can disagree with the map.
 
 ### 1a. The desktop distribution
 

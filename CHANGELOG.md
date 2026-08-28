@@ -1,5 +1,47 @@
 # Changelog
 
+## v3.76: Above and Below
+
+**pytest 1377 passed, 1 skipped (+2). vitest 394/394 (+3). eslint clean. Live smoke 45/46 (97%)
+on two identical runs; the one failure, `live_gunfight_winrate_greasyjam`, is a pre-existing
+0.01 rounding mismatch in an unrelated stat (`coaching_signal.py` never touches
+`engagement_facts.py`), tracked as #351. Narration eval not re-run: its cases are frozen inline
+rows, not live `engagement_facts.py` output. SQL, router, retrieval and API evals not re-run:
+`sql.py`, `router.py`, `server.py`, `eval/api_cases.json` and the schema chunks are unchanged.**
+
+The first-person panel and `in_view()` both modeled the world as flat (issue #345, filed during
+the v3.75 browser check): every target's box sat on the camera's own horizon, and the facing
+cone tested bearing alone, so a player almost directly overhead or underfoot could still count
+as "seen" purely because their yaw lined up. Two real fights on the 2026-08-04 Border match
+(319454b9) showed it: Beasttothebone2 killed RockTunicJ on the floor below while shooting
+downward, and the panel drew both players on one plane so the shot looked aimed at nothing.
+
+The camera is now pinned to the true horizon (pitch 0) instead of following the last shot fired,
+and each target's box is placed by the real pitch to their feet and head, computed from the
+height difference and a shared `EYE_HEIGHT_M` (1.18, the parser's own ray-origin height above
+the trace root) kept in sync between `firstPerson.js` and `engagement_facts.py`. A target more
+than about one floor away (`FLOOR_GAP_M`, 3 m) draws dimmed; a target whose most recent non-hit
+shot's `range_m` came up shorter than their ground distance, meaning a wall or floor cut the ray
+first, is dropped from the frame outright rather than drawn through cover. `in_view()` gained the
+matching fix: the facing cone is now a true 3D solid angle around the same level aim (the angle
+between the viewer's horizontal bearing vector and the full 3D direction to the other player),
+not a 2D bearing check with elevation ignored, so someone directly below no longer counts as
+seen just because the compass heading matches.
+
+Recomputing all 485 stored engagements on the local database's 30 parser-0.4.0 matches shows the
+size of the miss: `first_sight.player` flips for 3 of them, `reaction_s` changes for 7, and
+something in the facts block changes for 18 overall. Whether *someone* is sighted at all barely
+moves (388/485 either way) since the new cone is strictly narrower than the old one, but the
+*who* and *when* shift on a real, if modest, slice of fights.
+
+**Deferred, on purpose.** The floor-cull compares a shot's `range_m` against the target's
+*current* ground distance rather than their distance at the shot's own time, so a fast-moving
+target can, in principle, drift past the cull's epsilon inside the shot's short display window;
+a hit ray is now excluded from the cull outright (it reached them by definition), which covers
+the common case. `.replay-fpv-target-dimmed` and `.replay-fpv-target-dead` share one opacity
+value, so a target that is both dead and on another floor loses the floor cue. Both, plus a
+cosmetic pitch-math edge case at zero ground distance, are tracked as #350.
+
 ## v3.75: Through the Crosshair
 
 **pytest 1375 passed, 1 skipped (+1). vitest 391/391 (+10). eslint clean. Narration eval not
