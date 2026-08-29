@@ -1,13 +1,20 @@
+import { useEffect, useState } from 'react'
 import { activeHits } from '../utils/replayClip.js'
 import { crosshairDots, projectDeg, visibleTargets } from '../utils/firstPerson.js'
 import { frameAtElapsed } from '../utils/replayPlayback.js'
+import { onMaskLoaded } from '../utils/lineOfSight.js'
 
 // Rendering only: every angle and distance here comes from the same frames and shot rays the
 // map panel draws, so the panel can never disagree with it or state a number of its own.
 export default function FirstPersonView({
   players, focalUsername, opponentUsername, elapsed, width = 900, height = 500,
-  hiddenPlayers = new Set(),
+  hiddenPlayers = new Set(), mapName = null, victimUsername = null,
 }) {
+  // Re-render once a blueprint mask finishes loading; a paused panel has nothing else to
+  // wake it, and would otherwise sit on 'uncertain' for every target.
+  const [, bumpOnMask] = useState(0)
+  useEffect(() => onMaskLoaded(() => bumpOnMask((n) => n + 1)), [])
+
   const focal = players?.find((p) => p.username.toLowerCase() === focalUsername?.toLowerCase())
   if (!focal) return null
 
@@ -17,7 +24,10 @@ export default function FirstPersonView({
   const others = players.filter((p) => p !== focal && !hiddenPlayers.has(p.username))
   // No yaw at this frame means no facing to render from: the panel keeps its title so the view
   // still reads as present, but shows nothing it cannot place.
-  const targets = visibleTargets(focal, others, elapsed, width, height)
+  // 'occluded' targets are dropped outright; 'uncertain' ones stay but read as unconfirmed,
+  // so the panel never silently asserts a sightline the blueprint cannot support (#354).
+  const targets = visibleTargets(focal, others, elapsed, width, height, { mapName, victimUsername })
+    .filter((t) => t.visibility !== 'occluded')
   const dots = cam?.yaw == null
     ? []
     : crosshairDots(focal.shots, elapsed, cam.yaw, width, height)
@@ -46,6 +56,7 @@ export default function FirstPersonView({
               `replay-fpv-target-${t.side === 'attack' ? 'attack' : 'defense'}`,
               t.dead ? 'replay-fpv-target-dead' : '',
               t.dimmed ? 'replay-fpv-target-dimmed' : '',
+              t.visibility === 'uncertain' ? 'replay-fpv-target-unconfirmed' : '',
               t.username.toLowerCase() === opponentUsername?.toLowerCase()
                 ? 'replay-fpv-target-opponent'
                 : '',

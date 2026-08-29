@@ -192,6 +192,12 @@ export default function MatchReplayView({
                   opponentUsername={fpvOpponent}
                   elapsed={elapsed}
                   hiddenPlayers={hiddenPlayers}
+                  mapName={map}
+                  victimUsername={
+                    fpvFocal.toLowerCase() === activeClip.killer?.toLowerCase()
+                      ? activeClip.victim
+                      : null
+                  }
                 />
                 {fpvCandidates.length > 1 && (
                   <button

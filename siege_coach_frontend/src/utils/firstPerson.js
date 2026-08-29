@@ -1,5 +1,8 @@
 import { frameAtElapsed, isDead } from './replayPlayback.js'
 import { SHOT_LINE_LIFETIME_S } from './replayClip.js'
+import {
+  calibrationFor, classifyVisibility, floorFor, maskFor, worldCrossings,
+} from './lineOfSight.js'
 
 export const FPV_FOV_DEG = 90
 export const BODY_HEIGHT_M = 1.8
@@ -48,12 +51,16 @@ export function projectDeg(relYawDeg, relPitchDeg, width, height) {
   return { x: width / 2 + relYawDeg * pxPerDeg, y: height / 2 - relPitchDeg * pxPerDeg }
 }
 
-export function visibleTargets(focal, others, elapsedS, width, height) {
+export function visibleTargets(focal, others, elapsedS, width, height, options = {}) {
   const cam = frameAtElapsed(focal.frames, elapsedS)
   if (!cam || cam.yaw == null) return []
   // Bearing and range are taken from the eye, not the root, so a lean moves the view.
   const eye = cameraPosition(cam)
   const camEyeZ = cam.z + EYE_HEIGHT_M
+  const { mapName = null, victimUsername = null } = options
+  const calibration = calibrationFor(mapName)
+  const camFloor = floorFor(calibration, cam.z)
+  const camMask = maskFor(mapName, camFloor)
   const pxPerDeg = width / FPV_FOV_DEG
   const out = []
   for (const p of others) {
@@ -86,8 +93,25 @@ export function visibleTargets(focal, others, elapsedS, width, height) {
     const pitchHead = toDeg(Math.atan2(dzHead, distance))
     const feetPoint = projectDeg(rel, pitchFeet, width, height)
     const headPoint = projectDeg(rel, pitchHead, width, height)
+    // Cumulative, not a recency window: once a bullet has reached them the panel has proof
+    // the line existed, and that does not expire while the clip plays on.
+    const hitByFocal = (focal.shots ?? []).some((s) => (
+      s.hit === true && s.t <= elapsedS
+      && s.target?.player?.toLowerCase() === p.username.toLowerCase()
+    ))
+    const targetFloor = floorFor(calibration, fr.z)
+    const sameFloor = !!camFloor && !!targetFloor && camFloor.id === targetFloor.id
+    const visibility = classifyVisibility({
+      hitByFocal,
+      isEngagementVictim: !!victimUsername
+        && victimUsername.toLowerCase() === p.username.toLowerCase(),
+      calibrated: !!calibration && !!camMask,
+      sameFloor,
+      crossings: sameFloor ? worldCrossings(eye, fr, mapName, calibration, camMask) : null,
+    })
+
     out.push({
-      username: p.username, side: p.side, distance, dead: isDead(p.death, elapsedS),
+      username: p.username, side: p.side, distance, dead: isDead(p.death, elapsedS), visibility,
       x: feetPoint.x, y: (feetPoint.y + headPoint.y) / 2, w: wDeg * pxPerDeg,
       h: Math.abs(feetPoint.y - headPoint.y),
       dimmed: Math.abs(fr.z - cam.z) > FLOOR_GAP_M,

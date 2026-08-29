@@ -152,4 +152,29 @@ describe('firstPerson', () => {
     expect(centered.x - leaningRight.x).toBeCloseTo(leaningLeft.x - centered.x, 6)
   })
 
+
+  // #354: the panel must never hide someone a bullet demonstrably reached, whatever the
+  // pristine blueprint says about the wall it went through.
+  it('visibleTargets marks the engagement victim visible regardless of geometry', () => {
+    const victim = player('kr_rxct', [{ t: 10, x: 0, y: 10, z: 0, yaw: 0, lean: 0 }], 'attack')
+    const focal = player('CDAWG0416', [{ t: 10, x: 0, y: 0, z: 0, yaw: 0, lean: 0 }], 'defense')
+    const out = visibleTargets(focal, [victim], 10, 900, 500, { victimUsername: 'kr_rxct' })
+    expect(out[0].visibility).toBe('visible')
+  })
+
+  it('visibleTargets marks a target the focal player already hit visible', () => {
+    const other = player('Mnks.', [{ t: 10, x: 0, y: 10, z: 0, yaw: 0, lean: 0 }], 'attack')
+    const focal = player('CDAWG0416', [{ t: 10, x: 0, y: 0, z: 0, yaw: 0, lean: 0 }], 'defense',
+      [{ t: 9, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, hit: true, target: { player: 'Mnks.' } }])
+    const out = visibleTargets(focal, [other], 10, 900, 500, {})
+    expect(out[0].visibility).toBe('visible')
+  })
+
+  it('visibleTargets reports uncertain when no blueprint mask is available', () => {
+    const other = player('Mnks.', [{ t: 10, x: 0, y: 10, z: 0, yaw: 0, lean: 0 }], 'attack')
+    const focal = player('CDAWG0416', [{ t: 10, x: 0, y: 0, z: 0, yaw: 0, lean: 0 }], 'defense')
+    const out = visibleTargets(focal, [other], 10, 900, 500, { mapName: 'Kafe' })
+    expect(out[0].visibility).toBe('uncertain')
+  })
+
 })

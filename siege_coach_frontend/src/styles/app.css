@@ -1570,6 +1570,14 @@
   opacity: 0.5;
 }
 
+/* No blueprint evidence either way: an uncalibrated map, a different floor, or a breakable
+   wall that may already have been blown open. Drawn as an outline hint rather than a claim.
+   A fine dot pattern, not the dash -dead uses, so the two stay tellable apart. */
+.replay-fpv-target-unconfirmed {
+  opacity: 0.45;
+  stroke-dasharray: 1 3;
+}
+
 /* The other player in the engagement, drawn heavier so the fight stays findable among
    whoever else happens to be in frame. */
 .replay-fpv-target-opponent {
