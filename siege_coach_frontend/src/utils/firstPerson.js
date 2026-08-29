@@ -11,6 +11,10 @@ export const EYE_HEIGHT_M = 1.18
 // Roughly one Siege floor. A standalone heuristic threshold, not derived from per-map floor
 // calibration data (this file has none).
 export const FLOOR_GAP_M = 3.0
+// Lateral distance the camera sits from the character root while leaning. Measured, not
+// chosen: across 15,751 shot rays a shot's own origin sits +0.222m (right lean) / -0.211m
+// (left lean) from the root, perpendicular to aim, and ~0 centered. See issue #353.
+export const LEAN_LATERAL_M = 0.22
 
 const wrap = (d) => ((d + 180) % 360 + 360) % 360 - 180
 const toDeg = (r) => (r * 180) / Math.PI
@@ -47,16 +51,18 @@ export function projectDeg(relYawDeg, relPitchDeg, width, height) {
 export function visibleTargets(focal, others, elapsedS, width, height) {
   const cam = frameAtElapsed(focal.frames, elapsedS)
   if (!cam || cam.yaw == null) return []
+  // Bearing and range are taken from the eye, not the root, so a lean moves the view.
+  const eye = cameraPosition(cam)
   const camEyeZ = cam.z + EYE_HEIGHT_M
   const pxPerDeg = width / FPV_FOV_DEG
   const out = []
   for (const p of others) {
     const fr = frameAtElapsed(p.frames, elapsedS)
     if (!fr) continue
-    const distance = groundDistance(cam, fr)
+    const distance = groundDistance(eye, fr)
     if (distance > FPV_MAX_RANGE_M) continue
     const wDeg = angularSizeDeg(BODY_WIDTH_M, distance)
-    const rel = relativeDeg(cam.yaw, bearingDeg(cam, fr))
+    const rel = relativeDeg(cam.yaw, bearingDeg(eye, fr))
     if (Math.abs(rel) > FPV_FOV_DEG / 2 + wDeg / 2) continue
 
     // A non-hit shot that came up short of this target, within this same recency window, means
@@ -94,4 +100,18 @@ export function crosshairDots(focalShots, elapsedS, cameraYaw, width, height) {
   return (focalShots ?? [])
     .filter((s) => s.t <= elapsedS && s.t > elapsedS - SHOT_LINE_LIFETIME_S && s.yaw != null)
     .map((s) => ({ ...projectDeg(relativeDeg(cameraYaw, s.yaw), s.pitch ?? 0, width, height), hit: s.hit === true }))
+}
+
+// The camera's ground position for a frame: the character root, shifted sideways when leaning.
+// The root is the pivot, not the head, so a leaning player's eye is about LEAN_LATERAL_M off it
+// -- enough to move a target several degrees on screen at typical engagement range. Only the
+// lateral term is applied: the same measurement shows a forward offset too, but that is read
+// off shot rays, whose origin is the muzzle rather than the eye.
+export function cameraPosition(frame) {
+  if (!frame.lean || frame.yaw == null) return { x: frame.x, y: frame.y }
+  const theta = ((frame.yaw + 90) * Math.PI) / 180
+  return {
+    x: frame.x + frame.lean * LEAN_LATERAL_M * Math.sin(theta),
+    y: frame.y - frame.lean * LEAN_LATERAL_M * Math.cos(theta),
+  }
 }

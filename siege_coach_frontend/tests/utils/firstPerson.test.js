@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  BODY_HEIGHT_M, FLOOR_GAP_M, angularSizeDeg, bearingDeg, crosshairDots,
-  projectDeg, relativeDeg, visibleTargets,
+  BODY_HEIGHT_M, FLOOR_GAP_M, LEAN_LATERAL_M, angularSizeDeg, bearingDeg, cameraPosition,
+  crosshairDots, projectDeg, relativeDeg, visibleTargets,
 } from '../../src/utils/firstPerson.js'
 
 const f = (x, y, yaw = 0, t = 10, z = 0) => ({ t, x, y, z, yaw })
@@ -92,4 +92,64 @@ describe('firstPerson', () => {
     expect(dots[0].x).toBeLessThan(450)     // yaw +5 in world is left of center
     expect(dots[0].y).toBeLessThan(250)
   })
+
+
+  // Measured across 15,751 real shot rays: a shot's own origin sits ~0.22m to the shooter's
+  // right when leaning right and ~0.21m left when leaning left, with centered stance at zero.
+  it('cameraPosition leaves a centered player on their root position', () => {
+    const cam = cameraPosition({ x: 5, y: 7, z: 0, yaw: 0, lean: 0 })
+    expect(cam.x).toBeCloseTo(5, 6)
+    expect(cam.y).toBeCloseTo(7, 6)
+  })
+
+  it('cameraPosition leaves a pre-0.4.2 frame with no lean on its root position', () => {
+    const cam = cameraPosition({ x: 5, y: 7, z: 0, yaw: 0, lean: null })
+    expect(cam.x).toBeCloseTo(5, 6)
+    expect(cam.y).toBeCloseTo(7, 6)
+  })
+
+  it('cameraPosition cannot place a lean with no yaw, so it holds the root position', () => {
+    const cam = cameraPosition({ x: 5, y: 7, z: 0, yaw: null, lean: 1 })
+    expect(cam.x).toBeCloseTo(5, 6)
+    expect(cam.y).toBeCloseTo(7, 6)
+  })
+
+  it('cameraPosition shifts a right lean to the shooter right of their facing', () => {
+    // yaw 0 faces +y (bearingDeg's convention), so the shooter's right is +x.
+    const cam = cameraPosition({ x: 0, y: 0, z: 0, yaw: 0, lean: 1 })
+    expect(cam.x).toBeCloseTo(LEAN_LATERAL_M, 6)
+    expect(cam.y).toBeCloseTo(0, 6)
+  })
+
+  it('cameraPosition shifts a left lean the opposite way by the same distance', () => {
+    const right = cameraPosition({ x: 0, y: 0, z: 0, yaw: 0, lean: 1 })
+    const left = cameraPosition({ x: 0, y: 0, z: 0, yaw: 0, lean: -1 })
+    expect(left.x).toBeCloseTo(-right.x, 6)
+    expect(left.y).toBeCloseTo(-right.y, 6)
+  })
+
+  it('cameraPosition keeps the lean shift perpendicular to facing as yaw turns', () => {
+    // yaw 90 faces -x, so the shooter's right is +y.
+    const cam = cameraPosition({ x: 0, y: 0, z: 0, yaw: 90, lean: 1 })
+    expect(cam.x).toBeCloseTo(0, 6)
+    expect(cam.y).toBeCloseTo(LEAN_LATERAL_M, 6)
+  })
+
+
+  it('visibleTargets shifts a target off-center when the viewer leans, and not when centered', () => {
+    // Viewer at the origin facing +y (yaw 0); target 10m directly ahead.
+    const target = player('Bandit', [{ t: 10, x: 0, y: 10, z: 0, yaw: 0, lean: 0 }], 'defense')
+    const viewerAt = (lean) => player('Ace', [{ t: 10, x: 0, y: 0, z: 0, yaw: 0, lean }], 'attack')
+
+    const centered = visibleTargets(viewerAt(0), [target], 10, 900, 500)[0]
+    const leaningRight = visibleTargets(viewerAt(1), [target], 10, 900, 500)[0]
+    const leaningLeft = visibleTargets(viewerAt(-1), [target], 10, 900, 500)[0]
+
+    expect(centered.x).toBeCloseTo(450, 6)
+    // Leaning right slides the world left on screen, and left-lean mirrors it.
+    expect(leaningRight.x).toBeLessThan(centered.x)
+    expect(leaningLeft.x).toBeGreaterThan(centered.x)
+    expect(centered.x - leaningRight.x).toBeCloseTo(leaningLeft.x - centered.x, 6)
+  })
+
 })
