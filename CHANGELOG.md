@@ -1,5 +1,64 @@
 # Changelog
 
+## v3.80: Line of Sight
+
+**pytest 1386 passed, 1 skipped (no backend file changed on this branch). vitest 421/421 (+19).
+eslint clean. No eval suite re-run: nothing in `siege_coach_backend/` or `eval/` changed.**
+
+Recording an in-game Replay (BETA) clip and comparing it frame for frame against the
+first-person panel at the same instant, on the Chalet engagement where CDAWG0416 kills kr_rxct,
+turned up four divergences, filed as #354 to #357. This version fixes the one that made the
+panel dishonest.
+
+`visibleTargets()` culled only on field of view, a 60 m range cap, and a heuristic about shots
+falling short, so anyone inside the cone was drawn as a solid box however much wall stood
+between. The recording shows the cost plainly: with the shooter in 2F Office and his target in
+2F Solarium, nowhere on the player's real screen, the panel drew them as a solid box at 15 m. A
+panel whose entire purpose is showing what a player could see was asserting sightlines they
+never had, which can invert a coaching read.
+
+**Where the geometry came from.** A first attempt to build occupancy from shot rays was measured
+and rejected: ray endpoints do sample real surfaces, but only 3 to 10 percent of 1 m cells in a
+map's bounding area are ever touched, with a median of 2 points in the cells that are, so
+absence of points cannot mean absence of wall. The answer was already shipped. The official
+per-floor blueprints behind the map view are calibrated through `worldToMapPixel()`, and
+Ubisoft's own legend does the classification: solid walls are drawn as white strokes, breakable
+walls as yellow. New `lineOfSight.js` rasterizes each floor into a mask and walks the
+camera-to-target segment, counting runs rather than pixels so an 8 px wall stroke reads as one
+wall. Measured against the real Chalet blueprint, wall strokes are 2.0 percent of pixels and the
+snowy exterior fails the low-saturation test that the white strokes pass, so the exterior does
+not read as a wall.
+
+**Evidence from the round outranks the blueprint.** Blueprints show the pristine map, so a wall
+blown open mid-round still reads as solid. A target the focal player has hit, or the victim of
+the engagement being viewed, therefore stays visible whatever the geometry says. This is not a
+corner case: in the very engagement this was built against, the blueprint puts two solid walls
+between the killer and his victim, because the kill went through a destroyed wall. Without the
+override the panel would have hidden the one player the fight is about.
+
+**Three states, because the honest answer is sometimes unknown.** Occluded targets are dropped,
+uncertain ones draw as a dotted outline, and only confirmed ones draw solid. Uncertain covers
+the five uncalibrated maps in the local data, cross-floor pairs, and breakable walls that may
+already be open. Verified on the real engagement: a clear line at 0 crossings reads visible, 6
+breakable crossings read uncertain, 1 and 2 solid crossings read occluded, Basement players read
+uncertain against a 2F camera, and the victim stays visible through two solid walls.
+
+Crossings are cached on quantized 0.25 m cells, measuring 0.004 ms per frame against a 33 ms
+budget at 30 fps. A defect found while verifying is fixed here too: masks load asynchronously and
+nothing re-rendered a paused panel, so a freshly opened clip sat on uncertain for every target
+until the user scrubbed.
+
+**Known limits.** Only Border and Chalet are calibrated, 2 of the 7 maps in the local data; the
+rest see a styling change and nothing more. And this inherits whatever calibration error exists,
+so if the per-map transform drifts (#343) the panel will over-occlude and hide players who were
+genuinely visible. The two solid crossings on the sample kill are explained by the destroyed
+wall, but a calibration error would read identically, which is worth remembering before trusting
+a hidden target.
+
+Still open from the same comparison: no ADS model so the fixed 90 degree field of view misstates
+angular scale in most gunfights (#355), no camera pitch (#356), and the fights viewer opening the
+victim's view rather than the killer's when the signed-in player is not in the fight (#357).
+
 ## v3.79: Off the Root
 
 **pytest 1386 passed, 1 skipped (+7). vitest 402/402 (+7). eslint clean. Live smoke 45/46
