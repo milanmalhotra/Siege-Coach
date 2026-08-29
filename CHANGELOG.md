@@ -1,5 +1,72 @@
 # Changelog
 
+## v3.79: Off the Root
+
+**pytest 1386 passed, 1 skipped (+7). vitest 402/402 (+7). eslint clean. Live smoke 45/46
+(97%); the one failure is the same pre-existing, unrelated rounding mismatch tracked as #351.
+Narration, SQL, router, retrieval and API evals not re-run: none of their surfaces changed.**
+
+v3.78 deferred the gap between the character root the app resamples and the true camera
+position, and guessed at the cause: "most plausibly leaning, which shifts the camera without
+moving the root." r6-rec-parser 0.4.2 shipped `positions.players[].lean`, a dense per-tick
+lean direction, which made that guess measurable instead of plausible. It was right.
+
+`resample_lean()` puts lean on every replay frame. It deliberately does not follow
+`resample_yaw()`: lean is categorical (-1 left, 0 centered, 1 right), so it holds the last
+sample at or before each timestamp rather than interpolating, because a midpoint between a
+left and a right lean would be a centered frame the player never had. The source runs at
+roughly 30 Hz against the 20 Hz grid, so holding loses almost nothing. Matches parsed before
+0.4.2 carry the key as null so consumers degrade rather than read them as centered; the 13
+stored matches whose `.rec` folders have rotated out of the replay directory can never gain it.
+
+**The measurement.** For every shot ray with a resolved shooter, the ray's own recorded origin
+minus the shooter's resampled root position, decomposed in the shooter's facing frame using
+the shot's own `yawDeg`, grouped by lean state. 15,751 shots across 30 matches and 101 rounds:
+
+| lean | n | median lateral offset |
+|---|---|---|
+| left (-1) | 5261 | -0.211 m |
+| centered (0) | 4229 | +0.044 m |
+| right (+1) | 6261 | +0.222 m |
+
+Lean sets the sign, the magnitude is about 0.22 m and close to symmetric, and centered stance
+sits at zero. The vertical offset is 1.17 to 1.25 m regardless of lean, which independently
+confirms the `EYE_HEIGHT_M` of 1.18 that was already hardcoded in `firstPerson.js` and
+`engagement_facts.py`.
+
+Issue #353 had ruled lean out on the grounds that the offset appeared on every hit checked, so
+it could not be an occasional lean event. The premise held but the inference did not: players
+lean most of the time, and only 4229 of the 15,751 shots here were fired centered.
+
+**The fix and its validation.** `cameraPosition()` shifts the camera off the root by
+`LEAN_LATERAL_M` (0.22) perpendicular to aim, and `visibleTargets()` takes bearing and range
+from there instead. Validated against 881 confirmed hits, where the bullet demonstrably
+reaching a player makes the true angle known: median error between the camera-to-victim
+bearing and the shot's own yaw falls from 1.209 to 0.826 degrees, a 31.7% reduction, 40.3% on
+right leans. Centered shots are unchanged to three decimals, and the count of unchanged shots
+equals the centered count exactly, which is the control that rules out an incidental cause.
+Sweeping the constant puts the optimum at 0.20 to 0.25, so 0.22 is confirmed by a second,
+independent method rather than only by the offset median that produced it.
+
+Only the lateral term is applied. The same measurement shows a forward offset of roughly
+0.45 m, but a ray originates at the muzzle rather than the eye; feeding that figure into the
+camera makes the error worse than applying no correction at all, which the sweep shows
+directly.
+
+**Tried and rejected.** The first attempt rendered lean as a screen-space camera roll, tilting
+the projected scene while the crosshair stayed fixed. It was deliberately a depiction rather
+than a geometric claim, since the parser decodes lean direction but no magnitude, and inventing
+a camera offset in meters would have repeated the hand-tuned-constant problem tracked in #343.
+It read poorly against how leaning actually looks in game and was dropped before merge. The
+irony is that the measurement it prompted produced the offset in meters honestly.
+
+**Deferred, on purpose.** `in_view()` and `first_sight` in `engagement_facts.py` still measure
+from the root, so this corrects the panel without moving any stated fact; applying it there
+changes computed facts and wants its own eval gate. 497 of the 881 hits improved and 245 got
+worse, so this is a population-level correction rather than one that is right for every shot,
+with per-player medians ranging from 0.155 to 0.270 m. The victim's own root-versus-body error
+is untouched.
+
 ## v3.78: Sharper Aim
 
 **pytest 1379 passed, 1 skipped (+2). vitest 395/395 (comment-only frontend changes). eslint
