@@ -84,3 +84,26 @@ def resample_yaw(yaw, rate_hz, duration_s):
                 out.append((round(t, 3), round(_lerp_angle_deg(a[1], b[1], f), 2)))
         t = round(t + step, 3)
     return out
+
+
+def resample_lean(lean, rate_hz, duration_s):
+    """Lean direction (-1 left, 0 centered, 1 right) held to the last sample at or before t.
+
+    Categorical, so unlike the trace and yaw resamplers this never interpolates: averaging a
+    left and a right lean would invent a centered frame the player never had. The parser
+    samples lean densely (~30 Hz) against our 20 Hz grid, so holding loses almost nothing.
+    """
+    if not lean or rate_hz <= 0:
+        return []
+    asc = _to_elapsed_ascending(lean, duration_s)
+    step = 1.0 / rate_hz
+    out = []
+    i = 0
+    n = len(asc)
+    t = 0.0
+    while t <= duration_s + 1e-9:
+        while i + 1 < n and asc[i + 1][0] <= t:
+            i += 1
+        out.append((round(t, 3), int(asc[i][1])))
+        t = round(t + step, 3)
+    return out

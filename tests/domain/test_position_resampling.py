@@ -2,6 +2,7 @@ import pytest
 
 from siege_coach_backend.domain.position_resampling import (
     GAP_HOLD_S,
+    resample_lean,
     resample_position_trace,
     resample_yaw,
 )
@@ -77,3 +78,41 @@ def test_resample_yaw_interpolates_the_short_way_across_the_wraparound():
 
 def test_resample_yaw_empty_input_returns_empty():
     assert resample_yaw([], rate_hz=5.0, duration_s=10.0) == []
+
+
+def test_resample_lean_never_interpolates_across_a_small_gap():
+    # The behavior that separates lean from yaw. This gap is 0.1s, inside GAP_HOLD_S, so
+    # resample_yaw would interpolate it. Lean is categorical: averaging -1 and 1 would invent
+    # a centered moment the player never had.
+    assert GAP_HOLD_S >= 0.1
+    lean = [(2.0, -1), (1.9, 1)]
+    out = resample_lean(lean, rate_hz=20.0, duration_s=2.0)
+    sample = next(f for f in out if abs(f[0] - 0.05) < 1e-6)
+    assert sample[1] == -1
+
+
+def test_resample_lean_switches_on_the_sample_at_or_before_t():
+    lean = [(2.0, 0), (1.5, 1)]
+    out = resample_lean(lean, rate_hz=10.0, duration_s=2.0)
+    before = next(f for f in out if abs(f[0] - 0.4) < 1e-6)
+    at = next(f for f in out if abs(f[0] - 0.5) < 1e-6)
+    assert before[1] == 0
+    assert at[1] == 1
+
+
+def test_resample_lean_holds_last_value_after_final_keyframe():
+    lean = [(2.0, 0), (0.5, -1)]
+    out = resample_lean(lean, rate_hz=10.0, duration_s=2.0)
+    assert out[-1] == (2.0, -1)
+
+
+def test_resample_lean_yields_only_the_three_parser_values():
+    lean = [(2.0, 0), (1.7, 1), (1.2, -1), (0.4, 0)]
+    out = resample_lean(lean, rate_hz=20.0, duration_s=2.0)
+    assert len(out) == 41
+    assert {v for _, v in out} == {-1, 0, 1}
+    assert all(isinstance(v, int) for _, v in out)
+
+
+def test_resample_lean_empty_input_returns_empty():
+    assert resample_lean([], rate_hz=5.0, duration_s=10.0) == []

@@ -571,8 +571,8 @@ Response, one of two shapes, both `200` (never a non-2xx — the never-raise con
       "side": "attack",                  // "attack" | "defense" | null (side/operator unresolved)
       "operator": "Ace",                 // or null
       "frames": [                        // resampled to a fixed 20 Hz, elapsed seconds ascending
-        { "t": 0.0, "x": 12.4, "y": -3.1, "z": 0.0, "yaw": 87.5 },  // yaw null if unresolved
-        { "t": 0.05, "x": 12.6, "y": -3.0, "z": 0.0, "yaw": 88.1 }
+        { "t": 0.0, "x": 12.4, "y": -3.1, "z": 0.0, "yaw": 87.5, "lean": 0 },  // yaw null if unresolved
+        { "t": 0.05, "x": 12.6, "y": -3.0, "z": 0.0, "yaw": 88.1, "lean": 1 }   // lean -1 left, 0 centered, 1 right
       ],
       "death": { "t": 94.2, "x": 10.1, "y": -1.4, "z": 0.0 },  // or null if the player survived the round
       "shot_times": [12.4, 12.8, 45.0],                       // elapsed seconds of each trigger-pull; [] if none/unresolved
@@ -613,9 +613,16 @@ Response, one of two shapes, both `200` (never a non-2xx — the never-raise con
 ```
 
 `get_match_replay()` (`data/replay_positions.py`) reads the same `raw_response` JSON
-`replay_ingest.py` already stores per match — no new ingestion, no LLM involvement. Position and
-yaw traces are resampled from their sparse, sparse-and-independent source rates onto one shared
-20 Hz timeline by `domain/position_resampling.py` before being returned.
+`replay_ingest.py` already stores per match — no new ingestion, no LLM involvement. Position,
+yaw and lean traces are resampled from their sparse, sparse-and-independent source rates onto one
+shared 20 Hz timeline by `domain/position_resampling.py` before being returned.
+
+`lean` is the player's applied lean direction (-1 left, 0 centered, 1 right), available from
+r6-rec-parser 0.4.2. It is `null` on every frame of a match parsed before that version, so a
+consumer must degrade rather than assume centered. Unlike position and yaw it is resampled by
+holding the last value, never interpolating: it is categorical, and a midpoint between a left and
+a right lean would be a centered frame the player never had. The parser decodes direction only,
+so there is no lean amount or camera offset in the payload.
 
 `shot_times` comes from `raw_response.rounds[i].shots` (individual trigger-pull events, not a
 continuous firing state) grouped by `shooter` username and converted to elapsed seconds via the

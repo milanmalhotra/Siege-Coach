@@ -518,3 +518,54 @@ def test_get_match_replay_hit_link_none_on_pre_link_parser(db_conn):
     out = replay_positions.get_match_replay(TEST_MATCH_ID, 0)
     assert out["hit_link"] is None
     assert out["engagements"][0]["facts"]["coverage"]["hit_link_pct"] is None
+
+
+def _round_with_lean():
+    return {
+        "positions": {
+            "players": [
+                {
+                    "username": "GreasyJam",
+                    "attribution": "binding",
+                    "trace": [[2.0, 0.0, 0.0, 0.0], [0.0, 5.0, 0.0, 0.0]],
+                    "yaw": [[2.0, 0.0]],
+                    "lean": [[2.0, 0], [1.0, 1]],
+                    "death": None,
+                },
+            ]
+        },
+    }
+
+
+def test_get_match_replay_carries_lean_on_every_frame(db_conn):
+    _cleanup(db_conn)
+    _insert_match(db_conn, {"rounds": [_round_with_lean()]})
+    _insert_round_stats(db_conn, 0, [("GreasyJam", "Attacker", "Ace")])
+
+    result = get_match_replay(TEST_MATCH_ID, 0)
+
+    frames = result["players"][0]["frames"]
+    lean_at = {f["t"]: f["lean"] for f in frames}
+    assert lean_at[0.0] == 0
+    assert lean_at[0.95] == 0  # still centered right up to the switch
+    assert lean_at[1.0] == 1
+    assert lean_at[2.0] == 1  # held to the end of the round
+
+    _cleanup(db_conn)
+
+
+def test_get_match_replay_leaves_lean_none_when_the_parse_predates_it(db_conn):
+    # Rows ingested before r6-rec-parser 0.4.2 have no "lean" key at all. The frames must
+    # still ship with the key present and null so the viewer renders flat rather than break.
+    _cleanup(db_conn)
+    _insert_match(db_conn, {"rounds": [_round_with_positions()]})
+    _insert_round_stats(db_conn, 0, [("GreasyJam", "Attacker", "Ace")])
+
+    result = get_match_replay(TEST_MATCH_ID, 0)
+
+    frames = {p["username"]: p["frames"] for p in result["players"]}["GreasyJam"]
+    assert frames
+    assert all("lean" in f for f in frames)
+    assert all(f["lean"] is None for f in frames)
+
+    _cleanup(db_conn)
