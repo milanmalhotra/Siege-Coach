@@ -105,6 +105,22 @@ describe('frameAtElapsed', () => {
     expect(frameAtElapsed(NATIVE, 1.5).lean).toBe(-1)
   })
 
+  it('interpolates pitch, which is continuous unlike lean', () => {
+    const p = [
+      { t: 0.0, x: 0, y: 0, z: 0, yaw: 0, lean: 0, pitch: -10 },
+      { t: 0.04, x: 0, y: 0, z: 0, yaw: 0, lean: 0, pitch: 10 },
+    ]
+    expect(frameAtElapsed(p, 0.02).pitch).toBeCloseTo(0)
+  })
+
+  it('keeps pitch null when the parse predates 0.4.3', () => {
+    const p = [
+      { t: 0.0, x: 0, y: 0, z: 0, yaw: 0, lean: 0, pitch: null },
+      { t: 0.04, x: 0, y: 0, z: 0, yaw: 0, lean: 0, pitch: null },
+    ]
+    expect(frameAtElapsed(p, 0.02).pitch).toBeNull()
+  })
+
   it('keeps lean null when the parse predates 0.4.2', () => {
     const noLean = [
       { t: 0.0, x: 0, y: 0, z: 0, yaw: 0, lean: null },

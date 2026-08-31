@@ -84,9 +84,37 @@ describe('firstPerson', () => {
     expect(out).toHaveLength(1)
   })
 
+  it('a camera pitched up moves a level target down the panel', () => {
+    // The target stands at the camera's own height, so a level camera puts it on the horizon.
+    // Pitching 20 degrees up leaves it 20 degrees below the aim point.
+    const level = player('Me', [{ t: 10, x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }])
+    const up = player('Me', [{ t: 10, x: 0, y: 0, z: 0, yaw: 0, pitch: 20 }])
+    const target = player('T', [f(0, 10, 180)], 'defense')
+    const a = visibleTargets(level, [target], 10, 900, 500)[0]
+    const b = visibleTargets(up, [target], 10, 900, 500)[0]
+    expect(b.y - a.y).toBeCloseTo(20 * (900 / 90), 1)
+  })
+
+  it('a parse with no pitch projects exactly as a level camera', () => {
+    const noPitch = player('Me', [f(0, 0, 0)])
+    const level = player('Me', [{ t: 10, x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }])
+    const target = player('T', [f(0, 10, 180)], 'defense')
+    const a = visibleTargets(noPitch, [target], 10, 900, 500)[0]
+    const b = visibleTargets(level, [target], 10, 900, 500)[0]
+    expect(a.y).toBeCloseTo(b.y, 6)
+  })
+
+  it('crosshairDots measures a shot against the camera pitch, not against level', () => {
+    const shots = [{ t: 10, yaw: 0, pitch: 10, hit: true }]
+    // Camera aimed exactly where the shot went: the dot lands on the crosshair.
+    expect(crosshairDots(shots, 10, 0, 10, 900, 500)[0].y).toBeCloseTo(250)
+    // Level camera: the same shot reads as 10 degrees above the aim point.
+    expect(crosshairDots(shots, 10, 0, 0, 900, 500)[0].y).toBeLessThan(250)
+  })
+
   it('crosshairDots projects recent shots relative to the camera and carries the hit flag', () => {
     const shots = [{ t: 9.9, yaw: 5, pitch: 2, hit: true }, { t: 9.0, yaw: 0, pitch: 0, hit: false }]
-    const dots = crosshairDots(shots, 10.0, 0, 900, 500)
+    const dots = crosshairDots(shots, 10.0, 0, 0, 900, 500)
     expect(dots).toHaveLength(1)
     expect(dots[0].hit).toBe(true)
     expect(dots[0].x).toBeLessThan(450)     // yaw +5 in world is left of center

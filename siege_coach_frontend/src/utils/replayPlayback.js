@@ -31,12 +31,19 @@ export function frameAtElapsed(frames, elapsedS) {
   if (a.yaw == null) yaw = b.yaw ?? null
   else if (b.yaw == null) yaw = a.yaw
   else yaw = lerpAngleDeg(a.yaw, b.yaw, f)
+  // Pitch is continuous and does not wrap, so it interpolates linearly. Lean is categorical
+  // and is held instead: a value between a left and a right lean is not a state a player had.
+  let pitch
+  if (a.pitch == null) pitch = b.pitch ?? null
+  else if (b.pitch == null) pitch = a.pitch
+  else pitch = a.pitch + (b.pitch - a.pitch) * f
   return {
     t: elapsedS,
     x: a.x + (b.x - a.x) * f,
     y: a.y + (b.y - a.y) * f,
     z: a.z + (b.z - a.z) * f,
     yaw,
+    pitch,
     lean: a.lean ?? null,
   }
 }

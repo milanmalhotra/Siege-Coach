@@ -30,10 +30,12 @@ export default function FirstPersonView({
     .filter((t) => t.visibility !== 'occluded')
   const dots = cam?.yaw == null
     ? []
-    : crosshairDots(focal.shots, elapsed, cam.yaw, width, height)
+    : crosshairDots(focal.shots, elapsed, cam.yaw, cam.pitch, width, height)
   const hitNow = new Set(activeHits([focal], elapsed).map((h) => h.target.toLowerCase()))
-  // Camera pitch is always the true horizon, so this is just the panel's vertical center.
-  const horizonY = projectDeg(0, 0, width, height).y
+  // The horizon is level ground, so it sits as far below the aim point as the camera is
+  // pitched up. It leaves the panel entirely at steep angles, which is correct. A parse with
+  // no pitch falls back to level, where the horizon is the panel's vertical center.
+  const horizonY = projectDeg(0, -(cam?.pitch ?? 0), width, height).y
 
   return (
     <svg
