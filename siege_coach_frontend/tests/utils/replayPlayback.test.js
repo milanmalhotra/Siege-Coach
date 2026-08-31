@@ -86,6 +86,19 @@ describe('frameAtElapsed', () => {
     expect(result.lean).toBe(1)
   })
 
+  it('holds a real lean value across a genuine interpolation, never blending it', () => {
+    // Adjacent frames with opposite lean, queried strictly between them. Asserting the
+    // interpolated position too proves this is the interpolation branch rather than a
+    // clamp or an identity return, which is what the other lean tests fail to pin down.
+    const leaning = [
+      { t: 0.0, x: 0, y: 0, z: 0, yaw: 0, lean: 1 },
+      { t: 0.035, x: 1, y: 0, z: 0, yaw: 0, lean: -1 },
+    ]
+    const result = frameAtElapsed(leaning, 0.0175)
+    expect(result.x).toBeCloseTo(0.5)
+    expect(result.lean).toBe(1)
+  })
+
   it('never blends lean across a transition', () => {
     const result = frameAtElapsed(NATIVE, 1.4999)
     expect(result.lean).toBe(1)
