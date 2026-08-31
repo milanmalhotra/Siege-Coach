@@ -57,6 +57,48 @@ describe('frameAtElapsed', () => {
     ]
     expect(frameAtElapsed(frames, 0.1).yaw).toBe(10)
   })
+
+  // Native frames land on the recording's own ticks, so spacing is uneven and a round gap
+  // can be far wider than a tick.
+  const NATIVE = [
+    { t: 0.0, x: 0, y: 0, z: 0, yaw: 0, lean: 0 },
+    { t: 0.035, x: 1, y: 0, z: 0, yaw: 0, lean: 1 },
+    { t: 0.07, x: 2, y: 0, z: 0, yaw: 10, lean: 1 },
+    { t: 1.5, x: 3, y: 0, z: 0, yaw: 10, lean: -1 },
+  ]
+
+  it('finds the bracketing pair across a wide gap in a non-uniform list', () => {
+    // Uniform-step math would read step=0.035, compute rawIndex=21.4 for t=0.75 and clamp
+    // to the last frame, reporting x=3 instead of a point inside the 0.07 to 1.5 gap.
+    const result = frameAtElapsed(NATIVE, 0.75)
+    const f = (0.75 - 0.07) / (1.5 - 0.07)
+    expect(result.x).toBeCloseTo(2 + (3 - 2) * f)
+  })
+
+  it('interpolates within a single native tick', () => {
+    const result = frameAtElapsed(NATIVE, 0.0525)
+    expect(result.x).toBeCloseTo(1.5)
+  })
+
+  it('carries lean onto an interpolated frame, held from the earlier frame', () => {
+    // Categorical: a value between a right lean and a left lean is not a real state.
+    const result = frameAtElapsed(NATIVE, 0.75)
+    expect(result.lean).toBe(1)
+  })
+
+  it('never blends lean across a transition', () => {
+    const result = frameAtElapsed(NATIVE, 1.4999)
+    expect(result.lean).toBe(1)
+    expect(frameAtElapsed(NATIVE, 1.5).lean).toBe(-1)
+  })
+
+  it('keeps lean null when the parse predates 0.4.2', () => {
+    const noLean = [
+      { t: 0.0, x: 0, y: 0, z: 0, yaw: 0, lean: null },
+      { t: 0.5, x: 1, y: 0, z: 0, yaw: 0, lean: null },
+    ]
+    expect(frameAtElapsed(noLean, 0.25).lean).toBeNull()
+  })
 })
 
 describe('isDead', () => {
