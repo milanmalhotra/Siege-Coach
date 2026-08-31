@@ -33,13 +33,15 @@ def test_repeated_lean_values_do_not_create_frames():
 def test_ticks_before_the_first_trace_sample_are_dropped():
     # A frame with no position is useless to the map and the first-person panel.
     trace = [[1.5, 3.0, 0.0, 0.0]]
-    yaw = [[2.0, 10.0], [1.5, 20.0]]
+    # Both channels are sampled only BEFORE the first trace sample, so each value can
+    # reach the output solely by being carried in.
+    yaw = [[2.0, 10.0]]
     lean = [[2.0, 1]]
     out = merge_native_channels(trace, yaw, lean, origin=2.0, duration_s=2.0)
     assert [f["t"] for f in out] == [0.5]
     # A yaw or lean sample earlier than the first trace sample contributes no tick of its
     # own, but its value must still be held into the first emitted frame.
-    assert out[0]["yaw"] == 20.0
+    assert out[0]["yaw"] == 10.0
     assert out[0]["lean"] == 1
 
 
