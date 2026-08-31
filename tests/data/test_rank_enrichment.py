@@ -1,9 +1,21 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 import siege_coach_backend.data.rank_enrichment as rank_enrichment
 from siege_coach_backend.data.connection import get_conn
+
+
+# find_unresolved_candidates() bounds its query to a rolling RANK_HISTORY_WINDOW_DAYS, so any
+# absolute seed date silently ages out of the window and these tests begin failing on
+# wall-clock time alone. Every database-backed date below is an offset from one recent anchor,
+# chosen so the ordering each test depends on is preserved. Tests of the pure
+# resolve_rank_at_match() pass played_at directly and are unaffected, so they keep literals.
+_ANCHOR = datetime.now(timezone.utc) - timedelta(days=5)
+
+
+def _ts(days=0, hours=0):
+    return (_ANCHOR + timedelta(days=days, hours=hours)).isoformat()
 
 
 def _row(ts, rank_points, rank_name="Gold II", rank_color="#abc"):
@@ -128,7 +140,8 @@ def _cleanup(conn):
     conn.commit()
 
 
-def _seed_match(conn, played_at="2026-08-01T00:00:00Z", usernames=("alice", "bob")):
+def _seed_match(conn, played_at=None, usernames=("alice", "bob")):
+    played_at = played_at or _ts()
     cur = conn.cursor()
     cur.execute(
         "INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count, source) "
@@ -246,12 +259,12 @@ def test_find_unresolved_candidates_excludes_matches_outside_the_window(db_conn)
 
 def test_enrich_ranks_resolves_and_persists(db_conn, monkeypatch):
     _cleanup(db_conn)
-    _seed_match(db_conn, played_at="2026-08-01T00:00:00Z", usernames=("alice",))
+    _seed_match(db_conn, played_at=_ts(), usernames=("alice",))
 
     def fake_get_live_stats(username, platform, stat_type):
         assert stat_type == "rank_history"
         assert platform == "uplay"
-        return {"rows": [{"timestamp": "2026-08-01T06:00:00+00:00", "rank_points": 3100,
+        return {"rows": [{"timestamp": _ts(hours=6), "rank_points": 3100,
                            "rank_name": "Gold II", "rank_color": "#abc"}],
                 "cache_hit": False, "error": None, "warning": None}
 
@@ -276,10 +289,10 @@ def test_enrich_ranks_resolves_and_persists(db_conn, monkeypatch):
 
 def test_enrich_ranks_leaves_null_when_no_snapshot_after_match(db_conn, monkeypatch):
     _cleanup(db_conn)
-    _seed_match(db_conn, played_at="2026-08-05T00:00:00Z", usernames=("alice",))
+    _seed_match(db_conn, played_at=_ts(days=4), usernames=("alice",))
 
     def fake_get_live_stats(username, platform, stat_type):
-        return {"rows": [{"timestamp": "2026-08-01T00:00:00+00:00", "rank_points": 3000,
+        return {"rows": [{"timestamp": _ts(), "rank_points": 3000,
                            "rank_name": "Gold III", "rank_color": "#abc"}],
                 "cache_hit": False, "error": None, "warning": None}
 
@@ -331,13 +344,13 @@ def test_enrich_ranks_never_overwrites_a_resolved_row(db_conn, monkeypatch):
 def test_enrich_ranks_fetches_each_unique_player_once_across_matches(db_conn, monkeypatch):
     """Batching requirement: two matches, same player -- one get_live_stats call, not two."""
     _cleanup(db_conn)
-    _seed_match(db_conn, played_at="2026-08-01T00:00:00Z", usernames=("alice",))
+    _seed_match(db_conn, played_at=_ts(), usernames=("alice",))
     second_match_id = TEST_MATCH_ID + "-2"
     cur = db_conn.cursor()
     cur.execute(
         "INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count, source) "
-        "VALUES (%s, '2026-08-02T00:00:00Z', 'Border', 'Bomb', 1, 'rec-parser')",
-        (second_match_id,),
+        "VALUES (%s, %s, 'Border', 'Bomb', 1, 'rec-parser')",
+        (second_match_id, _ts(days=1)),
     )
     cur.execute(
         "INSERT INTO replay_operator_round_stats "
@@ -350,7 +363,7 @@ def test_enrich_ranks_fetches_each_unique_player_once_across_matches(db_conn, mo
 
     def fake_get_live_stats(username, platform, stat_type):
         calls.append(username)
-        return {"rows": [{"timestamp": "2026-08-05T00:00:00+00:00", "rank_points": 3200,
+        return {"rows": [{"timestamp": _ts(days=4), "rank_points": 3200,
                            "rank_name": "Gold I", "rank_color": "#abc"}],
                 "cache_hit": False, "error": None, "warning": None}
 
@@ -482,7 +495,7 @@ def test_enrich_ranks_records_failure_on_error(db_conn, monkeypatch):
 def test_enrich_ranks_clears_failure_on_success(db_conn, monkeypatch):
     _cleanup(db_conn)
     _cleanup_failures(db_conn, ["alice"])
-    _seed_match(db_conn, played_at="2026-08-01T00:00:00Z", usernames=("alice",))
+    _seed_match(db_conn, played_at=_ts(), usernames=("alice",))
     cur = db_conn.cursor()
     cur.execute(
         "INSERT INTO rank_lookup_failures (username, failed_at) "
@@ -492,7 +505,7 @@ def test_enrich_ranks_clears_failure_on_success(db_conn, monkeypatch):
 
     monkeypatch.setattr(
         rank_enrichment.live_stats, "get_live_stats",
-        lambda u, p, s: {"rows": [{"timestamp": "2026-08-01T06:00:00+00:00",
+        lambda u, p, s: {"rows": [{"timestamp": _ts(hours=6),
                                     "rank_points": 3100, "rank_name": "Gold II",
                                     "rank_color": "#abc"}], "cache_hit": False,
                           "error": None, "warning": None},
@@ -513,8 +526,8 @@ def test_enrich_ranks_respects_max_calls_per_sweep(db_conn, monkeypatch):
     cur = db_conn.cursor()
     cur.execute(
         "INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count, source) "
-        "VALUES (%s, '2026-08-01T00:00:00Z', 'Border', 'Bomb', 1, 'rec-parser')",
-        (second_match_id,),
+        "VALUES (%s, %s, 'Border', 'Bomb', 1, 'rec-parser')",
+        (second_match_id, _ts()),
     )
     cur.execute(
         "INSERT INTO replay_operator_round_stats "
@@ -558,8 +571,8 @@ def test_enrich_ranks_does_not_count_cache_hits_against_the_call_cap(db_conn, mo
     cur = db_conn.cursor()
     cur.execute(
         "INSERT INTO replay_matches (match_id, played_at, map, mode, rounds_count, source) "
-        "VALUES (%s, '2026-08-01T00:00:00Z', 'Border', 'Bomb', 1, 'rec-parser')",
-        (second_match_id,),
+        "VALUES (%s, %s, 'Border', 'Bomb', 1, 'rec-parser')",
+        (second_match_id, _ts()),
     )
     cur.execute(
         "INSERT INTO replay_operator_round_stats "
