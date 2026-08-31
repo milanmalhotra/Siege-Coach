@@ -3,7 +3,7 @@ from siege_coach_backend.domain.position_frames import merge_native_channels
 
 def test_position_is_held_at_a_tick_where_only_yaw_fired():
     # origin 2.0. Position at elapsed 0.0 and 0.1; yaw fires at elapsed 0.05 between them.
-    # The old resampler interpolated x to 0.5 here. Nothing may be invented now.
+    # Interpolation would give x = 0.5 here. Nothing may be invented.
     trace = [[2.0, 0.0, 0.0, 0.0], [1.9, 1.0, 0.0, 0.0]]
     yaw = [[2.0, 0.0], [1.95, 90.0]]
     out = merge_native_channels(trace, yaw, [], origin=2.0, duration_s=2.0)
@@ -34,8 +34,13 @@ def test_ticks_before_the_first_trace_sample_are_dropped():
     # A frame with no position is useless to the map and the first-person panel.
     trace = [[1.5, 3.0, 0.0, 0.0]]
     yaw = [[2.0, 10.0], [1.5, 20.0]]
-    out = merge_native_channels(trace, yaw, [], origin=2.0, duration_s=2.0)
+    lean = [[2.0, 1]]
+    out = merge_native_channels(trace, yaw, lean, origin=2.0, duration_s=2.0)
     assert [f["t"] for f in out] == [0.5]
+    # A yaw or lean sample earlier than the first trace sample contributes no tick of its
+    # own, but its value must still be held into the first emitted frame.
+    assert out[0]["yaw"] == 20.0
+    assert out[0]["lean"] == 1
 
 
 def test_samples_past_duration_are_clipped():
@@ -76,3 +81,9 @@ def test_yaw_is_normalized_into_zero_to_360():
     yaw = [[2.0, -90.0]]
     out = merge_native_channels(trace, yaw, [], origin=2.0, duration_s=2.0)
     assert out[0]["yaw"] == 270.0
+
+
+def test_x_y_and_z_are_each_carried_from_their_own_component():
+    trace = [[2.0, 1.0, 2.0, 3.0]]
+    out = merge_native_channels(trace, [], [], origin=2.0, duration_s=2.0)
+    assert (out[0]["x"], out[0]["y"], out[0]["z"]) == (1.0, 2.0, 3.0)
