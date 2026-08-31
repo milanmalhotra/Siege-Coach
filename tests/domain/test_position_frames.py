@@ -1,0 +1,78 @@
+from siege_coach_backend.domain.position_frames import merge_native_channels
+
+
+def test_position_is_held_at_a_tick_where_only_yaw_fired():
+    # origin 2.0. Position at elapsed 0.0 and 0.1; yaw fires at elapsed 0.05 between them.
+    # The old resampler interpolated x to 0.5 here. Nothing may be invented now.
+    trace = [[2.0, 0.0, 0.0, 0.0], [1.9, 1.0, 0.0, 0.0]]
+    yaw = [[2.0, 0.0], [1.95, 90.0]]
+    out = merge_native_channels(trace, yaw, [], origin=2.0, duration_s=2.0)
+    mid = next(f for f in out if abs(f["t"] - 0.05) < 1e-9)
+    assert mid["x"] == 0.0
+    assert mid["yaw"] == 90.0
+
+
+def test_yaw_is_held_across_a_long_silence():
+    # Yaw fires only while turning, so silence means facing was held. Interpolating across
+    # it would invent a slow turn during a held angle.
+    trace = [[2.0, 0.0, 0.0, 0.0], [1.5, 1.0, 0.0, 0.0], [1.0, 2.0, 0.0, 0.0]]
+    yaw = [[2.0, 0.0], [1.0, 90.0]]
+    out = merge_native_channels(trace, yaw, [], origin=2.0, duration_s=2.0)
+    mid = next(f for f in out if abs(f["t"] - 0.5) < 1e-9)
+    assert mid["yaw"] == 0.0
+
+
+def test_repeated_lean_values_do_not_create_frames():
+    trace = [[2.0, 0.0, 0.0, 0.0]]
+    lean = [[2.0, 0], [1.99, 0], [1.98, 0], [1.97, 1]]
+    out = merge_native_channels(trace, [], lean, origin=2.0, duration_s=2.0)
+    assert [f["t"] for f in out] == [0.0, 0.03]
+    assert [f["lean"] for f in out] == [0, 1]
+
+
+def test_ticks_before_the_first_trace_sample_are_dropped():
+    # A frame with no position is useless to the map and the first-person panel.
+    trace = [[1.5, 3.0, 0.0, 0.0]]
+    yaw = [[2.0, 10.0], [1.5, 20.0]]
+    out = merge_native_channels(trace, yaw, [], origin=2.0, duration_s=2.0)
+    assert [f["t"] for f in out] == [0.5]
+
+
+def test_samples_past_duration_are_clipped():
+    trace = [[2.0, 0.0, 0.0, 0.0], [0.5, 9.0, 0.0, 0.0]]
+    out = merge_native_channels(trace, [], [], origin=2.0, duration_s=1.0)
+    assert [f["t"] for f in out] == [0.0]
+
+
+def test_absent_lean_channel_stays_none():
+    trace = [[2.0, 0.0, 0.0, 0.0]]
+    out = merge_native_channels(trace, [], [], origin=2.0, duration_s=2.0)
+    assert out[0]["lean"] is None
+
+
+def test_absent_yaw_channel_stays_none():
+    trace = [[2.0, 0.0, 0.0, 0.0]]
+    out = merge_native_channels(trace, [], [], origin=2.0, duration_s=2.0)
+    assert out[0]["yaw"] is None
+
+
+def test_no_trace_yields_no_frames():
+    assert merge_native_channels([], [[2.0, 10.0]], [[2.0, 1]], origin=2.0, duration_s=2.0) == []
+
+
+def test_output_is_ascending_and_deduplicated():
+    trace = [[2.0, 0.0, 0.0, 0.0], [1.9, 1.0, 0.0, 0.0]]
+    yaw = [[2.0, 5.0], [1.9, 6.0]]
+    lean = [[2.0, 0], [1.9, 1]]
+    out = merge_native_channels(trace, yaw, lean, origin=2.0, duration_s=2.0)
+    ts = [f["t"] for f in out]
+    assert ts == sorted(ts)
+    assert len(ts) == len(set(ts))
+    assert ts == [0.0, 0.1]
+
+
+def test_yaw_is_normalized_into_zero_to_360():
+    trace = [[2.0, 0.0, 0.0, 0.0]]
+    yaw = [[2.0, -90.0]]
+    out = merge_native_channels(trace, yaw, [], origin=2.0, duration_s=2.0)
+    assert out[0]["yaw"] == 270.0
