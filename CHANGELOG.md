@@ -3,7 +3,7 @@
 ## v3.81: Every Real Tick
 
 **pytest 1387 passed, 1 skipped (+1 net: 13 resampler tests deleted, 14 added for the new
-merge). vitest 432/432 (+5). eslint clean. Live smoke 45/46 (97%); the one failure is the same
+merge). vitest 434/434 (+13). eslint clean. Live smoke 45/46 (97%); the one failure is the same
 pre-existing rounding mismatch tracked as #351. Narration 11/12 (91%) on two consecutive runs,
 with a different intermittent case failing each time (#341, and a newly filed #361). API eval
 12/12 (100%), run despite `server.py` being untouched because the replay payload shape changed.
@@ -41,7 +41,7 @@ contract already required.
 **A shipped feature that was never running.** `frameAtElapsed()` returned the original frame object
 only when the requested time landed exactly on a sample, and built a fresh object otherwise without
 carrying `lean`. Playback runs at 60fps against frames far coarser than that, so the interpolated
-path is the normal path, and `cameraGround()` was falling through to the character root on nearly
+path is the normal path, and `cameraPosition()` was falling through to the character root on nearly
 every rendered frame. The v3.79 lean camera offset, measured across 15,751 shot rays, had therefore
 not been applying during playback or scrubbing at all (#359). Pitch would have been dropped the same
 way and is carried through as well, interpolated rather than held since unlike lean it is continuous.
@@ -62,7 +62,9 @@ derives its dates from one relative anchor (#360).
 gunfights (#355). The fights viewer opens the victim's view when the signed-in player is not in the
 fight (#357). The lean offset still is not applied to `in_view()` and `first_sight`, so the panel and
 the stated facts use slightly different camera models (#358); this version deliberately does not pick
-one, it only stops the resampler being a third accidental answer.
+one, it only stops the resampler being a third accidental answer. Camera pitch widens that same
+divergence: `in_view()` still measures its cone around a level aim, so on a steep angle the panel
+can now draw a player the facts do not count as seen.
 
 ## v3.80: Line of Sight
 

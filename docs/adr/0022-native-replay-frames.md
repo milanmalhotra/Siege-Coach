@@ -54,9 +54,12 @@ the union on every pitch tick instead of its transitions was measured at 1.52x a
 
 Frames are no longer evenly spaced, so any consumer that located one by dividing elapsed time
 through a fixed step had to change. `frameAtElapsed()` in the frontend now binary-searches for the
-bracketing pair. Display-time interpolation is kept there deliberately: smoothing to 60fps is a
-rendering concern, not a claim about the recording, and it stays honest because a held value
-produces equal consecutive frames.
+bracketing pair. Display-time interpolation is kept there deliberately, since smoothing to 60fps
+is a rendering concern rather than a claim about the recording, but it is bounded by an explicit
+0.15s gap-hold rather than by an assumption that ticks stay dense. They do not: measured over 67
+rounds the median union gap is 0.035s while 1.6 percent exceed 0.15s and the largest is 86s, so
+interpolating across an unbounded gap would glide a player along a path they never walked. Beyond
+the threshold the earlier frame is held.
 
 **The accepted downside:** `in_view()` and `first_sight` in `domain/engagement_facts.py` read
 these frames, so computed facts move. Measured on a real engagement the shift is about 0.014s,

@@ -1,5 +1,5 @@
 """
-Deterministic facts about one two-player engagement, from the resampled frames and the
+Deterministic facts about one two-player engagement, from the native frames and the
 attributed shots the replay viewer draws. Pure functions: no DB, API, or LLM. "In view" is a
 facing cone and a range, not line of sight; walls are not in the data.
 """
@@ -33,7 +33,9 @@ def yaw_to_bearing_deg(yaw: float) -> float:
 def in_view(viewer: dict, other: dict) -> bool:
     """True when other is inside viewer's facing cone (both bearing and elevation) and
     within SIGHT_RANGE_M. Range stays a horizontal (ground) distance; the cone itself is
-    a 3D solid angle around a level (pitch-0) aim, matching the first-person camera model."""
+    a 3D solid angle around a level (pitch-0) aim. The first-person panel pitches its camera
+    with the recorded per-tick pitch, so on a steep angle the panel can draw a player this cone
+    excludes; the two use different camera models until that is reconciled."""
     if viewer.get("yaw") is None:
         return False
     dist = _ground_distance(viewer, other)
@@ -106,7 +108,8 @@ def _closest_miss(shots, other_name, start, end) -> Optional[float]:
 
 def engagement_facts(a: dict, b: dict, kill_t: float, duration_s: float) -> Dict:
     """Facts for the engagement in which a killed b at elapsed kill_t. a and b carry
-    "username", "frames" (20 Hz, ascending) and "shots" (elapsed, ascending)."""
+    "username", "frames" (one per recorded tick, elapsed ascending, roughly 28.6 Hz) and
+    "shots" (elapsed, ascending)."""
     start = max(0.0, kill_t - FIGHT_WINDOW_S)
     end = kill_t
     a_frames, b_frames = a.get("frames") or [], b.get("frames") or []

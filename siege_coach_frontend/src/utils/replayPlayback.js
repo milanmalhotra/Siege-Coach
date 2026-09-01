@@ -6,6 +6,12 @@ function lerpAngleDeg(a, b, f) {
   return ((a + diff * f) % 360 + 360) % 360
 }
 
+// Ticks are usually about 0.035s apart, but a channel dropping out can leave seconds between
+// them, up to 86s in the local data. Interpolating across one of those would glide a player
+// along a path they never walked, so anything wider is held instead. Matches r6-rec-parser's
+// own resample_trace() gap-hold threshold.
+const GAP_HOLD_S = 0.15
+
 // Frames land on the recording's own tick timestamps, which are not evenly spaced, so the
 // bracketing pair is found by binary search rather than by dividing through a fixed step.
 // Snapping to the nearest frame would make playback choppy at 60fps, so position and yaw
@@ -26,7 +32,7 @@ export function frameAtElapsed(frames, elapsedS) {
   const b = frames[hi]
   const span = b.t - a.t
   const f = span > 0 ? (elapsedS - a.t) / span : 0
-  if (f === 0) return a
+  if (f === 0 || span > GAP_HOLD_S) return a
   let yaw
   if (a.yaw == null) yaw = b.yaw ?? null
   else if (b.yaw == null) yaw = a.yaw

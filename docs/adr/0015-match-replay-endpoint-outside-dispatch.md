@@ -1,6 +1,6 @@
 # ADR-0015: Match replay data bypasses the NL dispatch pipeline
 
-**Status:** Accepted (2026-08-04)
+**Status:** Accepted, sampling model superseded in part by ADR-0022 (2026-08-04)
 
 ## Context
 
