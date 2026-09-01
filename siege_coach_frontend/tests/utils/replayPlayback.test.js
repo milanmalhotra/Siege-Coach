@@ -82,9 +82,11 @@ describe('frameAtElapsed', () => {
   })
 
   it('carries lean onto an interpolated frame, held from the earlier frame', () => {
-    // Categorical: a value between a right lean and a left lean is not a real state.
-    const result = frameAtElapsed(NATIVE, 0.75)
-    expect(result.lean).toBe(1)
+    // Queried inside a real tick gap so this is the interpolation branch, which the
+    // interpolated x proves. Lean is categorical, so it holds while position moves.
+    const result = frameAtElapsed(NATIVE, 0.0175)
+    expect(result.x).toBeCloseTo(0.5)
+    expect(result.lean).toBe(0)
   })
 
   it('holds a real lean value across a genuine interpolation, never blending it', () => {
@@ -100,9 +102,8 @@ describe('frameAtElapsed', () => {
     expect(result.lean).toBe(1)
   })
 
-  it('never blends lean across a transition', () => {
-    const result = frameAtElapsed(NATIVE, 1.4999)
-    expect(result.lean).toBe(1)
+  it('does not adopt the later lean until its own tick is reached', () => {
+    expect(frameAtElapsed(NATIVE, 1.4999).lean).toBe(1)
     expect(frameAtElapsed(NATIVE, 1.5).lean).toBe(-1)
   })
 

@@ -18,6 +18,11 @@ Add a standalone `GET /api/replay/{match_id}/{round_number}` endpoint that calls
 The frontend fetches it lazily (once per round, on demand) from a UI-only state (`VizPanel`'s
 `openReplay`), never through the chat's question/answer flow.
 
+> Superseded in part by ADR-0022, 2026-08-31: the sampling model described below no longer
+> holds. `domain/position_resampling.py` has been deleted and frames are no longer resampled
+> onto a fixed 20 Hz timeline. The rest of this decision, that replay data bypasses the natural
+> language dispatch pipeline, still stands. The original text is kept as the dated record.
+
 `get_match_replay()` reads the same `raw_response` JSON `data/replay_ingest.py` already stores
 per match — no new ingestion path. It resamples the sparse, independently-timed position and
 yaw traces onto one shared fixed-rate (20 Hz) timeline via pure functions in the new
