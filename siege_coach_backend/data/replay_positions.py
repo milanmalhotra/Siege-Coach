@@ -13,15 +13,13 @@ from dotenv import load_dotenv
 
 from siege_coach_backend.data.connection import get_conn
 from siege_coach_backend.domain.engagement_facts import engagement_facts
-from siege_coach_backend.domain.position_resampling import (
-    resample_lean, resample_position_trace, resample_yaw)
+from siege_coach_backend.domain.position_frames import merge_native_channels
 
 load_dotenv()  # matches data/live_stats.py's convention -- each DB-touching module loads its
                 # own env rather than relying on an accidental transitive import elsewhere
 
 logger = logging.getLogger(__name__)
 
-RESAMPLE_HZ = 20.0
 
 # r6-rec-parser 0.4.0 is the first version that links shot rays to hits (_census.shotRays.hitLink).
 HIT_LINK_MIN_PARSER_VERSION = "0.4.0"
@@ -150,18 +148,9 @@ def round_players_for_facts(round_data: dict) -> tuple:
         if not username:
             continue
 
-        position_frames = resample_position_trace(
-            pp.get("trace") or [], RESAMPLE_HZ, origin)
-        yaw_frames = resample_yaw(pp.get("yaw") or [], RESAMPLE_HZ, origin)
-        yaw_by_t = dict(yaw_frames)
-        # Absent before r6-rec-parser 0.4.2, so lean stays None on older parses.
-        lean_by_t = dict(resample_lean(pp.get("lean") or [], RESAMPLE_HZ, origin))
-
-        frames = [
-            {"t": t, "x": x, "y": y, "z": z, "yaw": yaw_by_t.get(t), "lean": lean_by_t.get(t)}
-            for t, x, y, z in position_frames
-            if t <= duration_s + 1e-9
-        ]
+        frames = merge_native_channels(
+            pp.get("trace") or [], pp.get("yaw") or [], pp.get("lean") or [],
+            pp.get("pitch") or [], origin, duration_s)
 
         death = pp.get("death")
         death_out = None

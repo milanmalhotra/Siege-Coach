@@ -6,33 +6,51 @@ function lerpAngleDeg(a, b, f) {
   return ((a + diff * f) % 360 + 360) % 360
 }
 
-// Frames are resampled server-side at a fixed rate (20 Hz). Snapping to the nearest frame
-// makes playback choppy at 60fps -- the same frame would render for ~3 consecutive redraws
-// before jumping to the next -- so both position and yaw linearly interpolate between the
-// two bracketing frames (yaw via the shortest angular path) instead of snapping.
+// Ticks are usually about 0.035s apart, but a channel dropping out can leave seconds between
+// them, up to 86s in the local data. Interpolating across one of those would glide a player
+// along a path they never walked, so anything wider is held instead. Matches r6-rec-parser's
+// own resample_trace() gap-hold threshold.
+const GAP_HOLD_S = 0.15
+
+// Frames land on the recording's own tick timestamps, which are not evenly spaced, so the
+// bracketing pair is found by binary search rather than by dividing through a fixed step.
+// Snapping to the nearest frame would make playback choppy at 60fps, so position and yaw
+// interpolate for display; lean is categorical and is held, never blended.
 export function frameAtElapsed(frames, elapsedS) {
   if (!frames || !frames.length) return null
   if (elapsedS <= frames[0].t) return frames[0]
   const last = frames[frames.length - 1]
   if (elapsedS >= last.t) return last
-  const step = frames[1].t - frames[0].t
-  const rawIndex = (elapsedS - frames[0].t) / step
-  const i0 = Math.min(Math.max(Math.floor(rawIndex), 0), frames.length - 1)
-  const i1 = Math.min(i0 + 1, frames.length - 1)
-  const a = frames[i0]
-  const b = frames[i1]
-  const f = rawIndex - i0
-  if (a === b || f === 0) return a
+  let lo = 0
+  let hi = frames.length - 1
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if (frames[mid].t <= elapsedS) lo = mid
+    else hi = mid
+  }
+  const a = frames[lo]
+  const b = frames[hi]
+  const span = b.t - a.t
+  const f = span > 0 ? (elapsedS - a.t) / span : 0
+  if (f === 0 || span > GAP_HOLD_S) return a
   let yaw
   if (a.yaw == null) yaw = b.yaw ?? null
   else if (b.yaw == null) yaw = a.yaw
   else yaw = lerpAngleDeg(a.yaw, b.yaw, f)
+  // Pitch is continuous and does not wrap, so it interpolates linearly. Lean is categorical
+  // and is held instead: a value between a left and a right lean is not a state a player had.
+  let pitch
+  if (a.pitch == null) pitch = b.pitch ?? null
+  else if (b.pitch == null) pitch = a.pitch
+  else pitch = a.pitch + (b.pitch - a.pitch) * f
   return {
     t: elapsedS,
     x: a.x + (b.x - a.x) * f,
     y: a.y + (b.y - a.y) * f,
     z: a.z + (b.z - a.z) * f,
     yaw,
+    pitch,
+    lean: a.lean ?? null,
   }
 }
 

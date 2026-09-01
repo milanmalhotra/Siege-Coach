@@ -545,11 +545,10 @@ def test_get_match_replay_carries_lean_on_every_frame(db_conn):
     result = get_match_replay(TEST_MATCH_ID, 0)
 
     frames = result["players"][0]["frames"]
-    lean_at = {f["t"]: f["lean"] for f in frames}
-    assert lean_at[0.0] == 0
-    assert lean_at[0.95] == 0  # still centered right up to the switch
-    assert lean_at[1.0] == 1
-    assert lean_at[2.0] == 1  # held to the end of the round
+    # Frames land on real ticks, so this round has three: the trace fires at elapsed 0.0 and
+    # 2.0, and lean contributes 1.0 by changing there. Centered, switches, then held.
+    assert [f["t"] for f in frames] == [0.0, 1.0, 2.0]
+    assert [f["lean"] for f in frames] == [0, 1, 1]
 
     _cleanup(db_conn)
 

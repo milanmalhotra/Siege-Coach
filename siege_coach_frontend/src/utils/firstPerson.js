@@ -57,6 +57,10 @@ export function visibleTargets(focal, others, elapsedS, width, height, options =
   // Bearing and range are taken from the eye, not the root, so a lean moves the view.
   const eye = cameraPosition(cam)
   const camEyeZ = cam.z + EYE_HEIGHT_M
+  // Target elevations below are world angles, while projectDeg measures from the camera's own
+  // aim, so the camera's pitch has to come off them. Parses before r6-rec-parser 0.4.3 carry
+  // no pitch; treating that as level reproduces the previous behavior exactly.
+  const camPitch = cam.pitch ?? 0
   const { mapName = null, victimUsername = null } = options
   const calibration = calibrationFor(mapName)
   const camFloor = floorFor(calibration, cam.z)
@@ -91,8 +95,8 @@ export function visibleTargets(focal, others, elapsedS, width, height, options =
     const dzHead = fr.z + BODY_HEIGHT_M - camEyeZ
     const pitchFeet = toDeg(Math.atan2(dzFeet, distance))
     const pitchHead = toDeg(Math.atan2(dzHead, distance))
-    const feetPoint = projectDeg(rel, pitchFeet, width, height)
-    const headPoint = projectDeg(rel, pitchHead, width, height)
+    const feetPoint = projectDeg(rel, pitchFeet - camPitch, width, height)
+    const headPoint = projectDeg(rel, pitchHead - camPitch, width, height)
     // Cumulative, not a recency window: once a bullet has reached them the panel has proof
     // the line existed, and that does not expire while the clip plays on.
     const hitByFocal = (focal.shots ?? []).some((s) => (
@@ -120,10 +124,13 @@ export function visibleTargets(focal, others, elapsedS, width, height, options =
   return out.sort((a, b) => b.distance - a.distance)
 }
 
-export function crosshairDots(focalShots, elapsedS, cameraYaw, width, height) {
+export function crosshairDots(focalShots, elapsedS, cameraYaw, cameraPitch, width, height) {
   return (focalShots ?? [])
     .filter((s) => s.t <= elapsedS && s.t > elapsedS - SHOT_LINE_LIFETIME_S && s.yaw != null)
-    .map((s) => ({ ...projectDeg(relativeDeg(cameraYaw, s.yaw), s.pitch ?? 0, width, height), hit: s.hit === true }))
+    .map((s) => ({
+      ...projectDeg(relativeDeg(cameraYaw, s.yaw), (s.pitch ?? 0) - (cameraPitch ?? 0), width, height),
+      hit: s.hit === true,
+    }))
 }
 
 // The camera's ground position for a frame: the character root, shifted sideways when leaning.

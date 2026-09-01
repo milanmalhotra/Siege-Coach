@@ -1,5 +1,71 @@
 # Changelog
 
+## v3.81: Every Real Tick
+
+**pytest 1387 passed, 1 skipped (+1 net: 13 resampler tests deleted, 14 added for the new
+merge). vitest 434/434 (+13). eslint clean. Live smoke 45/46 (97%); the one failure is the same
+pre-existing rounding mismatch tracked as #351. Narration 11/12 (91%) on two consecutive runs,
+with a different intermittent case failing each time (#341, and a newly filed #361). API eval
+12/12 (100%), run despite `server.py` being untouched because the replay payload shape changed.
+SQL, router and retrieval evals not re-run: none of their surfaces changed.**
+
+The replay viewer resampled four independent channels onto a fixed 20 Hz grid. That grid was
+coarser than the data it was built from. Measured across 67 player-facing rounds, the native
+tick interval is 0.035s, about 28.6 Hz, on position, lean and pitch alike. Of 529,516 yaw
+intervals, 74.4 percent were finer than the 50ms grid and were interpolated over discarded real
+samples, and another 15.7 percent were interpolated across gaps the parser's own convention says
+to hold: yaw "fires only while turning ... hold last value across a gap, never interpolate one."
+Silence on that channel means facing was held, so interpolating there invented a slow turn during
+exactly the held pre-fire angles a fight investigation exists to examine.
+
+Frames now land on the union of the channels' real tick timestamps, with every channel held
+between its own samples and nothing interpolated server-side. Lean and pitch contribute a
+timestamp only where their value changes, which is lossless because the hold reproduces a repeat
+exactly; lean repeats about 100x per real change and pitch about 2x. The payload got smaller
+rather than larger, to 0.75x the previous frame count, because a fixed grid keeps emitting held
+frames for players who are dead or producing no data while a native track simply stops. Keying
+the union on every pitch tick instead was measured at 1.52x and rejected. Recorded as ADR-0022.
+
+**Pitch, and the horizon that was a lie.** r6-rec-parser 0.4.3 shipped `positions.players[].pitch`,
+a per-tick look pitch, after a decode probe found it at the same anchor that already carries lean.
+`FirstPersonView.jsx` had pinned the horizon to the panel's vertical center behind a comment
+asserting "camera pitch is always the true horizon", so a player looking down a stairwell rendered
+as if aiming dead level (#356). Target elevations and shot pitches are world angles while
+`projectDeg` measures from the camera's own aim, so the camera pitch now comes off both, and the
+horizon sits as far below the aim point as the camera is pitched up, leaving the panel entirely at
+steep angles. A parse older than 0.4.3 carries no pitch and falls back to level, reproducing the
+previous behavior exactly. This required re-ingesting the 30 local matches whose `.rec` folders
+survive; the roughly 13 whose replays have rotated out keep a null pitch and degrade as the
+contract already required.
+
+**A shipped feature that was never running.** `frameAtElapsed()` returned the original frame object
+only when the requested time landed exactly on a sample, and built a fresh object otherwise without
+carrying `lean`. Playback runs at 60fps against frames far coarser than that, so the interpolated
+path is the normal path, and `cameraPosition()` was falling through to the character root on nearly
+every rendered frame. The v3.79 lean camera offset, measured across 15,751 shot rays, had therefore
+not been applying during playback or scrubbing at all (#359). Pitch would have been dropped the same
+way and is carried through as well, interpolated rather than held since unlike lean it is continuous.
+
+**What moved in the evals.** Facts move by design here, so the shift was isolated rather than
+assumed: running the old resampler against the same re-ingested data puts `first_sight` at 10.85s
+against 10.864s native and `reaction_s` at 7.77 against 7.756, with `first_shot` and `distance_m`
+identical. That is about 0.014s, inside a single 0.035s tick. A larger apparent shift on the same
+engagement came entirely from the 0.4.3 re-parse, not from this change.
+
+**Found along the way, fixed here.** Thirteen rank-enrichment tests began failing on wall-clock time
+alone: the fixture seeded a match at a hardcoded 2026-08-01 while `find_unresolved_candidates()`
+bounds on a rolling 30-day window, so the seed aged out of the window that morning. The monkeypatched
+history rows carried their own absolute timestamps coupled to that seed date, so the whole file now
+derives its dates from one relative anchor (#360).
+
+**Still open.** No ADS model, so the fixed 90 degree field of view misstates angular scale in most
+gunfights (#355). The fights viewer opens the victim's view when the signed-in player is not in the
+fight (#357). The lean offset still is not applied to `in_view()` and `first_sight`, so the panel and
+the stated facts use slightly different camera models (#358); this version deliberately does not pick
+one, it only stops the resampler being a third accidental answer. Camera pitch widens that same
+divergence: `in_view()` still measures its cone around a level aim, so on a steep angle the panel
+can now draw a player the facts do not count as seen.
+
 ## v3.80: Line of Sight
 
 **pytest 1386 passed, 1 skipped (no backend file changed on this branch). vitest 421/421 (+19).
